@@ -9,7 +9,7 @@ import type { WeekTimedEventLayout } from "@/hooks/cal-events/useDayRangeLayout"
 import { eventKey, type CalendarEvent } from "@/lib/cal-events"
 import { setEventAnchor } from "@/lib/event-anchor"
 import { getEventBlockClasses, getEventBlockColors, getEventBlockStyle } from "@/lib/event-styles"
-import { formatTime } from "@/lib/event-time"
+import { addMinutes, formatTime } from "@/lib/event-time"
 import { cn } from "@/lib/utils"
 
 // Single, constant font for every timed block — we adapt the *layout* (one line
@@ -32,6 +32,7 @@ function WeekTimedEventImpl({
   isDeclined,
   isDraft,
   dimmed,
+  dayWidth,
   onEventClick,
   onTimeChange,
 }: {
@@ -42,19 +43,32 @@ function WeekTimedEventImpl({
   isDeclined: boolean
   isDraft: boolean
   dimmed: boolean
+  /** Pixel width of one day column — lets a move-drag translate the block
+   * horizontally and resolve how many days it was dragged across. */
+  dayWidth: number
   onEventClick: (eventKey: string) => void
-  /** When provided, the block can be dragged to move and its edge dragged to
-   * resize; reports the new start/end minutes-of-day. Omitted for events that
-   * can't be edited (read-only calendars, invites you don't organize). */
-  onTimeChange?: (event: CalendarEvent, newStartMin: number, newEndMin: number) => void
+  /** When provided, the block can be dragged to move (vertically for time and
+   * horizontally across days) and its edge dragged to resize; reports the new
+   * start/end minutes-of-day plus how many whole days it moved. Omitted for
+   * events that can't be edited (read-only calendars, invites you don't
+   * organize). */
+  onTimeChange?: (
+    event: CalendarEvent,
+    newStartMin: number,
+    newEndMin: number,
+    dayDelta: number,
+  ) => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [contextOpen, setContextOpen] = useState(false)
   const { timeFormat } = useSettings()
 
-  // Live drag offsets (minutes); null when not dragging.
-  const [dragDelta, setDragDelta] = useState<{ start: number; end: number } | null>(null)
-  const dragRef = useRef<{ start: number; end: number; moved: boolean } | null>(null)
+  // Live drag offsets while dragging (null when idle): start/end in minutes,
+  // days = whole columns moved horizontally.
+  const [dragDelta, setDragDelta] = useState<{ start: number; end: number; days: number } | null>(
+    null,
+  )
+  const dragRef = useRef<{ start: number; end: number; days: number; moved: boolean } | null>(null)
   const justDraggedRef = useRef(false)
 
   const baseStartMin = Math.round((layout.top / 100) * DAY_MIN)
@@ -64,19 +78,25 @@ function WeekTimedEventImpl({
     if (!onTimeChange || e.button !== 0) return
     e.stopPropagation()
     const startY = e.clientY
+    const startX = e.clientX
     const pxPerMin = hourHeight / 60
-    dragRef.current = { start: 0, end: 0, moved: false }
+    dragRef.current = { start: 0, end: 0, days: 0, moved: false }
 
     const onMove = (ev: MouseEvent) => {
       const st = dragRef.current
       if (!st) return
       const dyMin = Math.round((ev.clientY - startY) / pxPerMin / SNAP_MIN) * SNAP_MIN
-      if (dyMin !== 0) st.moved = true
+      // Horizontal: whole day columns moved (move-mode only). Day columns are
+      // uniform and consecutive, so column delta maps straight to a day delta.
+      const dxDays =
+        mode === "move" && dayWidth > 0 ? Math.round((ev.clientX - startX) / dayWidth) : 0
+      if (dyMin !== 0 || dxDays !== 0) st.moved = true
       if (mode === "move") {
         // Clamp so the block stays within the day, keeping its duration.
         const delta = Math.max(-baseStartMin, Math.min(dyMin, DAY_MIN - baseEndMin))
         st.start = delta
         st.end = delta
+        st.days = dxDays
       } else {
         // Resize the end; never shorter than one snap step or past midnight.
         const delta = Math.max(
@@ -85,8 +105,9 @@ function WeekTimedEventImpl({
         )
         st.start = 0
         st.end = delta
+        st.days = 0
       }
-      setDragDelta({ start: st.start, end: st.end })
+      setDragDelta({ start: st.start, end: st.end, days: st.days })
     }
 
     const onUp = () => {
@@ -98,7 +119,7 @@ function WeekTimedEventImpl({
       setDragDelta(null)
       if (st && st.moved) {
         justDraggedRef.current = true // suppress the click that follows mouseup
-        onTimeChange(layout.event, baseStartMin + st.start, baseEndMin + st.end)
+        onTimeChange(layout.event, baseStartMin + st.start, baseEndMin + st.end, st.days)
       }
     }
 
@@ -127,7 +148,12 @@ function WeekTimedEventImpl({
   const hasStripe = !isDraft
 
   const summary = layout.event.summary || <UntitledEventText />
-  const startTime = formatTime(layout.event.start, timeFormat)
+  // Show the live (dragged) start time as a preview while moving, so the label
+  // tracks the block instead of waiting for the save to commit.
+  const startDelta = dragDelta?.start ?? 0
+  const previewStart =
+    startDelta !== 0 ? addMinutes(layout.event.start, startDelta) : layout.event.start
+  const startTime = formatTime(previewStart, timeFormat)
 
   // Decide the layout from the block's actual rendered height (duration × the
   // current hour height), not just its duration — so a short block at any zoom
@@ -162,6 +188,8 @@ function WeekTimedEventImpl({
         height: `max(${heightPct}%, 1rem)`,
         left: `${leftPercent}%`,
         width: `${widthPercent}%`,
+        // Horizontal preview while dragging across days.
+        transform: dragDelta?.days ? `translateX(${dragDelta.days * dayWidth}px)` : undefined,
         zIndex: dragDelta ? 50 : layout.column,
         border: "1px solid var(--background)",
         ...getEventBlockStyle({

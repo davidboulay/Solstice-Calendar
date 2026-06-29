@@ -117,11 +117,15 @@ export function WeekTimeGrid({
   // Commit a drag-move/resize: turn the new start/end minutes-of-day into the
   // event's local wallclock times and save (recurring events prompt this/all).
   const handleEventTimeChange = useCallback(
-    (event: CalendarEvent, newStartMin: number, newEndMin: number) => {
+    (event: CalendarEvent, newStartMin: number, newEndMin: number, dayDelta: number) => {
       let range = { start: event.start, end: event.end }
       range = withRangeStartWallclockTime(range, Math.floor(newStartMin / 60), newStartMin % 60)
       range = withRangeEndWallclockTime(range, Math.floor(newEndMin / 60), newEndMin % 60)
-      requestSave(withDates(event, range.start, range.end), event)
+      // Dragged onto another day column: shift both ends by that many days,
+      // keeping the (possibly also-dragged) time of day.
+      const start = dayDelta ? addDays(range.start, dayDelta) : range.start
+      const end = dayDelta ? addDays(range.end, dayDelta) : range.end
+      requestSave(withDates(event, start, end), event)
     },
     [requestSave],
   )
@@ -130,11 +134,13 @@ export function WeekTimeGrid({
   // draft's start/end (no save) so dragging/resizing it during creation works
   // and is reflected in the open popover's time pickers.
   const handleDraftTimeChange = useCallback(
-    (event: CalendarEvent, newStartMin: number, newEndMin: number) => {
+    (event: CalendarEvent, newStartMin: number, newEndMin: number, dayDelta: number) => {
       let range = { start: event.start, end: event.end }
       range = withRangeStartWallclockTime(range, Math.floor(newStartMin / 60), newStartMin % 60)
       range = withRangeEndWallclockTime(range, Math.floor(newEndMin / 60), newEndMin % 60)
-      setDraftEvent({ ...composeDraft, start: range.start, end: range.end })
+      const start = dayDelta ? addDays(range.start, dayDelta) : range.start
+      const end = dayDelta ? addDays(range.end, dayDelta) : range.end
+      setDraftEvent({ ...composeDraft, start, end })
     },
     [composeDraft, setDraftEvent],
   )
@@ -883,6 +889,7 @@ export function WeekTimeGrid({
                       isDeclined={isDeclinedEvent(layout.event, calendars)}
                       isDraft={layout.event === draftEvent}
                       dimmed={dimmed}
+                      dayWidth={dayWidth}
                       onEventClick={onEventClick}
                       onTimeChange={
                         layout.event === draftEvent
