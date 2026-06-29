@@ -29,7 +29,11 @@ pub struct InstanceGuard {
 /// namespace, distinct from any filesystem path.
 fn instance_addr() -> std::io::Result<SocketAddr> {
     let uid = unsafe { libc::geteuid() };
-    SocketAddr::from_abstract_name(format!("rencal-{uid}").as_bytes())
+    // Debug builds use a distinct name so a `tauri dev` run doesn't collide with
+    // an installed release instance (which would make the dev build think an
+    // instance is already running, signal it, and exit). Release stays plain.
+    let suffix = if cfg!(debug_assertions) { "-dev" } else { "" };
+    SocketAddr::from_abstract_name(format!("rencal{suffix}-{uid}").as_bytes())
 }
 
 /// Either acquire the single-instance role (returning a guard holding the
