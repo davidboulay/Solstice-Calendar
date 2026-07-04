@@ -67,7 +67,15 @@ export function MainHeader({ calendarView }: { calendarView: CalendarView }) {
             // default button color when already focused on now/today.
             style={!focused ? { backgroundColor: "#D33A30", color: "#fff" } : undefined}
           >
-            {todayLabel}
+            {/* Reserve the width of the widest label ("Focus on Today") with an
+                invisible sizer so the button — and the arrows after it — don't
+                shift as the label changes between "Today" / "Focus on …". */}
+            <span className="grid place-items-center">
+              <span aria-hidden className="invisible col-start-1 row-start-1 whitespace-nowrap">
+                Focus on Today
+              </span>
+              <span className="col-start-1 row-start-1 whitespace-nowrap">{todayLabel}</span>
+            </span>
           </Button>
         </ShortcutTooltip>
 
