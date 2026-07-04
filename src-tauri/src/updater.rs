@@ -54,9 +54,75 @@ fn err_result(error: impl Into<String>) -> UpdateInfo {
     }
 }
 
-/// Query GitHub for the latest release and compare it to the running version.
+/// Check for the latest release and compare it to the running version.
 /// Never errors — failures come back in `UpdateInfo.error`.
+///
+/// Primary path avoids `api.github.com` entirely (its unauthenticated limit is
+/// only 60 requests/hour/IP, which is easy to exhaust): GitHub's *web* endpoint
+/// `github.com/<repo>/releases/latest` 302-redirects to the tagged release, and
+/// the `.deb` asset name is deterministic, so we can resolve everything from the
+/// redirect target with no API call. The API is only used as a rare fallback.
 pub async fn check() -> UpdateInfo {
+    match latest_tag_via_web().await {
+        Ok(tag) => build_info(&tag),
+        // The web endpoint is essentially never rate-limited; if it fails
+        // (offline, HTML changed), fall back to the API once.
+        Err(_) => check_via_api().await,
+    }
+}
+
+/// Resolve the latest release tag from the web redirect, no API call.
+async fn latest_tag_via_web() -> Result<String, String> {
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| e.to_string())?;
+    let url = format!("https://github.com/{REPO}/releases/latest");
+    let resp = client
+        .get(&url)
+        .header("User-Agent", format!("CosmiCal/{CURRENT}"))
+        .send()
+        .await
+        .map_err(|_| "No network connection".to_string())?;
+
+    // With redirects disabled, a repo with releases returns 302 →
+    // Location: https://github.com/<repo>/releases/tag/<tag>. No releases → 404.
+    let location = resp
+        .headers()
+        .get(reqwest::header::LOCATION)
+        .and_then(|v| v.to_str().ok())
+        .ok_or_else(|| format!("no redirect (status {})", resp.status().as_u16()))?;
+
+    let tag = location
+        .rsplit('/')
+        .find(|s| !s.is_empty())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if tag.is_empty() {
+        return Err("could not parse latest tag".to_string());
+    }
+    Ok(tag)
+}
+
+/// Build an `UpdateInfo` from a release tag, constructing the `.deb` URL from
+/// our deterministic asset naming (`CosmiCal_<version>_amd64.deb`).
+fn build_info(tag: &str) -> UpdateInfo {
+    let latest = tag.trim_start_matches(['v', 'V']).to_string();
+    let deb_url =
+        format!("https://github.com/{REPO}/releases/download/{tag}/CosmiCal_{latest}_amd64.deb");
+    UpdateInfo {
+        current: CURRENT.to_string(),
+        update_available: is_newer(&latest, CURRENT),
+        latest: Some(latest),
+        url: format!("https://github.com/{REPO}/releases/tag/{tag}"),
+        deb_url: Some(deb_url),
+        error: None,
+    }
+}
+
+/// Fallback: query the GitHub API (rate-limited to 60/hr/IP unauthenticated).
+async fn check_via_api() -> UpdateInfo {
     let api = format!("https://api.github.com/repos/{REPO}/releases/latest");
     let res = reqwest::Client::new()
         .get(&api)
@@ -69,6 +135,16 @@ pub async fn check() -> UpdateInfo {
         Ok(r) => r,
         Err(_) => return err_result("No network connection"),
     };
+    // Surface rate limiting with a clear, actionable message instead of a raw 403.
+    if resp.status().as_u16() == 403
+        && resp
+            .headers()
+            .get("x-ratelimit-remaining")
+            .and_then(|v| v.to_str().ok())
+            == Some("0")
+    {
+        return err_result("GitHub rate limit reached — try again later");
+    }
     if !resp.status().is_success() {
         return err_result(format!("GitHub returned {}", resp.status().as_u16()));
     }
