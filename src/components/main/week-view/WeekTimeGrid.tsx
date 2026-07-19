@@ -1,6 +1,7 @@
 import { openUrl } from "@tauri-apps/plugin-opener"
 import { format, startOfDay, startOfWeek } from "date-fns"
 import { RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 
 import { WeekAllDayBar } from "@/components/events-blocks/week-view/AllDayEventBlock"
 import { WeekTimedEvent } from "@/components/events-blocks/week-view/TimedEventBlock"
@@ -17,6 +18,7 @@ import { useSettings } from "@/contexts/SettingsContext"
 import type { WeekTimedEventLayout } from "@/hooks/cal-events/useDayRangeLayout"
 import type { AllDayLaneItem } from "@/hooks/cal-events/useMonthEventLayout"
 import type { MonthDay } from "@/hooks/cal-events/useMonthGrid"
+import { useMiddleClickPan } from "@/hooks/useMiddleClickPan"
 import { useWeather } from "@/hooks/useWeather"
 import { eventKey, withDates, type CalendarEvent } from "@/lib/cal-events"
 import { setDraftAnchor } from "@/lib/draft-anchor"
@@ -106,6 +108,8 @@ export function WeekTimeGrid({
   const { calendars } = useCalendars()
   const { registerScrollToNow, setNowLineVisible } = useCalendarNavigation()
   const { activeEvent, setActiveEventKey } = useCalEvents()
+  // Middle-mouse-button autoscroll (both axes) over the grid.
+  const panAnchor = useMiddleClickPan(scrollContainerRef)
   const {
     draftPopoverOpen,
     draftEvent: composeDraft,
@@ -690,6 +694,30 @@ export function WeekTimeGrid({
 
   return (
     <div ref={scrollContainerRef} className="h-full w-full min-w-0 overflow-auto">
+      {/* Middle-click autoscroll indicator — a 4-way pan cursor at the anchor. */}
+      {panAnchor &&
+        createPortal(
+          <div
+            className="fixed z-[100] -translate-x-1/2 -translate-y-1/2 pointer-events-none"
+            style={{ left: panAnchor.x, top: panAnchor.y }}
+            aria-hidden
+          >
+            <div className="size-9 rounded-full bg-foreground/70 shadow-lg flex items-center justify-center text-background">
+              <svg
+                viewBox="0 0 24 24"
+                className="size-5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M12 2v20M2 12h20M12 2 9 5m3-3 3 3M12 22l-3-3m3 3 3-3M2 12l3-3m-3 3 3 3M22 12l-3-3m3 3-3 3" />
+              </svg>
+            </div>
+          </div>,
+          document.body,
+        )}
       <div style={{ width: totalContentWidth, minHeight: "100%" }}>
         {/* Zone 1+2: Day headers + all-day bars share one grid so column tracks
             line up exactly with the time grid below. */}
