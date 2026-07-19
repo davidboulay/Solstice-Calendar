@@ -79,11 +79,15 @@ impl GoogleClient {
         window: Option<(&str, &str)>,
     ) -> Result<EventPage> {
         let base = format!("{CAL_V3}/calendars/{}/events", enc(remote_id));
-        // showDeleted=true so incremental syncs learn about cancellations;
-        // singleEvents=false keeps recurring masters intact (we expand above).
+        // singleEvents=true expands recurrences server-side, so each occurrence
+        // arrives as its own instance (keyed by uid + originalStartTime) and
+        // lands in the right date window — no client-side RRULE engine needed.
+        // showDeleted=true so incremental syncs also learn about cancellations.
+        // NOTE: with singleEvents=true the incremental window is fixed at the
+        // initial timeMin/timeMax; a periodic re-baseline slides it (TODO).
         let mut q: Vec<(&str, String)> = vec![
             ("showDeleted", "true".into()),
-            ("singleEvents", "false".into()),
+            ("singleEvents", "true".into()),
             ("maxResults", "2500".into()),
         ];
         if let Some(tok) = sync_token {
