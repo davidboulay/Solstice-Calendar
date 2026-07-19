@@ -253,6 +253,17 @@ impl EngineApi for EngineApiImpl {
                 let Some(email) = cal_email.get(&r.calendar_id.0) else {
                     return false;
                 };
+                // A genuine invitation is organized by someone else. Self-
+                // organized events (and events with no organizer, e.g. a plain
+                // event you created) are never invitations, even if the provider
+                // left your PARTSTAT as needs-action.
+                let organizer_is_other = r.payload["organizer"]["email"]
+                    .as_str()
+                    .map(|o| !o.eq_ignore_ascii_case(email))
+                    .unwrap_or(false);
+                if !organizer_is_other {
+                    return false;
+                }
                 r.payload["attendees"]
                     .as_array()
                     .map(|arr| {

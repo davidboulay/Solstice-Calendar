@@ -10,12 +10,15 @@ const statusColors: Record<string, string> = {
   accepted: "bg-success",
   declined: "bg-error",
   tentative: "bg-warning",
+  // Hasn't responded yet — orange with a "?", rather than an ambiguous gray dot.
+  "needs-action": "bg-warning",
 }
 
 const statusIcons: Record<string, React.ReactNode> = {
   accepted: <CheckIcon className="size-3 text-background" />,
   declined: <CloseIcon className="size-3 text-background" />,
   tentative: <QuestionMarkIcon className="size-3 text-background" />,
+  "needs-action": <QuestionMarkIcon className="size-3 text-background" />,
 }
 
 export function StatusDot({ status }: { status: ResponseStatus | null | undefined }) {
