@@ -1,4 +1,5 @@
 mod caldir_watcher;
+mod engine;
 mod event_cache;
 mod google_meet;
 #[cfg(target_os = "linux")]
