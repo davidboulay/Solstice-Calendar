@@ -51,10 +51,18 @@ impl Engine {
         app: &tauri::AppHandle<R>,
     ) -> Result<Account> {
         let (account, refresh) = oauth::connect(app).await?;
-        self.creds.put(&account.id, &refresh)?;
-        self.store.upsert_account(&account, Utc::now().timestamp_millis())?;
-        self.refresh_calendars(&account).await?;
+        self.register_connected(&account, &refresh).await?;
         Ok(account)
+    }
+
+    /// Persist a freshly-connected account: store its own refresh token, upsert
+    /// the account, and pull its calendar list. Split out so a headless flow
+    /// (e.g. the smoke test) can reuse it after driving OAuth itself.
+    pub async fn register_connected(&self, account: &Account, refresh: &str) -> Result<()> {
+        self.creds.put(&account.id, refresh)?;
+        self.store.upsert_account(account, Utc::now().timestamp_millis())?;
+        self.refresh_calendars(account).await?;
+        Ok(())
     }
 
     pub fn remove_account(&self, id: &AccountId) -> Result<()> {

@@ -36,10 +36,26 @@ fn build_auth_url(redirect_uri: &str, state: &str, challenge: &str) -> Result<St
     Ok(url.to_string())
 }
 
-/// Run the browser consent + loopback exchange. Returns the connected account
-/// and its refresh token; the caller persists the token (credential store) and
-/// upserts the account + its calendars.
+/// Run the browser consent + loopback exchange, opening the consent URL with
+/// the app's system opener. Returns the connected account and its refresh
+/// token; the caller persists the token and upserts the account + calendars.
 pub async fn connect<R: Runtime>(app: &AppHandle<R>) -> Result<(Account, String)> {
+    let app = app.clone();
+    connect_with(move |url| {
+        app.opener()
+            .open_url(url, None::<&str>)
+            .map_err(|e| anyhow!("open browser: {e}"))
+    })
+    .await
+}
+
+/// Core connect flow, decoupled from Tauri: `present` is handed the consent URL
+/// (open it in a browser / print it) — so both the app and a headless smoke
+/// test drive the same code path.
+pub async fn connect_with<F>(present: F) -> Result<(Account, String)>
+where
+    F: FnOnce(&str) -> Result<()>,
+{
     let listener = crate::oauth::server::create_localhost_listener(0)
         .map_err(|e| anyhow!("start callback server: {e}"))?;
     let port = listener.local_addr()?.port();
@@ -54,9 +70,7 @@ pub async fn connect<R: Runtime>(app: &AppHandle<R>) -> Result<(Account, String)
 
     let pkce = google_meet::generate_pkce();
     let auth_url = build_auth_url(&redirect_uri, &state, &pkce.challenge)?;
-    app.opener()
-        .open_url(auth_url.as_str(), None::<&str>)
-        .map_err(|e| anyhow!("open browser: {e}"))?;
+    present(&auth_url)?;
 
     let callback = crate::oauth::server::handle_oauth_callback(listener, port)
         .await

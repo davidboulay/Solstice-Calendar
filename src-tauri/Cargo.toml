@@ -21,6 +21,9 @@ crate-type = ["rlib"]
 [[example]]
 name = "gen_types"
 
+[[example]]
+name = "engine_smoke"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
