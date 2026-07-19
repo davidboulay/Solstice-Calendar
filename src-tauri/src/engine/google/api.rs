@@ -1,0 +1,286 @@
+//! Google Calendar API v3 client for the engine.
+//!
+//! Given an access token (minted per account via the existing n8n proxy — see
+//! `crate::google_meet::access_token`), this does calendar discovery, *incremental*
+//! event sync via `syncToken`, event CRUD, and RSVP as an attendee
+//! `responseStatus` patch (never a full-event edit).
+
+use anyhow::{anyhow, Result};
+use serde_json::{json, Value};
+
+use crate::engine::model::{CalendarId, EventRecord, EventStatus};
+
+const CAL_V3: &str = "https://www.googleapis.com/calendar/v3";
+
+/// A calendar as returned by `calendarList.list`.
+#[derive(Debug, Clone)]
+pub struct RemoteCalendar {
+    pub remote_id: String,
+    pub name: String,
+    pub color: Option<String>,
+    pub read_only: bool,
+    pub primary: bool,
+}
+
+/// One page of an incremental `events.list`. When `next_page_token` is set,
+/// keep paging with it; when `next_sync_token` is set, the walk is complete and
+/// that token is the cursor for the next sync.
+#[derive(Debug, Default)]
+pub struct EventPage {
+    pub events: Vec<EventRecord>,
+    pub next_page_token: Option<String>,
+    pub next_sync_token: Option<String>,
+}
+
+pub struct GoogleClient {
+    token: String,
+    http: reqwest::Client,
+}
+
+impl GoogleClient {
+    pub fn new(access_token: impl Into<String>) -> Self {
+        Self {
+            token: access_token.into(),
+            http: reqwest::Client::new(),
+        }
+    }
+
+    /// All calendars visible to the account.
+    pub async fn list_calendars(&self) -> Result<Vec<RemoteCalendar>> {
+        let url = format!("{CAL_V3}/users/me/calendarList");
+        let body = self.get_json(&url).await?;
+        let items = body["items"].as_array().cloned().unwrap_or_default();
+        Ok(items
+            .iter()
+            .map(|c| RemoteCalendar {
+                remote_id: c["id"].as_str().unwrap_or_default().to_string(),
+                name: c["summaryOverride"]
+                    .as_str()
+                    .or_else(|| c["summary"].as_str())
+                    .unwrap_or_default()
+                    .to_string(),
+                color: c["backgroundColor"].as_str().map(String::from),
+                // "reader"/"freeBusyReader" can't write; "owner"/"writer" can.
+                read_only: !matches!(c["accessRole"].as_str(), Some("owner") | Some("writer")),
+                primary: c["primary"].as_bool().unwrap_or(false),
+            })
+            .collect())
+    }
+
+    /// One page of events. Pass `sync_token` for an incremental delta, or
+    /// `time_min`/`time_max` (RFC3339) for the initial full window; pass
+    /// `page_token` to continue a multi-page walk.
+    pub async fn list_events(
+        &self,
+        cal: &CalendarId,
+        remote_id: &str,
+        sync_token: Option<&str>,
+        page_token: Option<&str>,
+        window: Option<(&str, &str)>,
+    ) -> Result<EventPage> {
+        let base = format!("{CAL_V3}/calendars/{}/events", enc(remote_id));
+        // showDeleted=true so incremental syncs learn about cancellations;
+        // singleEvents=false keeps recurring masters intact (we expand above).
+        let mut q: Vec<(&str, String)> = vec![
+            ("showDeleted", "true".into()),
+            ("singleEvents", "false".into()),
+            ("maxResults", "2500".into()),
+        ];
+        if let Some(tok) = sync_token {
+            q.push(("syncToken", tok.into()));
+        } else if let Some((min, max)) = window {
+            q.push(("timeMin", min.into()));
+            q.push(("timeMax", max.into()));
+        }
+        if let Some(pt) = page_token {
+            q.push(("pageToken", pt.into()));
+        }
+        let url = url::Url::parse_with_params(&base, &q)?;
+        let body = self.get_json(url.as_str()).await?;
+
+        let events = body["items"]
+            .as_array()
+            .map(|items| items.iter().filter_map(|e| map_event(e, cal)).collect())
+            .unwrap_or_default();
+        Ok(EventPage {
+            events,
+            next_page_token: body["nextPageToken"].as_str().map(String::from),
+            next_sync_token: body["nextSyncToken"].as_str().map(String::from),
+        })
+    }
+
+    /// RSVP: patch only the current user's `responseStatus`. This is the whole
+    /// invitation fix — no SEQUENCE bump, no organizer-only rejection, and it
+    /// runs against *this* account's token so multi-account works.
+    pub async fn respond(
+        &self,
+        remote_id: &str,
+        event_id: &str,
+        self_email: &str,
+        response_status: &str,
+    ) -> Result<()> {
+        // Read the event, flip our attendee entry, patch it back.
+        let get_url = format!("{CAL_V3}/calendars/{}/events/{}", enc(remote_id), enc(event_id));
+        let event = self.get_json(&get_url).await?;
+        let mut attendees = event["attendees"].as_array().cloned().unwrap_or_default();
+        let mut found = false;
+        for a in &mut attendees {
+            if a["email"].as_str().map(|e| e.eq_ignore_ascii_case(self_email)) == Some(true) {
+                a["responseStatus"] = json!(response_status);
+                found = true;
+            }
+        }
+        if !found {
+            return Err(anyhow!("not an attendee of this event"));
+        }
+        let res = self
+            .http
+            .patch(format!("{get_url}?sendUpdates=all"))
+            .bearer_auth(&self.token)
+            .json(&json!({ "attendees": attendees }))
+            .send()
+            .await?;
+        let status = res.status();
+        if !status.is_success() {
+            let b: Value = res.json().await.unwrap_or(Value::Null);
+            return Err(anyhow!("events.patch {status}: {b}"));
+        }
+        Ok(())
+    }
+
+    async fn get_json(&self, url: &str) -> Result<Value> {
+        let res = self
+            .http
+            .get(url)
+            .bearer_auth(&self.token)
+            .send()
+            .await?;
+        let status = res.status();
+        let body: Value = res.json().await.unwrap_or(Value::Null);
+        if !status.is_success() {
+            return Err(anyhow!("Google GET {url} {status}: {body}"));
+        }
+        Ok(body)
+    }
+}
+
+fn enc(s: &str) -> String {
+    url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
+}
+
+/// Map a Google event resource into our store record. Returns None for entries
+/// we can't key (missing id/uid). Cancelled entries map to `Cancelled` status
+/// so the sync layer can remove them.
+pub fn map_event(e: &Value, cal: &CalendarId) -> Option<EventRecord> {
+    let g_status = e["status"].as_str().unwrap_or("confirmed");
+    let uid = e["iCalUID"]
+        .as_str()
+        .or_else(|| e["id"].as_str())?
+        .to_string();
+
+    let recurrence_id = e
+        .get("originalStartTime")
+        .and_then(parse_gtime_str)
+        .map(|s| s.to_string());
+
+    let status = match g_status {
+        "cancelled" => EventStatus::Cancelled,
+        "tentative" => EventStatus::Tentative,
+        _ => EventStatus::Confirmed,
+    };
+
+    Some(EventRecord {
+        calendar_id: cal.clone(),
+        uid,
+        recurrence_id,
+        etag: e["etag"].as_str().map(String::from),
+        updated_ms: e["updated"].as_str().and_then(parse_rfc3339_ms),
+        start_ms: e.get("start").and_then(parse_gtime_ms),
+        end_ms: e.get("end").and_then(parse_gtime_ms),
+        status,
+        payload: e.clone(),
+    })
+}
+
+/// A Google date/time object is `{ "dateTime": "..." }` (timed) or
+/// `{ "date": "YYYY-MM-DD" }` (all-day). Return unix millis (UTC).
+fn parse_gtime_ms(v: &Value) -> Option<i64> {
+    if let Some(dt) = v["dateTime"].as_str() {
+        return parse_rfc3339_ms(dt);
+    }
+    if let Some(d) = v["date"].as_str() {
+        return parse_date_ms(d);
+    }
+    None
+}
+
+/// The raw RFC3339 / date string (used to key an override's recurrence id).
+fn parse_gtime_str(v: &Value) -> Option<&str> {
+    v["dateTime"].as_str().or_else(|| v["date"].as_str())
+}
+
+fn parse_rfc3339_ms(s: &str) -> Option<i64> {
+    chrono::DateTime::parse_from_rfc3339(s)
+        .ok()
+        .map(|dt| dt.timestamp_millis())
+}
+
+fn parse_date_ms(s: &str) -> Option<i64> {
+    use chrono::TimeZone;
+    let d = chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").ok()?;
+    let dt = d.and_hms_opt(0, 0, 0)?;
+    Some(chrono::Utc.from_utc_datetime(&dt).timestamp_millis())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cal() -> CalendarId {
+        CalendarId("google:me::primary".into())
+    }
+
+    #[test]
+    fn maps_timed_event() {
+        let e = json!({
+            "id": "abc", "iCalUID": "abc@google.com", "etag": "\"v1\"",
+            "status": "confirmed", "updated": "2026-06-01T10:00:00Z",
+            "start": { "dateTime": "2026-06-10T09:00:00Z" },
+            "end": { "dateTime": "2026-06-10T10:00:00Z" }
+        });
+        let r = map_event(&e, &cal()).unwrap();
+        assert_eq!(r.uid, "abc@google.com");
+        assert_eq!(r.status, EventStatus::Confirmed);
+        assert_eq!(r.start_ms, parse_rfc3339_ms("2026-06-10T09:00:00Z"));
+        assert!(r.end_ms.unwrap() > r.start_ms.unwrap());
+        assert!(r.recurrence_id.is_none());
+    }
+
+    #[test]
+    fn maps_all_day_event() {
+        let e = json!({
+            "id": "d1", "iCalUID": "d1@google.com", "status": "confirmed",
+            "start": { "date": "2026-06-10" }, "end": { "date": "2026-06-11" }
+        });
+        let r = map_event(&e, &cal()).unwrap();
+        assert_eq!(r.start_ms, parse_date_ms("2026-06-10"));
+        assert_eq!(r.end_ms, parse_date_ms("2026-06-11"));
+    }
+
+    #[test]
+    fn maps_cancellation_and_override_key() {
+        let e = json!({
+            "id": "x", "iCalUID": "series@google.com", "status": "cancelled",
+            "originalStartTime": { "dateTime": "2026-06-10T09:00:00Z" }
+        });
+        let r = map_event(&e, &cal()).unwrap();
+        assert_eq!(r.status, EventStatus::Cancelled);
+        assert_eq!(r.uid, "series@google.com");
+        assert_eq!(r.recurrence_id.as_deref(), Some("2026-06-10T09:00:00Z"));
+    }
+
+    #[test]
+    fn rejects_unkeyable() {
+        assert!(map_event(&json!({ "status": "confirmed" }), &cal()).is_none());
+    }
+}

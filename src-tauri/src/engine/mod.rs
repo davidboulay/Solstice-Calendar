@@ -8,5 +8,6 @@
 //! Nothing here is wired into the app yet; this is the Phase 1 foundation.
 #![allow(dead_code)]
 
+pub mod google;
 pub mod model;
 pub mod store;
