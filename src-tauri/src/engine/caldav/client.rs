@@ -14,6 +14,9 @@ use super::report::{self, EventResource};
 pub struct Discovery {
     pub calendars: Vec<DiscoveredCalendar>,
     pub identity_email: Option<String>,
+    /// Every address iCloud recognizes as this account (for diagnostics — an
+    /// attendee in this set is treated by iCloud as "self").
+    pub addresses: Vec<String>,
 }
 
 /// iCloud's CalDAV entry point; PROPFIND here redirects to the user's partition.
@@ -46,10 +49,11 @@ impl CalDavClient {
         // The address(es) iCloud recognizes as us — the ORGANIZER identity for
         // scheduling. Best-effort: don't fail discovery if it's unavailable.
         let cua_body = r#"<d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><c:calendar-user-address-set/></d:prop></d:propfind>"#;
-        let identity_email = match self.propfind(&principal_url, "0", cua_body).await {
-            Ok(xml) => discovery::pick_identity(&discovery::parse_calendar_user_addresses(&xml)),
-            Err(_) => None,
+        let addresses = match self.propfind(&principal_url, "0", cua_body).await {
+            Ok(xml) => discovery::parse_calendar_user_addresses(&xml),
+            Err(_) => Vec::new(),
         };
+        let identity_email = discovery::pick_identity(&addresses);
 
         let home_body = r#"<d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><c:calendar-home-set/></d:prop></d:propfind>"#;
         let xml = self.propfind(&principal_url, "0", home_body).await?;
@@ -66,6 +70,7 @@ impl CalDavClient {
         Ok(Discovery {
             calendars,
             identity_email,
+            addresses,
         })
     }
 

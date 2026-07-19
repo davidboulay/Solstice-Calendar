@@ -78,6 +78,11 @@ impl Engine {
         // Identity for organizer/self-matching is the iCloud address (often a
         // @me.com), which can differ from the Apple ID login; the login stays
         // encoded in the account id for CalDAV auth.
+        log::info!(
+            "icloud connect: login={apple_id} identity={:?} calendar-user-address-set={:?}",
+            discovered.identity_email,
+            discovered.addresses
+        );
         let identity = discovered
             .identity_email
             .unwrap_or_else(|| apple_id.to_string());
