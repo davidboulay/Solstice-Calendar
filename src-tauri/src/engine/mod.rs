@@ -8,6 +8,7 @@
 //! Nothing here is wired into the app yet; this is the Phase 1 foundation.
 #![allow(dead_code, unused_imports)]
 
+pub mod caldav;
 pub mod credentials;
 pub mod engine;
 pub mod google;
