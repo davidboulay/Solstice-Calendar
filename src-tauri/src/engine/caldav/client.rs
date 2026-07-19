@@ -1,0 +1,162 @@
+//! iCloud CalDAV HTTP client: Basic auth (Apple ID + app-specific password),
+//! the PROPFIND/REPORT verbs, discovery, and the calendar-query /
+//! sync-collection / multiget calls. XML bodies are built here; response
+//! parsing lives in `discovery` and `report` (both unit-tested).
+
+use anyhow::{anyhow, Result};
+use reqwest::Method;
+
+use super::discovery::{self, DiscoveredCalendar};
+use super::report::{self, EventResource};
+
+/// iCloud's CalDAV entry point; PROPFIND here redirects to the user's partition.
+const ICLOUD_ROOT: &str = "https://caldav.icloud.com";
+
+pub struct CalDavClient {
+    root: String,
+    user: String,
+    password: String,
+    http: reqwest::Client,
+}
+
+impl CalDavClient {
+    pub fn icloud(user: impl Into<String>, app_password: impl Into<String>) -> Self {
+        Self {
+            root: ICLOUD_ROOT.to_string(),
+            user: user.into(),
+            password: app_password.into(),
+            http: reqwest::Client::new(),
+        }
+    }
+
+    /// principal → calendar-home-set → calendar collections.
+    pub async fn discover(&self) -> Result<Vec<DiscoveredCalendar>> {
+        let principal_body = r#"<d:propfind xmlns:d="DAV:"><d:prop><d:current-user-principal/></d:prop></d:propfind>"#;
+        let xml = self.propfind(&self.root, "0", principal_body).await?;
+        let principal = discovery::parse_current_user_principal(&xml)?;
+        let principal_url = self.resolve(&self.root, &principal)?;
+
+        let home_body = r#"<d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><c:calendar-home-set/></d:prop></d:propfind>"#;
+        let xml = self.propfind(&principal_url, "0", home_body).await?;
+        let home = discovery::parse_calendar_home(&xml)?;
+        let home_url = self.resolve(&principal_url, &home)?;
+
+        let cals_body = r#"<d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:cs="http://calendarserver.org/ns/" xmlns:ic="http://apple.com/ns/ical/"><d:prop><d:resourcetype/><d:displayname/><d:current-user-privilege-set/><cs:getctag/><ic:calendar-color/><c:supported-calendar-component-set/></d:prop></d:propfind>"#;
+        let xml = self.propfind(&home_url, "1", cals_body).await?;
+        let mut cals = discovery::parse_calendars(&xml)?;
+        // Make each calendar href absolute so later requests can target it.
+        for c in &mut cals {
+            c.href = self.resolve(&home_url, &c.href)?;
+        }
+        Ok(cals)
+    }
+
+    /// Cheap change gate: the collection CTag changes iff something inside did.
+    pub async fn get_ctag(&self, cal_url: &str) -> Result<Option<String>> {
+        let body = r#"<d:propfind xmlns:d="DAV:" xmlns:cs="http://calendarserver.org/ns/"><d:prop><cs:getctag/></d:prop></d:propfind>"#;
+        let xml = self.propfind(cal_url, "0", body).await?;
+        // parse_calendars needs resourcetype; reuse a tiny scan for getctag.
+        let doc = roxmltree::Document::parse(&xml)?;
+        Ok(doc
+            .descendants()
+            .find(|n| n.tag_name().name() == "getctag")
+            .and_then(|n| n.text())
+            .map(|t| t.trim().to_string()))
+    }
+
+    /// Full events in [start, end) (RFC-3339-ish UTC stamps like 20260101T000000Z).
+    /// Returns each resource's href, etag, and VCALENDAR text.
+    pub async fn calendar_query(
+        &self,
+        cal_url: &str,
+        start: &str,
+        end: &str,
+    ) -> Result<Vec<EventResource>> {
+        let body = format!(
+            r#"<c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><d:getetag/><c:calendar-data/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:time-range start="{start}" end="{end}"/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>"#
+        );
+        let xml = self.report(cal_url, "1", &body).await?;
+        Ok(report::parse_multistatus(&xml).0)
+    }
+
+    /// Incremental delta since `sync_token` (None = initial). Returns changed
+    /// resources (deletions flagged) plus the next token. iCloud returns only
+    /// hrefs+etags here, so callers `multiget` the changed hrefs for data.
+    pub async fn sync_collection(
+        &self,
+        cal_url: &str,
+        sync_token: Option<&str>,
+    ) -> Result<(Vec<EventResource>, Option<String>)> {
+        let token = sync_token.unwrap_or("");
+        let body = format!(
+            r#"<d:sync-collection xmlns:d="DAV:"><d:sync-token>{token}</d:sync-token><d:sync-level>1</d:sync-level><d:prop><d:getetag/></d:prop></d:sync-collection>"#
+        );
+        let xml = self.report(cal_url, "0", &body).await?;
+        Ok(report::parse_multistatus(&xml))
+    }
+
+    /// Fetch VCALENDAR data for specific resource hrefs.
+    pub async fn multiget(&self, cal_url: &str, hrefs: &[String]) -> Result<Vec<EventResource>> {
+        if hrefs.is_empty() {
+            return Ok(Vec::new());
+        }
+        let hrefs_xml: String = hrefs
+            .iter()
+            .map(|h| format!("<d:href>{}</d:href>", xml_escape(h)))
+            .collect();
+        let body = format!(
+            r#"<c:calendar-multiget xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><d:getetag/><c:calendar-data/></d:prop>{hrefs_xml}</c:calendar-multiget>"#
+        );
+        let xml = self.report(cal_url, "1", &body).await?;
+        Ok(report::parse_multistatus(&xml).0)
+    }
+
+    // --- verbs -----------------------------------------------------------
+
+    async fn propfind(&self, url: &str, depth: &str, body: &str) -> Result<String> {
+        self.dav(Method::from_bytes(b"PROPFIND")?, url, depth, body.to_string())
+            .await
+    }
+
+    async fn report(&self, url: &str, depth: &str, body: &str) -> Result<String> {
+        self.dav(Method::from_bytes(b"REPORT")?, url, depth, body.to_string())
+            .await
+    }
+
+    async fn dav(&self, method: Method, url: &str, depth: &str, body: String) -> Result<String> {
+        let res = self
+            .http
+            .request(method, url)
+            .basic_auth(&self.user, Some(&self.password))
+            .header("Depth", depth)
+            .header("Content-Type", "application/xml; charset=utf-8")
+            .body(body)
+            .send()
+            .await?;
+        let status = res.status();
+        let text = res.text().await.unwrap_or_default();
+        // 207 Multi-Status is the success case; 2xx also fine.
+        if !(status.is_success() || status.as_u16() == 207) {
+            return Err(anyhow!("CalDAV {url} {status}: {}", truncate(&text, 300)));
+        }
+        Ok(text)
+    }
+
+    /// Resolve a possibly-relative href against a base URL.
+    fn resolve(&self, base: &str, href: &str) -> Result<String> {
+        let base = url::Url::parse(base)?;
+        Ok(base.join(href)?.to_string())
+    }
+}
+
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
+fn truncate(s: &str, n: usize) -> String {
+    if s.len() <= n {
+        s.to_string()
+    } else {
+        format!("{}…", &s[..n])
+    }
+}
