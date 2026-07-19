@@ -356,6 +356,24 @@ impl Engine {
                 let dtstamp = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
                 let ics = write::build_ics(&uid, &input, &dtstamp, Some(&account.email));
                 let etag = client.put_ics(&cal.remote_id, &uid, &ics).await?;
+                // Diagnostic: re-fetch and log iCloud's per-attendee
+                // SCHEDULE-STATUS so we can see whether it attempted delivery
+                // (1.x delivered / 5.x failed / absent = not attempted).
+                if !input.attendees.is_empty() {
+                    if let Ok((raw, _)) = client.get_ics(&cal.remote_id, &uid).await {
+                        let statuses: Vec<&str> = raw
+                            .lines()
+                            .filter(|l| l.to_ascii_uppercase().contains("SCHEDULE-STATUS"))
+                            .collect();
+                        if statuses.is_empty() {
+                            log::info!("icloud schedule: no SCHEDULE-STATUS on {uid} (not attempted)");
+                        } else {
+                            for s in statuses {
+                                log::info!("icloud schedule [{uid}]: {}", s.trim());
+                            }
+                        }
+                    }
+                }
                 let mut rec = super::caldav::ical::parse_vevents(&ics)
                     .first()
                     .and_then(|v| super::caldav::ical::to_record(v, &cal.id))
