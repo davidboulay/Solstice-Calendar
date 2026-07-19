@@ -1,0 +1,186 @@
+//! taurpc surface for the native engine (flag-gated cutover). Mirrors the
+//! caldir read/account operations the UI needs, backed by `engine::Engine`.
+//! Enabled via the `use_engine` config flag; off by default and reversible.
+
+use serde::{Deserialize, Serialize};
+use specta::Type;
+use tauri::{AppHandle, Runtime};
+
+use crate::engine::model::{CalendarId, Provider};
+use crate::engine::normalize::to_rpc_event;
+use crate::routes::caldir::types::CalendarEvent;
+use crate::routes::TauResult;
+use rencal_config::RencalConfig;
+
+#[derive(Clone, Serialize, Deserialize, Type)]
+pub struct EngineAccount {
+    pub id: String,
+    pub provider: String,
+    pub email: String,
+    pub display_name: String,
+}
+
+#[derive(Clone, Serialize, Deserialize, Type)]
+pub struct EngineCalendar {
+    /// Stable slug == the engine CalendarId; also what `CalendarEvent.calendar_slug` carries.
+    pub slug: String,
+    pub account_id: String,
+    pub name: String,
+    pub color: Option<String>,
+    pub read_only: bool,
+    pub selected: bool,
+}
+
+#[taurpc::procedures(path = "engine", export_to = "../src/rpc/bindings.ts")]
+pub trait EngineApi {
+    // Whether reads/sync should go through the engine.
+    async fn get_enabled() -> TauResult<bool>;
+    async fn set_enabled(enabled: bool) -> TauResult<()>;
+
+    async fn connect_google<R: Runtime>(app_handle: AppHandle<R>) -> TauResult<EngineAccount>;
+    async fn connect_icloud(apple_id: String, app_password: String) -> TauResult<EngineAccount>;
+    async fn list_accounts() -> TauResult<Vec<EngineAccount>>;
+    async fn remove_account(account_id: String) -> TauResult<()>;
+
+    async fn list_calendars() -> TauResult<Vec<EngineCalendar>>;
+    // Millis as f64 — JS numbers are f64 and specta forbids exporting i64.
+    async fn list_events(
+        calendar_slugs: Vec<String>,
+        start_ms: f64,
+        end_ms: f64,
+    ) -> TauResult<Vec<CalendarEvent>>;
+    async fn sync() -> TauResult<()>;
+    async fn rsvp(calendar_slug: String, event_id: String, response: String) -> TauResult<()>;
+}
+
+#[derive(Clone)]
+pub struct EngineApiImpl;
+
+#[taurpc::resolvers]
+impl EngineApi for EngineApiImpl {
+    async fn get_enabled(self) -> TauResult<bool> {
+        Ok(RencalConfig::load().use_engine)
+    }
+
+    async fn set_enabled(self, enabled: bool) -> TauResult<()> {
+        let mut cfg = RencalConfig::load();
+        cfg.use_engine = enabled;
+        cfg.save()
+    }
+
+    async fn connect_google<R: Runtime>(self, app_handle: AppHandle<R>) -> TauResult<EngineAccount> {
+        let account = crate::engine::engine()
+            .map_err(|e| e.to_string())?
+            .connect_google(&app_handle)
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(account_dto(&account))
+    }
+
+    async fn connect_icloud(self, apple_id: String, app_password: String) -> TauResult<EngineAccount> {
+        let account = crate::engine::engine()
+            .map_err(|e| e.to_string())?
+            .connect_icloud(apple_id.trim(), app_password.trim())
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(account_dto(&account))
+    }
+
+    async fn list_accounts(self) -> TauResult<Vec<EngineAccount>> {
+        let eng = crate::engine::engine().map_err(|e| e.to_string())?;
+        Ok(eng
+            .store()
+            .accounts()
+            .map_err(|e| e.to_string())?
+            .iter()
+            .map(account_dto)
+            .collect())
+    }
+
+    async fn remove_account(self, account_id: String) -> TauResult<()> {
+        let eng = crate::engine::engine().map_err(|e| e.to_string())?;
+        eng.remove_account(&crate::engine::model::AccountId(account_id))
+            .map_err(|e| e.to_string())
+    }
+
+    async fn list_calendars(self) -> TauResult<Vec<EngineCalendar>> {
+        let eng = crate::engine::engine().map_err(|e| e.to_string())?;
+        Ok(eng
+            .store()
+            .calendars()
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .map(|c| EngineCalendar {
+                slug: c.id.0,
+                account_id: c.account_id.0,
+                name: c.name,
+                color: c.color,
+                read_only: c.read_only,
+                selected: c.selected,
+            })
+            .collect())
+    }
+
+    async fn list_events(
+        self,
+        calendar_slugs: Vec<String>,
+        start_ms: f64,
+        end_ms: f64,
+    ) -> TauResult<Vec<CalendarEvent>> {
+        let eng = crate::engine::engine().map_err(|e| e.to_string())?;
+        let ids: Vec<CalendarId> = calendar_slugs.into_iter().map(CalendarId).collect();
+        let records = eng
+            .store()
+            .events_in_range(&ids, start_ms as i64, end_ms as i64)
+            .map_err(|e| e.to_string())?;
+        Ok(records
+            .iter()
+            .map(|r| to_rpc_event(r, &r.calendar_id.0))
+            .collect())
+    }
+
+    async fn sync(self) -> TauResult<()> {
+        crate::engine::engine()
+            .map_err(|e| e.to_string())?
+            .sync_all()
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    async fn rsvp(self, calendar_slug: String, event_id: String, response: String) -> TauResult<()> {
+        let eng = crate::engine::engine().map_err(|e| e.to_string())?;
+        let cal = eng
+            .store()
+            .calendars()
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .find(|c| c.id.0 == calendar_slug)
+            .ok_or_else(|| "calendar not found".to_string())?;
+        let account = eng
+            .store()
+            .accounts()
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .find(|a| a.id == cal.account_id)
+            .ok_or_else(|| "account not found".to_string())?;
+        if account.provider != Provider::Google {
+            return Err("iCloud RSVP isn't supported by the engine yet".to_string());
+        }
+        eng.rsvp(&cal, &event_id, &account.email, &response)
+            .await
+            .map_err(|e| e.to_string())
+    }
+}
+
+fn account_dto(a: &crate::engine::model::Account) -> EngineAccount {
+    EngineAccount {
+        id: a.id.0.clone(),
+        provider: match a.provider {
+            Provider::Google => "google",
+            Provider::ICloud => "icloud",
+        }
+        .to_string(),
+        email: a.email.clone(),
+        display_name: a.display_name.clone(),
+    }
+}

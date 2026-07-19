@@ -50,6 +50,10 @@ pub struct RencalConfig {
     pub google_meet_enabled: bool,
     #[serde(default = "default_true")]
     pub google_contacts_enabled: bool,
+    /// Flag-gated cutover: when true, the app reads/syncs through the new native
+    /// engine (engine/*) instead of caldir. Off by default; fully reversible.
+    #[serde(default)]
+    pub use_engine: bool,
 }
 
 impl Default for RencalConfig {
@@ -64,6 +68,7 @@ impl Default for RencalConfig {
             google_meet_refresh_token: None,
             google_meet_enabled: true,
             google_contacts_enabled: true,
+            use_engine: false,
         }
     }
 }

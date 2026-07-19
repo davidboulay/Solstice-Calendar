@@ -15,6 +15,7 @@ mod updater;
 
 use routes::caldir::{CaldirApi, CaldirApiImpl};
 use routes::config::{ConfigApi, ConfigApiImpl};
+use routes::engine::{EngineApi, EngineApiImpl};
 use routes::omarchy::{OmarchyApi, OmarchyApiImpl};
 use routes::platform::{PlatformApi, PlatformApiImpl, needs_native_decorations};
 use std::path::{Path, PathBuf};
@@ -54,6 +55,7 @@ pub fn create_router() -> Router<tauri::Wry> {
         .merge(OmarchyApiImpl.into_handler())
         .merge(PlatformApiImpl.into_handler())
         .merge(ConfigApiImpl.into_handler())
+        .merge(EngineApiImpl.into_handler())
 }
 
 /// Resolve the bundled providers directory and remember it for `load_caldir`.

@@ -18,3 +18,21 @@ pub mod store;
 pub mod sync;
 
 pub use engine::Engine;
+
+use std::sync::OnceLock;
+
+static ENGINE: OnceLock<Engine> = OnceLock::new();
+
+/// The process-wide engine, opened lazily under the app data dir
+/// (`<data>/CosmiCal/engine/`). Shared by every taurpc handler.
+pub fn engine() -> anyhow::Result<&'static Engine> {
+    if let Some(e) = ENGINE.get() {
+        return Ok(e);
+    }
+    let dir = dirs::data_dir()
+        .ok_or_else(|| anyhow::anyhow!("no data dir"))?
+        .join("CosmiCal")
+        .join("engine");
+    let opened = Engine::open(&dir)?;
+    Ok(ENGINE.get_or_init(|| opened))
+}
