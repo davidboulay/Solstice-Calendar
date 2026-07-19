@@ -38,6 +38,9 @@ pub struct VEvent {
     pub start: Option<IcalTime>,
     pub end: Option<IcalTime>,
     pub rrule: Option<String>,
+    /// EXDATE values (raw, as they appear) — occurrences to skip during
+    /// expansion. May come from several EXDATE properties, each comma-separated.
+    pub exdates: Vec<String>,
     pub recurrence_id: Option<IcalTime>,
     pub status: Option<String>,
     pub organizer: Option<String>,
@@ -124,6 +127,7 @@ fn apply_property(ev: &mut VEvent, name: &str, params: &[(String, String)], valu
         "DESCRIPTION" => ev.description = Some(unescape_text(value)),
         "STATUS" => ev.status = Some(value.to_string()),
         "RRULE" => ev.rrule = Some(value.to_string()),
+        "EXDATE" => ev.exdates.extend(value.split(',').map(|v| v.trim().to_string())),
         "DTSTART" => ev.start = parse_time(params, value),
         "DTEND" => ev.end = parse_time(params, value),
         "RECURRENCE-ID" => ev.recurrence_id = parse_time(params, value),
