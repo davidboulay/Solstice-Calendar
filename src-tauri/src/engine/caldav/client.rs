@@ -69,6 +69,39 @@ impl CalDavClient {
         })
     }
 
+    /// Resolve the principal's schedule-outbox URL (principal PROPFIND).
+    pub async fn schedule_outbox_url(&self) -> Result<String> {
+        let pbody = r#"<d:propfind xmlns:d="DAV:"><d:prop><d:current-user-principal/></d:prop></d:propfind>"#;
+        let xml = self.propfind(&self.root, "0", pbody).await?;
+        let principal = discovery::parse_current_user_principal(&xml)?;
+        let principal_url = self.resolve(&self.root, &principal)?;
+        let obody = r#"<d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><c:schedule-outbox-URL/></d:prop></d:propfind>"#;
+        let xml = self.propfind(&principal_url, "0", obody).await?;
+        let outbox = discovery::parse_schedule_outbox(&xml)
+            .ok_or_else(|| anyhow!("no schedule-outbox-URL for this account"))?;
+        self.resolve(&principal_url, &outbox)
+    }
+
+    /// POST an iTIP message (METHOD:REQUEST/REPLY/CANCEL) to the schedule outbox;
+    /// iCloud extracts ORGANIZER/ATTENDEEs from the body and delivers the
+    /// invitations. Returns the raw schedule-response for status inspection.
+    pub async fn post_schedule(&self, outbox_url: &str, itip: &str) -> Result<String> {
+        let res = self
+            .http
+            .post(outbox_url)
+            .basic_auth(&self.user, Some(&self.password))
+            .header("Content-Type", "text/calendar; charset=utf-8")
+            .body(itip.to_string())
+            .send()
+            .await?;
+        let status = res.status();
+        let text = res.text().await.unwrap_or_default();
+        if !status.is_success() {
+            return Err(anyhow!("schedule POST {status}: {}", truncate(&text, 400)));
+        }
+        Ok(text)
+    }
+
     /// Cheap change gate: the collection CTag changes iff something inside did.
     pub async fn get_ctag(&self, cal_url: &str) -> Result<Option<String>> {
         let body = r#"<d:propfind xmlns:d="DAV:" xmlns:cs="http://calendarserver.org/ns/"><d:prop><cs:getctag/></d:prop></d:propfind>"#;

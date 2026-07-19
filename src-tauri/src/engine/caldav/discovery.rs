@@ -31,6 +31,15 @@ pub fn parse_current_user_principal(xml: &str) -> Result<String> {
         .ok_or_else(|| anyhow!("no current-user-principal in response"))
 }
 
+/// The principal's `schedule-outbox-URL` — where we POST iTIP REQUESTs to make
+/// iCloud send invitations (RFC 6638 explicit scheduling).
+pub fn parse_schedule_outbox(xml: &str) -> Option<String> {
+    let doc = roxmltree::Document::parse(xml).ok()?;
+    doc.descendants()
+        .find(|n| is_el(n, "schedule-outbox-URL"))
+        .and_then(|n| first_href(&n))
+}
+
 /// Extract the account's email addresses from a `calendar-user-address-set`
 /// PROPFIND — the addresses iCloud recognizes as "you" (RFC 6638). Only mailto:
 /// entries are returned (principal URLs are dropped). The primary one is what
