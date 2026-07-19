@@ -1,7 +1,7 @@
 import { Temporal } from "@js-temporal/polyfill"
 
 import { rpc } from "@/rpc"
-import type { Calendar, CalendarEvent as RpcCalendarEvent } from "@/rpc/bindings"
+import type { Calendar, CalendarEvent as RpcCalendarEvent, CreateEventInput } from "@/rpc/bindings"
 
 // Flag-gated cutover: when on, calendar/event reads and sync route through the
 // native engine (rpc.engine.*) instead of caldir. The backend RencalConfig
@@ -80,4 +80,10 @@ export async function rsvpActiveSource(
 export async function listInvitesActiveSource(slugs: string[]): Promise<RpcCalendarEvent[]> {
   if (isEngineEnabled()) return rpc.engine.list_invites(slugs)
   return rpc.caldir.list_invites(slugs)
+}
+
+/** Create an event on the active source. */
+export async function createEventActiveSource(input: CreateEventInput): Promise<RpcCalendarEvent> {
+  if (isEngineEnabled()) return rpc.engine.create_event(input)
+  return rpc.caldir.create_event(input)
 }

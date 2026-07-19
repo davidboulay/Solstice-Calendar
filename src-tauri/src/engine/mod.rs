@@ -16,6 +16,7 @@ pub mod model;
 pub mod normalize;
 pub mod store;
 pub mod sync;
+pub mod write;
 
 pub use engine::Engine;
 

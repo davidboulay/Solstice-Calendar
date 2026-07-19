@@ -11,7 +11,7 @@ use tauri::{AppHandle, Runtime};
 
 use crate::engine::model::{CalendarId, Provider};
 use crate::engine::normalize::to_rpc_event;
-use crate::routes::caldir::types::CalendarEvent;
+use crate::routes::caldir::types::{CalendarEvent, CreateEventInput};
 use crate::routes::TauResult;
 use rencal_config::RencalConfig;
 
@@ -57,6 +57,7 @@ pub trait EngineApi {
         end_ms: f64,
     ) -> TauResult<Vec<CalendarEvent>>;
     async fn sync() -> TauResult<()>;
+    async fn create_event(input: CreateEventInput) -> TauResult<CalendarEvent>;
     async fn rsvp(calendar_slug: String, event_id: String, response: String) -> TauResult<()>;
     // Upcoming events where the account's own attendee entry is still
     // needs-action — the pending-invitation list for the badge/tray dot.
@@ -163,6 +164,14 @@ impl EngineApi for EngineApiImpl {
         crate::engine::engine()
             .map_err(|e| e.to_string())?
             .sync_all()
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    async fn create_event(self, input: CreateEventInput) -> TauResult<CalendarEvent> {
+        crate::engine::engine()
+            .map_err(|e| e.to_string())?
+            .create_event(input)
             .await
             .map_err(|e| e.to_string())
     }

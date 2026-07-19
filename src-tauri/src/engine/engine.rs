@@ -16,9 +16,12 @@ use super::credentials::CredentialStore;
 use super::google::api::GoogleClient;
 use super::google::oauth;
 use super::model::{Account, AccountId, Calendar, CalendarId, EventRecord, Provider};
+use super::normalize::to_rpc_event;
 use super::store::Store;
 use super::sync::{advance_cursor, clear_cursor_for_full_resync, reconcile_events};
+use super::write;
 use crate::google_meet;
+use crate::routes::caldir::types::{CalendarEvent, CreateEventInput};
 
 /// How far back/forward the initial (tokenless) sync window reaches. Subsequent
 /// syncs are incremental via the stored syncToken, so this cost is paid once.
@@ -307,6 +310,57 @@ impl Engine {
             }
         }
         Ok(())
+    }
+
+    // --- create ----------------------------------------------------------
+
+    /// Create an event on the calendar's provider, store it, and return it in
+    /// the UI's shape. Google → events.insert (sends invites); iCloud → CalDAV
+    /// PUT of a fresh VEVENT.
+    pub async fn create_event(&self, input: CreateEventInput) -> Result<CalendarEvent> {
+        let cal = self
+            .store
+            .calendars()?
+            .into_iter()
+            .find(|c| c.id.0 == input.calendar_slug)
+            .ok_or_else(|| anyhow!("calendar not found: {}", input.calendar_slug))?;
+        let account = self
+            .store
+            .accounts()?
+            .into_iter()
+            .find(|a| a.id == cal.account_id)
+            .ok_or_else(|| anyhow!("account not found"))?;
+
+        let record = match account.provider {
+            Provider::Google => {
+                let client = GoogleClient::new(self.access_token(&account.id).await?);
+                let created = client
+                    .insert_event(&cal.remote_id, &write::google_event_body(&input))
+                    .await?;
+                super::google::api::map_event(&created, &cal.id)
+                    .ok_or_else(|| anyhow!("could not map created event"))?
+            }
+            Provider::ICloud => {
+                let password = self
+                    .creds
+                    .get(&account.id)?
+                    .ok_or_else(|| anyhow!("no stored password for {}", account.email))?;
+                let client = CalDavClient::icloud(&account.email, &password);
+                let uid = format!("{:016x}-cosmical", rand::random::<u64>());
+                let dtstamp = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
+                let ics = write::build_ics(&uid, &input, &dtstamp);
+                let etag = client.put_ics(&cal.remote_id, &uid, &ics).await?;
+                let mut rec = super::caldav::ical::parse_vevents(&ics)
+                    .first()
+                    .and_then(|v| super::caldav::ical::to_record(v, &cal.id))
+                    .ok_or_else(|| anyhow!("could not build event record"))?;
+                rec.etag = etag;
+                rec
+            }
+        };
+
+        self.store.upsert_event(&record)?;
+        Ok(to_rpc_event(&record, &cal.id.0))
     }
 
     // --- invitations -----------------------------------------------------

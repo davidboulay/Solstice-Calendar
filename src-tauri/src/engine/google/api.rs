@@ -113,6 +113,27 @@ impl GoogleClient {
         })
     }
 
+    /// Insert an event; returns the created Google event resource.
+    pub async fn insert_event(&self, remote_id: &str, body: &Value) -> Result<Value> {
+        let url = format!(
+            "{CAL_V3}/calendars/{}/events?sendUpdates=all&conferenceDataVersion=1",
+            enc(remote_id)
+        );
+        let res = self
+            .http
+            .post(&url)
+            .bearer_auth(&self.token)
+            .json(body)
+            .send()
+            .await?;
+        let status = res.status();
+        let b: Value = res.json().await.unwrap_or(Value::Null);
+        if !status.is_success() {
+            return Err(anyhow!("events.insert {status}: {b}"));
+        }
+        Ok(b)
+    }
+
     /// RSVP: patch only the current user's `responseStatus`. This is the whole
     /// invitation fix — no SEQUENCE bump, no organizer-only rejection, and it
     /// runs against *this* account's token so multi-account works.

@@ -111,6 +111,30 @@ impl CalDavClient {
         Ok(report::parse_multistatus(&xml).0)
     }
 
+    /// Create/replace an event resource `<uid>.ics` under a collection. Returns
+    /// the new ETag if the server sends one.
+    pub async fn put_ics(&self, collection_url: &str, uid: &str, ics: &str) -> Result<Option<String>> {
+        let url = self.resolve(collection_url, &format!("{uid}.ics"))?;
+        let res = self
+            .http
+            .put(&url)
+            .basic_auth(&self.user, Some(&self.password))
+            .header("Content-Type", "text/calendar; charset=utf-8")
+            .body(ics.to_string())
+            .send()
+            .await?;
+        let status = res.status();
+        if !status.is_success() {
+            let t = res.text().await.unwrap_or_default();
+            return Err(anyhow!("CalDAV PUT {url} {status}: {}", truncate(&t, 300)));
+        }
+        Ok(res
+            .headers()
+            .get("ETag")
+            .and_then(|v| v.to_str().ok())
+            .map(String::from))
+    }
+
     // --- verbs -----------------------------------------------------------
 
     async fn propfind(&self, url: &str, depth: &str, body: &str) -> Result<String> {

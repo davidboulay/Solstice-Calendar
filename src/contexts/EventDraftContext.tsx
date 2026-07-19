@@ -19,6 +19,7 @@ import {
   recurrenceToRpc,
   rpcToCalendarEvent,
 } from "@/lib/cal-events"
+import { createEventActiveSource } from "@/lib/cal-source"
 import {
   addMinutes,
   computeEventDateInfo,
@@ -233,7 +234,7 @@ export function EventDraftProvider({ children }: { children: ReactNode }) {
     setDefaultDraftEvent()
     _setText("")
 
-    const created = await rpc.caldir.create_event({
+    const created = await createEventActiveSource({
       calendar_slug: draftEvent.calendarId,
       summary: draftEvent.summary ?? "",
       description: draftEvent.description,
