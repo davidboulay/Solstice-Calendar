@@ -365,35 +365,12 @@ impl Engine {
                             .lines()
                             .filter(|l| l.to_ascii_uppercase().contains("SCHEDULE-STATUS"))
                             .collect();
-                        if statuses.is_empty() {
-                            log::info!("icloud schedule: no SCHEDULE-STATUS on {uid} (implicit not attempted)");
-                        } else {
-                            for s in statuses {
-                                log::info!("icloud schedule [{uid}]: {}", s.trim());
-                            }
-                        }
-                    }
-                    // Implicit scheduling doesn't fire for us, so explicitly POST
-                    // an iTIP REQUEST to the schedule outbox — iCloud then emails
-                    // the (genuinely external) invitees. Best-effort; logged.
-                    let recipients: Vec<String> = input
-                        .attendees
-                        .iter()
-                        .map(|a| a.email.clone())
-                        .filter(|e| !e.eq_ignore_ascii_case(&account.email))
-                        .collect();
-                    if !recipients.is_empty() {
-                        let itip = ics.replacen("VERSION:2.0", "VERSION:2.0\r\nMETHOD:REQUEST", 1);
-                        match client.schedule_outbox_url().await {
-                            Ok(outbox) => match client.post_schedule(&outbox, &itip).await {
-                                Ok(resp) => log::info!(
-                                    "icloud outbox REQUEST ({} recipient(s)) -> {}",
-                                    recipients.len(),
-                                    &resp[..resp.len().min(700)]
-                                ),
-                                Err(e) => log::warn!("icloud outbox POST failed: {e}"),
-                            },
-                            Err(e) => log::warn!("icloud outbox discovery failed: {e}"),
+                        // iCloud's implicit scheduling (on PUT) delivers invites
+                        // to genuinely-external attendees; SCHEDULE-STATUS 1.x
+                        // confirms delivery. (Self-alias attendees are correctly
+                        // skipped — nothing to send.)
+                        for s in &statuses {
+                            log::info!("icloud schedule [{uid}]: {}", s.trim());
                         }
                     }
                 }
