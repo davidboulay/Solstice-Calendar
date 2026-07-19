@@ -6,10 +6,13 @@
 //! `MODERNIZATION.md` for the full design and phase plan.
 //!
 //! Nothing here is wired into the app yet; this is the Phase 1 foundation.
-#![allow(dead_code)]
+#![allow(dead_code, unused_imports)]
 
 pub mod credentials;
+pub mod engine;
 pub mod google;
 pub mod model;
 pub mod store;
 pub mod sync;
+
+pub use engine::Engine;

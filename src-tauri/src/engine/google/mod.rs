@@ -8,6 +8,7 @@
 //! construction.
 
 pub mod api;
+pub mod oauth;
 
 /// Scope for a full calendar account: read/write calendars + events (covers
 /// calendarList, events list/CRUD, and attendee RSVP). Broader than the
