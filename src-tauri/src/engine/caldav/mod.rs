@@ -3,3 +3,4 @@
 //! MODERNIZATION.md. Built brick by brick; discovery lands first.
 
 pub mod discovery;
+pub mod ical;

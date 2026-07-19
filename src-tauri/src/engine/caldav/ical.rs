@@ -1,0 +1,320 @@
+//! Minimal iCalendar (RFC 5545) parser for the VEVENTs iCloud returns.
+//!
+//! We don't need a general iCal library — just to pull the fields the engine
+//! stores out of a `VCALENDAR`/`VEVENT`: identity (UID, RECURRENCE-ID), times
+//! (DTSTART/DTEND with DATE / UTC / TZID handling), recurrence (RRULE, kept as
+//! a string for expansion), status, and attendees (for RSVP/PARTSTAT). Times
+//! resolve to UTC unix millis. Recurrence expansion lives in its own module.
+
+use anyhow::{anyhow, Result};
+use chrono::{NaiveDate, NaiveDateTime, TimeZone};
+
+use crate::engine::model::{CalendarId, EventRecord, EventStatus};
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Attendee {
+    pub email: String,
+    pub cn: Option<String>,
+    pub partstat: Option<String>,
+}
+
+/// A resolved date/time from a DTSTART/DTEND/RECURRENCE-ID property.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IcalTime {
+    /// UTC unix millis.
+    pub ms: i64,
+    pub all_day: bool,
+    /// The original property value (e.g. "20260610T090000Z"), used to key an
+    /// override's RECURRENCE-ID.
+    pub raw: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct VEvent {
+    pub uid: String,
+    pub summary: Option<String>,
+    pub location: Option<String>,
+    pub description: Option<String>,
+    pub start: Option<IcalTime>,
+    pub end: Option<IcalTime>,
+    pub rrule: Option<String>,
+    pub recurrence_id: Option<IcalTime>,
+    pub status: Option<String>,
+    pub organizer: Option<String>,
+    pub attendees: Vec<Attendee>,
+    pub last_modified_ms: Option<i64>,
+}
+
+/// Parse every VEVENT out of an iCalendar document (a resource may carry a
+/// master plus overrides). VTIMEZONE/VALARM sub-components are ignored.
+pub fn parse_vevents(ics: &str) -> Vec<VEvent> {
+    let lines = unfold(ics);
+    let mut events = Vec::new();
+    let mut cur: Option<VEvent> = None;
+    let mut depth_other = 0; // inside a non-VEVENT sub-component (e.g. VALARM)
+
+    for line in &lines {
+        let (name, params, value) = match parse_line(line) {
+            Some(t) => t,
+            None => continue,
+        };
+        match (name.as_str(), value.as_str()) {
+            ("BEGIN", "VEVENT") => cur = Some(VEvent::default()),
+            ("END", "VEVENT") => {
+                if let Some(ev) = cur.take() {
+                    if !ev.uid.is_empty() {
+                        events.push(ev);
+                    }
+                }
+            }
+            ("BEGIN", _) if cur.is_some() => depth_other += 1,
+            ("END", _) if cur.is_some() && depth_other > 0 => depth_other -= 1,
+            _ => {
+                if depth_other > 0 {
+                    continue; // property of a VALARM etc.
+                }
+                if let Some(ev) = cur.as_mut() {
+                    apply_property(ev, &name, &params, &value);
+                }
+            }
+        }
+    }
+    events
+}
+
+/// Map a parsed VEVENT to a store record (single occurrence — recurring masters
+/// are expanded before this by the sync layer).
+pub fn to_record(ev: &VEvent, cal: &CalendarId) -> Option<EventRecord> {
+    if ev.uid.is_empty() {
+        return None;
+    }
+    let status = match ev.status.as_deref() {
+        Some("CANCELLED") => EventStatus::Cancelled,
+        Some("TENTATIVE") => EventStatus::Tentative,
+        _ => EventStatus::Confirmed,
+    };
+    Some(EventRecord {
+        calendar_id: cal.clone(),
+        uid: ev.uid.clone(),
+        recurrence_id: ev.recurrence_id.as_ref().map(|t| t.raw.clone()),
+        etag: None, // filled from the CalDAV getetag by the caller
+        updated_ms: ev.last_modified_ms,
+        start_ms: ev.start.as_ref().map(|t| t.ms),
+        end_ms: ev.end.as_ref().map(|t| t.ms),
+        status,
+        payload: serde_json::json!({
+            "uid": ev.uid,
+            "summary": ev.summary,
+            "location": ev.location,
+            "description": ev.description,
+            "organizer": ev.organizer,
+            "attendees": ev.attendees.iter().map(|a| serde_json::json!({
+                "email": a.email, "displayName": a.cn, "responseStatus": partstat_to_google(a.partstat.as_deref()),
+            })).collect::<Vec<_>>(),
+            "allDay": ev.start.as_ref().map(|t| t.all_day).unwrap_or(false),
+        }),
+    })
+}
+
+fn apply_property(ev: &mut VEvent, name: &str, params: &[(String, String)], value: &str) {
+    match name {
+        "UID" => ev.uid = value.to_string(),
+        "SUMMARY" => ev.summary = Some(unescape_text(value)),
+        "LOCATION" => ev.location = Some(unescape_text(value)),
+        "DESCRIPTION" => ev.description = Some(unescape_text(value)),
+        "STATUS" => ev.status = Some(value.to_string()),
+        "RRULE" => ev.rrule = Some(value.to_string()),
+        "DTSTART" => ev.start = parse_time(params, value),
+        "DTEND" => ev.end = parse_time(params, value),
+        "RECURRENCE-ID" => ev.recurrence_id = parse_time(params, value),
+        "LAST-MODIFIED" | "DTSTAMP" if ev.last_modified_ms.is_none() => {
+            ev.last_modified_ms = parse_time(params, value).map(|t| t.ms)
+        }
+        "ORGANIZER" => ev.organizer = Some(strip_mailto(value)),
+        "ATTENDEE" => ev.attendees.push(Attendee {
+            email: strip_mailto(value),
+            cn: param(params, "CN"),
+            partstat: param(params, "PARTSTAT"),
+        }),
+        _ => {}
+    }
+}
+
+// --- line handling ------------------------------------------------------
+
+/// Unfold RFC 5545 continuation lines (a line beginning with space/tab is a
+/// continuation of the previous one).
+fn unfold(ics: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for raw in ics.split('\n') {
+        let line = raw.strip_suffix('\r').unwrap_or(raw);
+        if line.starts_with(' ') || line.starts_with('\t') {
+            if let Some(last) = out.last_mut() {
+                last.push_str(&line[1..]);
+                continue;
+            }
+        }
+        out.push(line.to_string());
+    }
+    out
+}
+
+/// Split `NAME;PARAM=VAL;PARAM2=VAL2:VALUE` into (name, params, value).
+fn parse_line(line: &str) -> Option<(String, Vec<(String, String)>, String)> {
+    let colon = find_value_colon(line)?;
+    let (head, value) = (&line[..colon], &line[colon + 1..]);
+    let mut parts = head.split(';');
+    let name = parts.next()?.to_ascii_uppercase();
+    let params = parts
+        .filter_map(|p| {
+            let eq = p.find('=')?;
+            Some((p[..eq].to_ascii_uppercase(), p[eq + 1..].trim_matches('"').to_string()))
+        })
+        .collect();
+    Some((name, params, value.to_string()))
+}
+
+/// The colon that separates the property head from its value — not one inside a
+/// quoted parameter (e.g. a URI param value).
+fn find_value_colon(line: &str) -> Option<usize> {
+    let mut in_quote = false;
+    for (i, c) in line.char_indices() {
+        match c {
+            '"' => in_quote = !in_quote,
+            ':' if !in_quote => return Some(i),
+            _ => {}
+        }
+    }
+    None
+}
+
+fn param(params: &[(String, String)], key: &str) -> Option<String> {
+    params
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(key))
+        .map(|(_, v)| v.clone())
+}
+
+fn strip_mailto(v: &str) -> String {
+    v.trim().strip_prefix("mailto:").unwrap_or(v.trim()).to_string()
+}
+
+fn unescape_text(v: &str) -> String {
+    v.replace("\\n", "\n")
+        .replace("\\N", "\n")
+        .replace("\\,", ",")
+        .replace("\\;", ";")
+        .replace("\\\\", "\\")
+}
+
+fn partstat_to_google(p: Option<&str>) -> &'static str {
+    match p.map(|s| s.to_ascii_uppercase()).as_deref() {
+        Some("ACCEPTED") => "accepted",
+        Some("DECLINED") => "declined",
+        Some("TENTATIVE") => "tentative",
+        _ => "needsAction",
+    }
+}
+
+// --- time parsing -------------------------------------------------------
+
+fn parse_time(params: &[(String, String)], value: &str) -> Option<IcalTime> {
+    let raw = value.trim().to_string();
+    let is_date = param(params, "VALUE").map(|v| v.eq_ignore_ascii_case("DATE")) == Some(true)
+        || (raw.len() == 8 && !raw.contains('T'));
+
+    if is_date {
+        let d = NaiveDate::parse_from_str(&raw, "%Y%m%d").ok()?;
+        let dt = d.and_hms_opt(0, 0, 0)?;
+        return Some(IcalTime {
+            ms: chrono::Utc.from_utc_datetime(&dt).timestamp_millis(),
+            all_day: true,
+            raw,
+        });
+    }
+
+    // DATE-TIME: "...Z" is UTC; otherwise resolve against TZID or treat as UTC.
+    let (naive, is_utc) = if let Some(stripped) = raw.strip_suffix('Z') {
+        (NaiveDateTime::parse_from_str(stripped, "%Y%m%dT%H%M%S").ok()?, true)
+    } else {
+        (NaiveDateTime::parse_from_str(&raw, "%Y%m%dT%H%M%S").ok()?, false)
+    };
+
+    let ms = if is_utc {
+        chrono::Utc.from_utc_datetime(&naive).timestamp_millis()
+    } else if let Some(tzid) = param(params, "TZID") {
+        match tzid.parse::<chrono_tz::Tz>() {
+            Ok(tz) => tz
+                .from_local_datetime(&naive)
+                .single()
+                .map(|dt| dt.timestamp_millis())
+                .unwrap_or_else(|| chrono::Utc.from_utc_datetime(&naive).timestamp_millis()),
+            Err(_) => chrono::Utc.from_utc_datetime(&naive).timestamp_millis(),
+        }
+    } else {
+        // Floating time — best effort as UTC.
+        chrono::Utc.from_utc_datetime(&naive).timestamp_millis()
+    };
+    Some(IcalTime { ms, all_day: false, raw })
+}
+
+/// Parse the RRULE + DTSTART lines back into a form the expansion module reads.
+/// Exposed so expansion can rebuild an `RRuleSet` string.
+pub fn rrule_of(ev: &VEvent) -> Option<&str> {
+    ev.rrule.as_deref()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SAMPLE: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTIMEZONE\r\nTZID:Asia/Hong_Kong\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT\r\nUID:abc-123\r\nSUMMARY:Lunch with Sonal\\, and team\r\nLOCATION:Central\r\nDTSTART;TZID=Asia/Hong_Kong:20260610T120000\r\nDTEND;TZID=Asia/Hong_Kong:20260610T130000\r\nSTATUS:CONFIRMED\r\nORGANIZER;CN=Sonal:mailto:sonal@example.com\r\nATTENDEE;CN=David;PARTSTAT=NEEDS-ACTION:mailto:david@lojel.com\r\nLAST-MODIFIED:20260601T090000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+
+    #[test]
+    fn parses_vevent_fields_and_tz() {
+        let evs = parse_vevents(SAMPLE);
+        assert_eq!(evs.len(), 1);
+        let e = &evs[0];
+        assert_eq!(e.uid, "abc-123");
+        assert_eq!(e.summary.as_deref(), Some("Lunch with Sonal, and team"));
+        assert_eq!(e.organizer.as_deref(), Some("sonal@example.com"));
+        assert_eq!(e.attendees.len(), 1);
+        assert_eq!(e.attendees[0].email, "david@lojel.com");
+        assert_eq!(e.attendees[0].partstat.as_deref(), Some("NEEDS-ACTION"));
+        // 12:00 HKT = 04:00 UTC
+        let expected = chrono::Utc
+            .with_ymd_and_hms(2026, 6, 10, 4, 0, 0)
+            .unwrap()
+            .timestamp_millis();
+        assert_eq!(e.start.as_ref().unwrap().ms, expected);
+        assert!(!e.start.as_ref().unwrap().all_day);
+    }
+
+    #[test]
+    fn maps_all_day_and_utc() {
+        let ics = "BEGIN:VEVENT\nUID:d1\nSUMMARY:Holiday\nDTSTART;VALUE=DATE:20260714\nDTEND;VALUE=DATE:20260715\nEND:VEVENT\n";
+        let e = &parse_vevents(ics)[0];
+        assert!(e.start.as_ref().unwrap().all_day);
+        let rec = to_record(e, &CalendarId("icloud:x::home".into())).unwrap();
+        assert_eq!(rec.uid, "d1");
+        assert_eq!(rec.status, EventStatus::Confirmed);
+
+        let utc = "BEGIN:VEVENT\nUID:u1\nDTSTART:20260610T090000Z\nEND:VEVENT\n";
+        let e2 = &parse_vevents(utc)[0];
+        assert!(!e2.start.as_ref().unwrap().all_day);
+        assert_eq!(
+            e2.start.as_ref().unwrap().ms,
+            chrono::Utc.with_ymd_and_hms(2026, 6, 10, 9, 0, 0).unwrap().timestamp_millis()
+        );
+    }
+
+    #[test]
+    fn captures_rrule_and_recurrence_id() {
+        let ics = "BEGIN:VEVENT\nUID:series\nDTSTART:20260601T090000Z\nRRULE:FREQ=WEEKLY;BYDAY=MO\nEND:VEVENT\nBEGIN:VEVENT\nUID:series\nRECURRENCE-ID:20260608T090000Z\nDTSTART:20260608T100000Z\nEND:VEVENT\n";
+        let evs = parse_vevents(ics);
+        assert_eq!(evs.len(), 2);
+        assert_eq!(evs[0].rrule.as_deref(), Some("FREQ=WEEKLY;BYDAY=MO"));
+        assert!(evs[0].recurrence_id.is_none());
+        assert_eq!(evs[1].recurrence_id.as_ref().unwrap().raw, "20260608T090000Z");
+    }
+}
