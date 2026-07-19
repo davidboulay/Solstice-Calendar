@@ -1,9 +1,8 @@
 import type { Dispatch, SetStateAction } from "react"
 import { toast } from "sonner"
 
-import { rpc } from "@/rpc"
-
 import { eventKey, recurrenceToRpc, type CalendarEvent } from "@/lib/cal-events"
+import { updateEventActiveSource } from "@/lib/cal-source"
 import { toRpcEventTime } from "@/lib/event-time/rpc"
 
 export type SyncCalendars = (slugs: string[]) => Promise<void>
@@ -20,7 +19,7 @@ export async function updateAndSyncEvent(
   setCalendarEvents((prev) => prev.map((e) => (eventKey(e) === eventKey(original) ? current : e)))
 
   try {
-    await rpc.caldir.update_event({
+    await updateEventActiveSource({
       id: current.id,
       calendar_slug: original.calendar_slug,
       new_calendar_slug:

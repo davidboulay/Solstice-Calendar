@@ -135,6 +135,24 @@ impl CalDavClient {
             .map(String::from))
     }
 
+    /// Delete an event resource `<uid>.ics` under a collection.
+    pub async fn delete_resource(&self, collection_url: &str, uid: &str) -> Result<()> {
+        let url = self.resolve(collection_url, &format!("{uid}.ics"))?;
+        let res = self
+            .http
+            .delete(&url)
+            .basic_auth(&self.user, Some(&self.password))
+            .send()
+            .await?;
+        let status = res.status();
+        // 404 = already gone; treat as success.
+        if !status.is_success() && status.as_u16() != 404 {
+            let t = res.text().await.unwrap_or_default();
+            return Err(anyhow!("CalDAV DELETE {url} {status}: {}", truncate(&t, 300)));
+        }
+        Ok(())
+    }
+
     // --- verbs -----------------------------------------------------------
 
     async fn propfind(&self, url: &str, depth: &str, body: &str) -> Result<String> {

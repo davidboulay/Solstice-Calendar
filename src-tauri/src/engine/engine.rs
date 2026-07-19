@@ -21,7 +21,7 @@ use super::store::Store;
 use super::sync::{advance_cursor, clear_cursor_for_full_resync, reconcile_events};
 use super::write;
 use crate::google_meet;
-use crate::routes::caldir::types::{CalendarEvent, CreateEventInput};
+use crate::routes::caldir::types::{CalendarEvent, CreateEventInput, UpdateEventInput};
 
 /// How far back/forward the initial (tokenless) sync window reaches. Subsequent
 /// syncs are incremental via the stored syncToken, so this cost is paid once.
@@ -348,7 +348,7 @@ impl Engine {
                 let client = CalDavClient::icloud(&account.email, &password);
                 let uid = format!("{:016x}-cosmical", rand::random::<u64>());
                 let dtstamp = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
-                let ics = write::build_ics(&uid, &input, &dtstamp);
+                let ics = write::build_ics(&uid, &input, &dtstamp, Some(&account.email));
                 let etag = client.put_ics(&cal.remote_id, &uid, &ics).await?;
                 let mut rec = super::caldav::ical::parse_vevents(&ics)
                     .first()
@@ -361,6 +361,93 @@ impl Engine {
 
         self.store.upsert_event(&record)?;
         Ok(to_rpc_event(&record, &cal.id.0))
+    }
+
+    /// Update an event (Google patch / iCloud PUT-replace). A move to another
+    /// calendar (new_calendar_slug) is done as delete-from-old + create-in-new,
+    /// which works across providers.
+    pub async fn update_event(&self, input: UpdateEventInput) -> Result<()> {
+        // Move: recreate on the target, remove from the source.
+        if let Some(dest) = input.new_calendar_slug.clone().filter(|d| *d != input.calendar_slug) {
+            self.create_event(update_to_create(&input, &dest)).await?;
+            return self.delete_event(&input.calendar_slug, &input.id).await;
+        }
+
+        let cal = self.calendar_by_slug(&input.calendar_slug)?;
+        let account = self.account_of(&cal)?;
+        let create_like = update_to_create(&input, &input.calendar_slug);
+
+        let record = match account.provider {
+            Provider::Google => {
+                let client = GoogleClient::new(self.access_token(&account.id).await?);
+                let updated = client
+                    .patch_event(&cal.remote_id, &input.id, &write::google_event_body(&create_like))
+                    .await?;
+                super::google::api::map_event(&updated, &cal.id)
+                    .ok_or_else(|| anyhow!("could not map updated event"))?
+            }
+            Provider::ICloud => {
+                let password = self.icloud_password(&account)?;
+                let client = CalDavClient::icloud(&account.email, &password);
+                let dtstamp = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
+                // iCloud resources we can address are named "<uid>.ics"; input.id
+                // is the UID for iCloud events.
+                let ics = write::build_ics(&input.id, &create_like, &dtstamp, Some(&account.email));
+                let etag = client.put_ics(&cal.remote_id, &input.id, &ics).await?;
+                let mut rec = super::caldav::ical::parse_vevents(&ics)
+                    .first()
+                    .and_then(|v| super::caldav::ical::to_record(v, &cal.id))
+                    .ok_or_else(|| anyhow!("could not build event record"))?;
+                rec.etag = etag;
+                rec
+            }
+        };
+        self.store.upsert_event(&record)?;
+        Ok(())
+    }
+
+    /// Delete an event (Google delete / iCloud DELETE) and drop it from the store.
+    pub async fn delete_event(&self, calendar_slug: &str, event_id: &str) -> Result<()> {
+        let cal = self.calendar_by_slug(calendar_slug)?;
+        let account = self.account_of(&cal)?;
+        match account.provider {
+            Provider::Google => {
+                let client = GoogleClient::new(self.access_token(&account.id).await?);
+                client.delete_event(&cal.remote_id, event_id).await?;
+            }
+            Provider::ICloud => {
+                let password = self.icloud_password(&account)?;
+                let client = CalDavClient::icloud(&account.email, &password);
+                client.delete_resource(&cal.remote_id, event_id).await?;
+            }
+        }
+        // event_id is the Google id or the iCloud UID; delete all rows for it.
+        self.store.delete_event(&cal.id, event_id, None)?;
+        Ok(())
+    }
+
+    // --- lookups ---------------------------------------------------------
+
+    fn calendar_by_slug(&self, slug: &str) -> Result<Calendar> {
+        self.store
+            .calendars()?
+            .into_iter()
+            .find(|c| c.id.0 == slug)
+            .ok_or_else(|| anyhow!("calendar not found: {slug}"))
+    }
+
+    fn account_of(&self, cal: &Calendar) -> Result<Account> {
+        self.store
+            .accounts()?
+            .into_iter()
+            .find(|a| a.id == cal.account_id)
+            .ok_or_else(|| anyhow!("account not found"))
+    }
+
+    fn icloud_password(&self, account: &Account) -> Result<String> {
+        self.creds
+            .get(&account.id)?
+            .ok_or_else(|| anyhow!("no stored password for {}", account.email))
     }
 
     // --- invitations -----------------------------------------------------
@@ -379,5 +466,22 @@ impl Engine {
         client
             .respond(&cal.remote_id, event_id, self_email, response_status)
             .await
+    }
+}
+
+/// Reuse the create builders for updates: an UpdateEventInput carries the same
+/// event fields as a CreateEventInput (plus id/new_calendar_slug).
+fn update_to_create(input: &UpdateEventInput, calendar_slug: &str) -> CreateEventInput {
+    CreateEventInput {
+        calendar_slug: calendar_slug.to_string(),
+        summary: input.summary.clone(),
+        description: input.description.clone(),
+        location: input.location.clone(),
+        start: input.start.clone(),
+        end: input.end.clone(),
+        recurrence: input.recurrence.clone(),
+        reminders: input.reminders.clone(),
+        attendees: input.attendees.clone(),
+        conference_url: input.conference_url.clone(),
     }
 }

@@ -47,8 +47,16 @@ fn google_time(t: &RpcEventTime) -> Value {
 
 /// A full VCALENDAR/VEVENT for an iCloud PUT. `uid` becomes the resource name;
 /// `dtstamp` is the current UTC stamp (YYYYMMDDTHHMMSSZ). Times are emitted in
-/// UTC so no VTIMEZONE is required.
-pub fn build_ics(uid: &str, input: &CreateEventInput, dtstamp: &str) -> String {
+/// UTC so no VTIMEZONE is required. `organizer` is the account's own address:
+/// when the event has invitees we emit ORGANIZER + the organizer as an ACCEPTED
+/// attendee, so iCloud treats it as an event you host — not a pending invite to
+/// yourself.
+pub fn build_ics(
+    uid: &str,
+    input: &CreateEventInput,
+    dtstamp: &str,
+    organizer: Option<&str>,
+) -> String {
     let mut lines = vec![
         "BEGIN:VCALENDAR".to_string(),
         "VERSION:2.0".to_string(),
@@ -66,13 +74,26 @@ pub fn build_ics(uid: &str, input: &CreateEventInput, dtstamp: &str) -> String {
     if let Some(d) = &input.description {
         lines.push(format!("DESCRIPTION:{}", ics_escape(d)));
     }
-    for a in &input.attendees {
-        let cn = a.name.clone().unwrap_or_default();
-        lines.push(format!(
-            "ATTENDEE;CN={};PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:{}",
-            ics_escape(&cn),
-            a.email
-        ));
+    // Only model organizer/attendees when there are actual guests — a plain
+    // personal event needs neither.
+    if !input.attendees.is_empty() {
+        if let Some(org) = organizer {
+            lines.push(format!("ORGANIZER:mailto:{org}"));
+            lines.push(format!(
+                "ATTENDEE;PARTSTAT=ACCEPTED;ROLE=CHAIR:mailto:{org}"
+            ));
+        }
+        for a in &input.attendees {
+            if organizer.map(|o| o.eq_ignore_ascii_case(&a.email)) == Some(true) {
+                continue; // don't double-list the organizer
+            }
+            let cn = a.name.clone().unwrap_or_default();
+            lines.push(format!(
+                "ATTENDEE;CN={};PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:{}",
+                ics_escape(&cn),
+                a.email
+            ));
+        }
     }
     lines.push("END:VEVENT".to_string());
     lines.push("END:VCALENDAR".to_string());
@@ -164,7 +185,7 @@ mod tests {
 
     #[test]
     fn ics_converts_zone_to_utc_and_escapes() {
-        let ics = build_ics("uid-1", &input(), "20260601T000000Z");
+        let ics = build_ics("uid-1", &input(), "20260601T000000Z", Some("me@lojel.com"));
         assert!(ics.contains("UID:uid-1"));
         // 09:00 HKT -> 01:00 UTC
         assert!(ics.contains("DTSTART:20260610T010000Z"), "{ics}");
@@ -178,7 +199,7 @@ mod tests {
         let mut i = input();
         i.start = RpcEventTime::Date { date: "2026-07-14".into() };
         i.end = RpcEventTime::Date { date: "2026-07-15".into() };
-        let ics = build_ics("d", &i, "20260601T000000Z");
+        let ics = build_ics("d", &i, "20260601T000000Z", None);
         assert!(ics.contains("DTSTART;VALUE=DATE:20260714"));
         let b = google_event_body(&i);
         assert_eq!(b["start"]["date"], "2026-07-14");

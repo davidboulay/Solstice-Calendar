@@ -1,12 +1,11 @@
 import { useState } from "react"
 import { toast } from "sonner"
 
-import { rpc } from "@/rpc"
-
 import { useCalEvents } from "@/contexts/CalEventsContext"
 import { useSync } from "@/contexts/SyncContext"
 
 import { eventKey, type CalendarEvent } from "@/lib/cal-events"
+import { deleteEventActiveSource, deleteSeriesActiveSource } from "@/lib/cal-source"
 
 export function useDeleteEvent() {
   const { setActiveEventKey, setCalendarEvents } = useCalEvents()
@@ -30,7 +29,7 @@ export function useDeleteEvent() {
     setActiveEventKey(null)
 
     try {
-      await rpc.caldir.delete_event(event.calendar_slug, event.id)
+      await deleteEventActiveSource(event.calendar_slug, event.id)
       void syncCalendars([event.calendar_slug])
     } catch (err) {
       setCalendarEvents((prev) => [...prev, event])
@@ -61,7 +60,7 @@ export function useDeleteEvent() {
     setActiveEventKey(null)
 
     try {
-      await rpc.caldir.delete_recurring_series(calendarSlug, parentId)
+      await deleteSeriesActiveSource(calendarSlug, parentId)
       void syncCalendars([calendarSlug])
     } catch (err) {
       setCalendarEvents((prev) => [...prev, ...removed])

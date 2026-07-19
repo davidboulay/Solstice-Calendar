@@ -1,7 +1,12 @@
 import { Temporal } from "@js-temporal/polyfill"
 
 import { rpc } from "@/rpc"
-import type { Calendar, CalendarEvent as RpcCalendarEvent, CreateEventInput } from "@/rpc/bindings"
+import type {
+  Calendar,
+  CalendarEvent as RpcCalendarEvent,
+  CreateEventInput,
+  UpdateEventInput,
+} from "@/rpc/bindings"
 
 // Flag-gated cutover: when on, calendar/event reads and sync route through the
 // native engine (rpc.engine.*) instead of caldir. The backend RencalConfig
@@ -86,4 +91,35 @@ export async function listInvitesActiveSource(slugs: string[]): Promise<RpcCalen
 export async function createEventActiveSource(input: CreateEventInput): Promise<RpcCalendarEvent> {
   if (isEngineEnabled()) return rpc.engine.create_event(input)
   return rpc.caldir.create_event(input)
+}
+
+/** Update (or move) an event on the active source. */
+export async function updateEventActiveSource(input: UpdateEventInput): Promise<void> {
+  if (isEngineEnabled()) {
+    await rpc.engine.update_event(input)
+    return
+  }
+  await rpc.caldir.update_event(input)
+}
+
+/** Delete a single event on the active source. */
+export async function deleteEventActiveSource(
+  calendarSlug: string,
+  eventId: string,
+): Promise<void> {
+  if (isEngineEnabled()) {
+    await rpc.engine.delete_event(calendarSlug, eventId)
+    return
+  }
+  await rpc.caldir.delete_event(calendarSlug, eventId)
+}
+
+/** Delete a whole recurring series. The engine deletes the master resource,
+ * which removes the series (caldir has a dedicated call). */
+export async function deleteSeriesActiveSource(calendarSlug: string, uid: string): Promise<void> {
+  if (isEngineEnabled()) {
+    await rpc.engine.delete_event(calendarSlug, uid)
+    return
+  }
+  await rpc.caldir.delete_recurring_series(calendarSlug, uid)
 }

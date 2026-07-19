@@ -134,6 +134,45 @@ impl GoogleClient {
         Ok(b)
     }
 
+    /// Patch an existing event with the given fields; returns the updated resource.
+    pub async fn patch_event(&self, remote_id: &str, event_id: &str, body: &Value) -> Result<Value> {
+        let url = format!(
+            "{CAL_V3}/calendars/{}/events/{}?sendUpdates=all&conferenceDataVersion=1",
+            enc(remote_id),
+            enc(event_id)
+        );
+        let res = self
+            .http
+            .patch(&url)
+            .bearer_auth(&self.token)
+            .json(body)
+            .send()
+            .await?;
+        let status = res.status();
+        let b: Value = res.json().await.unwrap_or(Value::Null);
+        if !status.is_success() {
+            return Err(anyhow!("events.patch {status}: {b}"));
+        }
+        Ok(b)
+    }
+
+    /// Delete an event.
+    pub async fn delete_event(&self, remote_id: &str, event_id: &str) -> Result<()> {
+        let url = format!(
+            "{CAL_V3}/calendars/{}/events/{}?sendUpdates=all",
+            enc(remote_id),
+            enc(event_id)
+        );
+        let res = self.http.delete(&url).bearer_auth(&self.token).send().await?;
+        let status = res.status();
+        // 410 Gone = already deleted; treat as success.
+        if !status.is_success() && status.as_u16() != 410 {
+            let b: Value = res.json().await.unwrap_or(Value::Null);
+            return Err(anyhow!("events.delete {status}: {b}"));
+        }
+        Ok(())
+    }
+
     /// RSVP: patch only the current user's `responseStatus`. This is the whole
     /// invitation fix — no SEQUENCE bump, no organizer-only rejection, and it
     /// runs against *this* account's token so multi-account works.
