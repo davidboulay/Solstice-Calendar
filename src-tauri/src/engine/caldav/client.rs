@@ -9,6 +9,13 @@ use reqwest::Method;
 use super::discovery::{self, DiscoveredCalendar};
 use super::report::{self, EventResource};
 
+/// Result of discovery: the calendars plus the account's own scheduling
+/// address (from calendar-user-address-set), which may differ from the login.
+pub struct Discovery {
+    pub calendars: Vec<DiscoveredCalendar>,
+    pub identity_email: Option<String>,
+}
+
 /// iCloud's CalDAV entry point; PROPFIND here redirects to the user's partition.
 const ICLOUD_ROOT: &str = "https://caldav.icloud.com";
 
@@ -29,12 +36,20 @@ impl CalDavClient {
         }
     }
 
-    /// principal → calendar-home-set → calendar collections.
-    pub async fn discover(&self) -> Result<Vec<DiscoveredCalendar>> {
+    /// principal → (calendar-user-address-set, calendar-home-set) → calendars.
+    pub async fn discover(&self) -> Result<Discovery> {
         let principal_body = r#"<d:propfind xmlns:d="DAV:"><d:prop><d:current-user-principal/></d:prop></d:propfind>"#;
         let xml = self.propfind(&self.root, "0", principal_body).await?;
         let principal = discovery::parse_current_user_principal(&xml)?;
         let principal_url = self.resolve(&self.root, &principal)?;
+
+        // The address(es) iCloud recognizes as us — the ORGANIZER identity for
+        // scheduling. Best-effort: don't fail discovery if it's unavailable.
+        let cua_body = r#"<d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><c:calendar-user-address-set/></d:prop></d:propfind>"#;
+        let identity_email = match self.propfind(&principal_url, "0", cua_body).await {
+            Ok(xml) => discovery::pick_identity(&discovery::parse_calendar_user_addresses(&xml)),
+            Err(_) => None,
+        };
 
         let home_body = r#"<d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><c:calendar-home-set/></d:prop></d:propfind>"#;
         let xml = self.propfind(&principal_url, "0", home_body).await?;
@@ -43,12 +58,15 @@ impl CalDavClient {
 
         let cals_body = r#"<d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:cs="http://calendarserver.org/ns/" xmlns:ic="http://apple.com/ns/ical/"><d:prop><d:resourcetype/><d:displayname/><d:current-user-privilege-set/><cs:getctag/><ic:calendar-color/><c:supported-calendar-component-set/></d:prop></d:propfind>"#;
         let xml = self.propfind(&home_url, "1", cals_body).await?;
-        let mut cals = discovery::parse_calendars(&xml)?;
+        let mut calendars = discovery::parse_calendars(&xml)?;
         // Make each calendar href absolute so later requests can target it.
-        for c in &mut cals {
+        for c in &mut calendars {
             c.href = self.resolve(&home_url, &c.href)?;
         }
-        Ok(cals)
+        Ok(Discovery {
+            calendars,
+            identity_email,
+        })
     }
 
     /// Cheap change gate: the collection CTag changes iff something inside did.

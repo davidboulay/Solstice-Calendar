@@ -75,15 +75,21 @@ impl Engine {
     pub async fn connect_icloud(&self, apple_id: &str, app_password: &str) -> Result<Account> {
         let client = CalDavClient::icloud(apple_id, app_password);
         let discovered = client.discover().await?;
+        // Identity for organizer/self-matching is the iCloud address (often a
+        // @me.com), which can differ from the Apple ID login; the login stays
+        // encoded in the account id for CalDAV auth.
+        let identity = discovered
+            .identity_email
+            .unwrap_or_else(|| apple_id.to_string());
         let account = Account {
             id: AccountId(format!("icloud:{apple_id}")),
             provider: Provider::ICloud,
-            email: apple_id.to_string(),
-            display_name: apple_id.to_string(),
+            email: identity.clone(),
+            display_name: identity,
         };
         self.creds.put(&account.id, app_password)?;
         self.store.upsert_account(&account, Utc::now().timestamp_millis())?;
-        for c in discovered {
+        for c in discovered.calendars {
             self.store.upsert_calendar(&Calendar {
                 id: CalendarId(format!("{}::{}", account.id.0, c.href)),
                 account_id: account.id.clone(),
@@ -158,7 +164,7 @@ impl Engine {
             .creds
             .get(&account.id)?
             .ok_or_else(|| anyhow!("no stored password for {}", account.email))?;
-        let client = CalDavClient::icloud(&account.email, &password);
+        let client = CalDavClient::icloud(icloud_login(account), &password);
         let calendars: Vec<Calendar> = self
             .store
             .calendars()?
@@ -345,7 +351,7 @@ impl Engine {
                     .creds
                     .get(&account.id)?
                     .ok_or_else(|| anyhow!("no stored password for {}", account.email))?;
-                let client = CalDavClient::icloud(&account.email, &password);
+                let client = CalDavClient::icloud(icloud_login(&account), &password);
                 let uid = format!("{:016x}-cosmical", rand::random::<u64>());
                 let dtstamp = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
                 let ics = write::build_ics(&uid, &input, &dtstamp, Some(&account.email));
@@ -388,7 +394,7 @@ impl Engine {
             }
             Provider::ICloud => {
                 let password = self.icloud_password(&account)?;
-                let client = CalDavClient::icloud(&account.email, &password);
+                let client = CalDavClient::icloud(icloud_login(&account), &password);
                 let dtstamp = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
                 // iCloud resources we can address are named "<uid>.ics"; input.id
                 // is the UID for iCloud events.
@@ -417,7 +423,7 @@ impl Engine {
             }
             Provider::ICloud => {
                 let password = self.icloud_password(&account)?;
-                let client = CalDavClient::icloud(&account.email, &password);
+                let client = CalDavClient::icloud(icloud_login(&account), &password);
                 client.delete_resource(&cal.remote_id, event_id).await?;
             }
         }
@@ -467,6 +473,13 @@ impl Engine {
             .respond(&cal.remote_id, event_id, self_email, response_status)
             .await
     }
+}
+
+/// The CalDAV auth username (Apple ID login) for an iCloud account. It's the
+/// login encoded in the account id — distinct from `account.email`, which is
+/// the iCloud scheduling identity (e.g. a @me.com that differs from the login).
+fn icloud_login(account: &Account) -> &str {
+    account.id.0.strip_prefix("icloud:").unwrap_or(&account.email)
 }
 
 /// Reuse the create builders for updates: an UpdateEventInput carries the same

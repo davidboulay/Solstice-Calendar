@@ -31,6 +31,40 @@ pub fn parse_current_user_principal(xml: &str) -> Result<String> {
         .ok_or_else(|| anyhow!("no current-user-principal in response"))
 }
 
+/// Extract the account's email addresses from a `calendar-user-address-set`
+/// PROPFIND — the addresses iCloud recognizes as "you" (RFC 6638). Only mailto:
+/// entries are returned (principal URLs are dropped). The primary one is what
+/// must appear as ORGANIZER for iCloud to auto-send invitations, and it's often
+/// different from the Apple ID login (e.g. a @me.com address).
+pub fn parse_calendar_user_addresses(xml: &str) -> Vec<String> {
+    let Ok(doc) = roxmltree::Document::parse(xml) else {
+        return Vec::new();
+    };
+    doc.descendants()
+        .find(|n| is_el(n, "calendar-user-address-set"))
+        .map(|set| {
+            set.descendants()
+                .filter(|n| is_el(n, "href"))
+                .filter_map(|h| h.text())
+                .filter_map(|t| t.trim().strip_prefix("mailto:").map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Choose the address to act as. Prefer Apple's own domains (the identity iCloud
+/// uses for scheduling); otherwise the first address, or None.
+pub fn pick_identity(addresses: &[String]) -> Option<String> {
+    addresses
+        .iter()
+        .find(|a| {
+            let a = a.to_ascii_lowercase();
+            a.ends_with("@icloud.com") || a.ends_with("@me.com") || a.ends_with("@mac.com")
+        })
+        .or_else(|| addresses.first())
+        .cloned()
+}
+
 /// Extract the `calendar-home-set` href from a principal PROPFIND response.
 pub fn parse_calendar_home(xml: &str) -> Result<String> {
     let doc = roxmltree::Document::parse(xml)?;
@@ -158,6 +192,24 @@ mod tests {
             parse_calendar_home(home).unwrap(),
             "https://p01-caldav.icloud.com/123456/calendars/"
         );
+    }
+
+    #[test]
+    fn picks_icloud_identity_from_address_set() {
+        let xml = r#"<?xml version="1.0"?>
+        <multistatus xmlns="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">
+          <response><href>/123/principal/</href><propstat><prop>
+            <C:calendar-user-address-set>
+              <href>/123/principal/</href>
+              <href>mailto:dbdavidboulay@gmail.com</href>
+              <href>mailto:boulaydavid@me.com</href>
+            </C:calendar-user-address-set>
+          </prop></propstat></response>
+        </multistatus>"#;
+        let addrs = parse_calendar_user_addresses(xml);
+        assert_eq!(addrs, vec!["dbdavidboulay@gmail.com", "boulaydavid@me.com"]);
+        // Prefers the Apple-domain address for scheduling.
+        assert_eq!(pick_identity(&addrs).as_deref(), Some("boulaydavid@me.com"));
     }
 
     #[test]
