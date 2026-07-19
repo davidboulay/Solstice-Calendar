@@ -115,7 +115,15 @@ impl Engine {
         Ok(())
     }
 
+    /// How many calendars to sync concurrently per account. Bounded so a
+    /// 20-calendar account doesn't fire 20 simultaneous request chains at
+    /// Google (rate limits) while still cutting the initial full sync from
+    /// tens of seconds to a few.
+    const SYNC_CONCURRENCY: usize = 6;
+
     async fn sync_google_account(&self, account: &Account) -> Result<()> {
+        use futures::stream::{self, StreamExt};
+
         let client = GoogleClient::new(self.access_token(&account.id).await?);
         let calendars: Vec<Calendar> = self
             .store
@@ -123,11 +131,17 @@ impl Engine {
             .into_iter()
             .filter(|c| c.account_id == account.id && c.selected)
             .collect();
-        for cal in calendars {
-            if let Err(e) = self.sync_calendar(&client, &cal).await {
-                log::warn!("engine: sync failed for calendar {}: {e}", cal.name);
-            }
-        }
+
+        stream::iter(calendars)
+            .for_each_concurrent(Self::SYNC_CONCURRENCY, |cal| {
+                let client = &client;
+                async move {
+                    if let Err(e) = self.sync_calendar(client, &cal).await {
+                        log::warn!("engine: sync failed for calendar {}: {e}", cal.name);
+                    }
+                }
+            })
+            .await;
         Ok(())
     }
 

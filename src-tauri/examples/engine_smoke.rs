@@ -55,6 +55,36 @@ async fn main() -> anyhow::Result<()> {
         println!("  - {summary}");
     }
 
+    // Pending invitations = events where our own attendee entry is
+    // needsAction. This is exactly what RSVP acts on; listing them (read-only)
+    // lets us target one for a controlled accept test next.
+    println!("\n== Pending invitations (needsAction) ==");
+    let mut pending = 0;
+    for e in &events {
+        let mine_needs_action = e
+            .payload
+            .get("attendees")
+            .and_then(|a| a.as_array())
+            .map(|arr| {
+                arr.iter().any(|a| {
+                    a.get("email").and_then(|v| v.as_str()).map(|em| em.eq_ignore_ascii_case(&account.email))
+                        == Some(true)
+                        && a.get("responseStatus").and_then(|v| v.as_str()) == Some("needsAction")
+                })
+            })
+            .unwrap_or(false);
+        if mine_needs_action {
+            pending += 1;
+            let summary = e.payload.get("summary").and_then(|s| s.as_str()).unwrap_or("(no title)");
+            let id = e.payload.get("id").and_then(|s| s.as_str()).unwrap_or("?");
+            let cal = e.calendar_id.0.rsplit("::").next().unwrap_or("?");
+            println!("  - [{cal}] {summary}\n      event_id={id}");
+        }
+    }
+    if pending == 0 {
+        println!("  (none)");
+    }
+
     println!("\nSmoke test complete.");
     Ok(())
 }
