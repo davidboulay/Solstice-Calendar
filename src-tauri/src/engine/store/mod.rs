@@ -238,6 +238,17 @@ impl Store {
         Ok(())
     }
 
+    /// Remove a calendar's events whose start falls in [from_ms, to_ms). Used
+    /// by the CalDAV windowed refresh (calendar-query returns the current set;
+    /// clearing the window first, then re-inserting, drops vanished events).
+    pub fn delete_events_in_range(&self, cal: &CalendarId, from_ms: i64, to_ms: i64) -> Result<()> {
+        self.lock().execute(
+            "DELETE FROM events WHERE calendar_id = ?1 AND start_ms >= ?2 AND start_ms < ?3",
+            params![cal.0, from_ms, to_ms],
+        )?;
+        Ok(())
+    }
+
     /// Events on the given calendars overlapping [from_ms, to_ms). Rows with no
     /// stored bounds (e.g. a recurring master) are always included so the
     /// caller can expand them.

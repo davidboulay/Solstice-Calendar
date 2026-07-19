@@ -10,10 +10,12 @@ use std::path::Path;
 use anyhow::{anyhow, Result};
 use chrono::{Duration, Utc};
 
+use super::caldav::client::CalDavClient;
+use super::caldav::{ical, recur};
 use super::credentials::CredentialStore;
 use super::google::api::GoogleClient;
 use super::google::oauth;
-use super::model::{Account, AccountId, Calendar, CalendarId, Provider};
+use super::model::{Account, AccountId, Calendar, CalendarId, EventRecord, Provider};
 use super::store::Store;
 use super::sync::{advance_cursor, clear_cursor_for_full_resync, reconcile_events};
 use crate::google_meet;
@@ -65,6 +67,33 @@ impl Engine {
         Ok(())
     }
 
+    /// Connect an iCloud account with an Apple ID + app-specific password.
+    /// Discovery validates the credentials before we persist anything.
+    pub async fn connect_icloud(&self, apple_id: &str, app_password: &str) -> Result<Account> {
+        let client = CalDavClient::icloud(apple_id, app_password);
+        let discovered = client.discover().await?;
+        let account = Account {
+            id: AccountId(format!("icloud:{apple_id}")),
+            provider: Provider::ICloud,
+            email: apple_id.to_string(),
+            display_name: apple_id.to_string(),
+        };
+        self.creds.put(&account.id, app_password)?;
+        self.store.upsert_account(&account, Utc::now().timestamp_millis())?;
+        for c in discovered {
+            self.store.upsert_calendar(&Calendar {
+                id: CalendarId(format!("{}::{}", account.id.0, c.href)),
+                account_id: account.id.clone(),
+                remote_id: c.href,
+                name: c.display_name,
+                color: c.color,
+                read_only: c.read_only,
+                selected: true,
+            })?;
+        }
+        Ok(account)
+    }
+
     pub fn remove_account(&self, id: &AccountId) -> Result<()> {
         self.creds.delete(id)?;
         self.store.remove_account(id) // cascades calendars/events/state/outbox
@@ -101,17 +130,95 @@ impl Engine {
 
     // --- sync ------------------------------------------------------------
 
-    /// Incrementally sync every connected Google account's selected calendars.
+    /// Sync every connected account's selected calendars (Google incrementally,
+    /// iCloud via CTag-gated windowed CalDAV).
     pub async fn sync_all(&self) -> Result<()> {
         for account in self.store.accounts()? {
-            if account.provider != Provider::Google {
-                continue; // iCloud handled by the CalDAV backend (Phase 2)
-            }
-            if let Err(e) = self.sync_google_account(&account).await {
+            let result = match account.provider {
+                Provider::Google => self.sync_google_account(&account).await,
+                Provider::ICloud => self.sync_icloud_account(&account).await,
+            };
+            if let Err(e) = result {
                 // One account's failure never blocks the others.
                 log::warn!("engine: sync failed for {}: {e}", account.email);
             }
         }
+        Ok(())
+    }
+
+    // --- iCloud (CalDAV) -------------------------------------------------
+
+    async fn sync_icloud_account(&self, account: &Account) -> Result<()> {
+        use futures::stream::{self, StreamExt};
+
+        let password = self
+            .creds
+            .get(&account.id)?
+            .ok_or_else(|| anyhow!("no stored password for {}", account.email))?;
+        let client = CalDavClient::icloud(&account.email, &password);
+        let calendars: Vec<Calendar> = self
+            .store
+            .calendars()?
+            .into_iter()
+            .filter(|c| c.account_id == account.id && c.selected)
+            .collect();
+
+        stream::iter(calendars)
+            .for_each_concurrent(Self::SYNC_CONCURRENCY, |cal| {
+                let client = &client;
+                async move {
+                    if let Err(e) = self.sync_icloud_calendar(client, &cal).await {
+                        log::warn!("engine: icloud sync failed for {}: {e}", cal.name);
+                    }
+                }
+            })
+            .await;
+        Ok(())
+    }
+
+    async fn sync_icloud_calendar(&self, client: &CalDavClient, cal: &Calendar) -> Result<()> {
+        // CTag gate: skip entirely when nothing in the collection changed.
+        let state = self.store.sync_state(&cal.id)?;
+        let ctag = client.get_ctag(&cal.remote_id).await?;
+        if ctag.is_some() && ctag == state.ctag {
+            return Ok(());
+        }
+
+        let now = Utc::now();
+        let from = now - Duration::days(WINDOW_DAYS);
+        let to = now + Duration::days(WINDOW_DAYS);
+        let (from_ms, to_ms) = (from.timestamp_millis(), to.timestamp_millis());
+        let start = from.format("%Y%m%dT%H%M%SZ").to_string();
+        let end = to.format("%Y%m%dT%H%M%SZ").to_string();
+
+        let resources = client.calendar_query(&cal.remote_id, &start, &end).await?;
+
+        // Parse each resource's VCALENDAR, expanding recurring masters into
+        // per-occurrence records within the window.
+        let mut records: Vec<EventRecord> = Vec::new();
+        for res in &resources {
+            let Some(ics) = res.calendar_data.as_deref() else {
+                continue;
+            };
+            for vevent in ical::parse_vevents(ics) {
+                if vevent.rrule.is_some() {
+                    let mut occ = recur::expand(&vevent, &cal.id, from_ms, to_ms);
+                    for r in &mut occ {
+                        r.etag = res.etag.clone();
+                    }
+                    records.extend(occ);
+                } else if let Some(mut rec) = ical::to_record(&vevent, &cal.id) {
+                    rec.etag = res.etag.clone();
+                    records.push(rec);
+                }
+            }
+        }
+
+        // Windowed replace: clear the window, then insert the current set — a
+        // calendar-query has no per-item tombstones, so this drops deletions.
+        self.store.delete_events_in_range(&cal.id, from_ms, to_ms)?;
+        reconcile_events(&self.store, &records)?;
+        advance_cursor(&self.store, &cal.id, None, ctag, now.timestamp_millis())?;
         Ok(())
     }
 

@@ -44,6 +44,26 @@ async fn main() -> anyhow::Result<()> {
         }
     };
 
+    // Optionally connect iCloud (first run only) from env:
+    //   ICLOUD_USER=appleid@icloud.com ICLOUD_APP_PASSWORD=xxxx-xxxx-xxxx-xxxx
+    if let Ok(user) = std::env::var("ICLOUD_USER") {
+        let has_icloud = engine
+            .store()
+            .accounts()?
+            .iter()
+            .any(|a| a.provider == Provider::ICloud);
+        if has_icloud {
+            println!("Reusing connected iCloud account.");
+        } else {
+            let pw = std::env::var("ICLOUD_APP_PASSWORD").unwrap_or_default();
+            println!("\n== Connecting iCloud ({user}) ==");
+            match engine.connect_icloud(&user, &pw).await {
+                Ok(a) => println!("iCloud connected: {}", a.email),
+                Err(e) => println!("iCloud connect failed: {e}"),
+            }
+        }
+    }
+
     // --- rsvp <event_id> <status> ---------------------------------------
     if args.get(1).map(String::as_str) == Some("rsvp") {
         let event_id = args.get(2).cloned().unwrap_or_default();
