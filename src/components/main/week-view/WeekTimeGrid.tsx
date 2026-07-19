@@ -697,8 +697,11 @@ export function WeekTimeGrid({
           className="group sticky top-0 z-20 bg-background grid"
           style={{
             gridTemplateColumns: dayGridCols,
+            // When expanded, an extra row holds the per-column "Show less".
             gridTemplateRows: hasVisibleAllDay
-              ? `auto repeat(${visibleAllDayLanes}, minmax(18px, auto))`
+              ? `auto repeat(${visibleAllDayLanes}, minmax(18px, auto))${
+                  canCollapseAllDay && allDayExpanded ? " minmax(18px, auto)" : ""
+                }`
               : "auto",
           }}
         >
@@ -718,21 +721,6 @@ export function WeekTimeGrid({
                 {getZoneDisplayName(leftZone, timezoneLabels)}
               </span>
             </div>
-            {canCollapseAllDay && allDayExpanded && (
-              <button
-                type="button"
-                onClick={() => setAllDayExpanded(false)}
-                title="Show fewer"
-                className={cn(
-                  "absolute bottom-0 inset-x-0 h-[18px] flex items-center justify-center",
-                  "text-muted-foreground cursor-default",
-                  "hover:bg-secondary-hover transition-opacity",
-                  "opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
-                )}
-              >
-                <ChevronDownIcon className="size-3.5 rotate-180" />
-              </button>
-            )}
           </div>
           <DayHeaders
             days={days}
@@ -823,6 +811,26 @@ export function WeekTimeGrid({
                   </button>
                 ) : null,
               )}
+              {/* Expanded: a "Show less" control in every day column (not just a
+                  single gutter arrow), matching the per-column "N more". */}
+              {canCollapseAllDay &&
+                allDayExpanded &&
+                days.map((day, i) => (
+                  <button
+                    key={`${day.dateKey}-less`}
+                    type="button"
+                    onClick={() => setAllDayExpanded(false)}
+                    title="Show less"
+                    className={cn(
+                      "flex items-center gap-1 px-1.5 text-[11px] text-muted-foreground",
+                      "text-left rounded cursor-default hover:bg-secondary-hover",
+                    )}
+                    style={{ gridColumn: i + 2, gridRow: visibleAllDayLaneCount + 2 }}
+                  >
+                    <ChevronDownIcon className="size-3 rotate-180 shrink-0" />
+                    <span className="truncate">Show less</span>
+                  </button>
+                ))}
             </>
           )}
         </div>
