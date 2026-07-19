@@ -254,8 +254,10 @@ function AttendeeRow({
   onRemove?: () => void
 }) {
   const [expanded, setExpanded] = useState(false)
-  const hasName = !!attendee.name
-  const displayName = attendee.name ?? attendee.email
+  // Treat an empty/whitespace name as no name so we fall back to the email
+  // (`??` wouldn't — an empty string isn't nullish, which left the row blank).
+  const hasName = !!attendee.name?.trim()
+  const displayName = attendee.name?.trim() || attendee.email
 
   return (
     <div className="flex flex-col">

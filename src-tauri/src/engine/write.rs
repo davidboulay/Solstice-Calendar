@@ -87,10 +87,16 @@ pub fn build_ics(
             if organizer.map(|o| o.eq_ignore_ascii_case(&a.email)) == Some(true) {
                 continue; // don't double-list the organizer
             }
-            let cn = a.name.clone().unwrap_or_default();
+            // Only emit CN when there's an actual name (an empty CN= is noise).
+            let cn = a
+                .name
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| format!(";CN={}", ics_escape(s)))
+                .unwrap_or_default();
             lines.push(format!(
-                "ATTENDEE;CN={};PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:{}",
-                ics_escape(&cn),
+                "ATTENDEE{cn};PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:{}",
                 a.email
             ));
         }
