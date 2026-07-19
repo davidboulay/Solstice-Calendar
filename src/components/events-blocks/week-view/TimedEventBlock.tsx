@@ -30,6 +30,7 @@ function WeekTimedEventImpl({
   highlighted: highlightedByParent,
   isPending,
   isDeclined,
+  declinedByGuest,
   isDraft,
   dimmed,
   dayWidth,
@@ -41,6 +42,8 @@ function WeekTimedEventImpl({
   highlighted: boolean
   isPending: boolean
   isDeclined: boolean
+  /** A guest declined — strike the title (Google-style). */
+  declinedByGuest: boolean
   isDraft: boolean
   dimmed: boolean
   /** Pixel width of one day column — lets a move-drag translate the block
@@ -237,7 +240,9 @@ function WeekTimedEventImpl({
         // title on a single line, ellipsised if it overflows.
         <div className="flex items-baseline gap-1 overflow-hidden text-xs leading-tight">
           <span className="shrink-0 opacity-80">{startTime}</span>
-          <span className="truncate font-semibold">{summary}</span>
+          <span className={cn("truncate font-semibold", declinedByGuest && "line-through")}>
+            {summary}
+          </span>
         </div>
       ) : (
         // Start time on its own line, then the title across as many lines as
@@ -245,7 +250,7 @@ function WeekTimedEventImpl({
         <div className="py-0.5 text-xs leading-tight overflow-hidden">
           <div className="opacity-80">{startTime}</div>
           <div
-            className="font-semibold overflow-hidden"
+            className={cn("font-semibold overflow-hidden", declinedByGuest && "line-through")}
             style={{
               display: "-webkit-box",
               WebkitBoxOrient: "vertical",

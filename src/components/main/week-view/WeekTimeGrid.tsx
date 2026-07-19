@@ -32,7 +32,12 @@ import {
   withRangeStartWallclockTime,
   type EventTime,
 } from "@/lib/event-time"
-import { isDeclinedEvent, isEventReadonly, isPendingEvent } from "@/lib/event-utils"
+import {
+  hasDeclinedGuest,
+  isDeclinedEvent,
+  isEventReadonly,
+  isPendingEvent,
+} from "@/lib/event-utils"
 import { cn } from "@/lib/utils"
 import { weatherCodeToEmoji, weatherCodeToLabel, weatherSiteUrl } from "@/lib/weather"
 
@@ -793,6 +798,7 @@ export function WeekTimeGrid({
                     highlighted={key === activeEventKey || key === selectedEventKey}
                     isPending={isPendingEvent(item.event, calendars)}
                     isDeclined={isDeclinedEvent(item.event, calendars)}
+                    declinedByGuest={hasDeclinedGuest(item.event, calendars)}
                     isDraft={item.event === draftEvent}
                     dimmed={dimmed}
                     onClick={() => onEventClick(key)}
@@ -887,6 +893,7 @@ export function WeekTimeGrid({
                       highlighted={key === activeEventKey || key === selectedEventKey}
                       isPending={isPendingEvent(layout.event, calendars)}
                       isDeclined={isDeclinedEvent(layout.event, calendars)}
+                      declinedByGuest={hasDeclinedGuest(layout.event, calendars)}
                       isDraft={layout.event === draftEvent}
                       dimmed={dimmed}
                       dayWidth={dayWidth}

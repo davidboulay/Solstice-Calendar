@@ -62,3 +62,15 @@ export function isPendingEvent(event: CalendarEvent, calendars: Calendar[]): boo
 export function isDeclinedEvent(event: CalendarEvent, calendars: Calendar[]): boolean {
   return getUserResponseStatus(event, calendars) === "declined"
 }
+
+/** True when a guest (an attendee other than you) has declined — Google
+ * Calendar strikes such events through so the organizer sees a key person is
+ * out. (Optional vs. required invitees aren't distinguished yet, so any
+ * declining guest counts.) */
+export function hasDeclinedGuest(event: CalendarEvent, calendars: Calendar[]): boolean {
+  const calendar = calendars.find((c) => c.slug === event.calendar_slug)
+  const selfEmails = calendarSelfEmails(calendar)
+  return event.attendees.some(
+    (a) => a.response_status === "declined" && !selfEmails.includes(a.email.toLowerCase()),
+  )
+}

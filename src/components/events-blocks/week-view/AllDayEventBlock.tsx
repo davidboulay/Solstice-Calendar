@@ -16,6 +16,7 @@ export function WeekAllDayBar({
   highlighted: highlightedByParent,
   isPending,
   isDeclined,
+  declinedByGuest,
   isDraft,
   dimmed,
   onClick,
@@ -30,6 +31,8 @@ export function WeekAllDayBar({
   highlighted: boolean
   isPending: boolean
   isDeclined: boolean
+  /** A guest declined — strike the title (Google-style). */
+  declinedByGuest: boolean
   isDraft: boolean
   dimmed: boolean
   onClick: () => void
@@ -75,8 +78,12 @@ export function WeekAllDayBar({
               }
         }
       >
-        {/* Make title in multi-day event sticky so it stays visible when user scrolls: */}
-        <span className="sticky truncate min-w-0" style={{ left: gutterWidth + 4 }}>
+        {/* Make title in multi-day event sticky so it stays visible when user scrolls.
+            font-semibold matches the timed event tiles. */}
+        <span
+          className={cn("sticky truncate min-w-0 font-semibold", declinedByGuest && "line-through")}
+          style={{ left: gutterWidth + 4 }}
+        >
           {item.event.summary || <UntitledEventText />}
         </span>
       </div>
