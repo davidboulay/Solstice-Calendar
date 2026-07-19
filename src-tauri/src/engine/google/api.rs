@@ -193,6 +193,37 @@ pub fn map_event(e: &Value, cal: &CalendarId) -> Option<EventRecord> {
         _ => EventStatus::Confirmed,
     };
 
+    // Normalized payload so the read path is provider-agnostic. Keep the Google
+    // event `id` (needed for RSVP/edit) and recurringEventId (series link).
+    use crate::engine::normalize::{norm_response, normalized_payload};
+    let all_day = e["start"].get("date").is_some();
+    let conference_url = e["hangoutLink"].as_str().or_else(|| {
+        e["conferenceData"]["entryPoints"]
+            .as_array()
+            .and_then(|pts| pts.iter().find_map(|p| p["uri"].as_str()))
+    });
+    let organizer = e.get("organizer").filter(|o| o.get("email").is_some()).map(|o| {
+        serde_json::json!({
+            "name": o["displayName"].as_str(),
+            "email": o["email"].as_str(),
+        })
+    });
+    let attendees = e["attendees"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|a| {
+                    let email = a["email"].as_str()?;
+                    Some(serde_json::json!({
+                        "name": a["displayName"].as_str(),
+                        "email": email,
+                        "response_status": norm_response(a["responseStatus"].as_str().unwrap_or("needsAction")),
+                    }))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
     Some(EventRecord {
         calendar_id: cal.clone(),
         uid,
@@ -202,7 +233,17 @@ pub fn map_event(e: &Value, cal: &CalendarId) -> Option<EventRecord> {
         start_ms: e.get("start").and_then(parse_gtime_ms),
         end_ms: e.get("end").and_then(parse_gtime_ms),
         status,
-        payload: e.clone(),
+        payload: normalized_payload(
+            e["id"].as_str().unwrap_or(""),
+            e["recurringEventId"].as_str(),
+            e["summary"].as_str(),
+            e["description"].as_str(),
+            e["location"].as_str(),
+            all_day,
+            conference_url,
+            organizer,
+            attendees,
+        ),
     })
 }
 

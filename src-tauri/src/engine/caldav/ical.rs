@@ -105,17 +105,32 @@ pub fn to_record(ev: &VEvent, cal: &CalendarId) -> Option<EventRecord> {
         start_ms: ev.start.as_ref().map(|t| t.ms),
         end_ms: ev.end.as_ref().map(|t| t.ms),
         status,
-        payload: serde_json::json!({
-            "uid": ev.uid,
-            "summary": ev.summary,
-            "location": ev.location,
-            "description": ev.description,
-            "organizer": ev.organizer,
-            "attendees": ev.attendees.iter().map(|a| serde_json::json!({
-                "email": a.email, "displayName": a.cn, "responseStatus": partstat_to_google(a.partstat.as_deref()),
-            })).collect::<Vec<_>>(),
-            "allDay": ev.start.as_ref().map(|t| t.all_day).unwrap_or(false),
-        }),
+        payload: {
+            use crate::engine::normalize::{norm_response, normalized_payload};
+            let organizer = ev.organizer.as_ref().map(|o| serde_json::json!({ "email": o }));
+            let attendees = ev
+                .attendees
+                .iter()
+                .map(|a| {
+                    serde_json::json!({
+                        "name": a.cn,
+                        "email": a.email,
+                        "response_status": norm_response(a.partstat.as_deref().unwrap_or("NEEDS-ACTION")),
+                    })
+                })
+                .collect();
+            normalized_payload(
+                &ev.uid, // iCloud has no separate event id; the UID is the handle
+                None,
+                ev.summary.as_deref(),
+                ev.description.as_deref(),
+                ev.location.as_deref(),
+                ev.start.as_ref().map(|t| t.all_day).unwrap_or(false),
+                None,
+                organizer,
+                attendees,
+            )
+        },
     })
 }
 

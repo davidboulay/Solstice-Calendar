@@ -13,6 +13,7 @@ pub mod credentials;
 pub mod engine;
 pub mod google;
 pub mod model;
+pub mod normalize;
 pub mod store;
 pub mod sync;
 

@@ -1,5 +1,5 @@
 mod helpers;
-mod types;
+pub(crate) mod types;
 
 mod check_provider_connection;
 mod connect_provider;
