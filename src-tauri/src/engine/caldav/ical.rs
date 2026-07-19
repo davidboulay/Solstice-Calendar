@@ -149,14 +149,27 @@ fn apply_property(ev: &mut VEvent, name: &str, params: &[(String, String)], valu
         "LAST-MODIFIED" | "DTSTAMP" if ev.last_modified_ms.is_none() => {
             ev.last_modified_ms = parse_time(params, value).map(|t| t.ms)
         }
-        "ORGANIZER" => ev.organizer = Some(strip_mailto(value)),
+        "ORGANIZER" => ev.organizer = Some(caladdress_email(params, value)),
         "ATTENDEE" => ev.attendees.push(Attendee {
-            email: strip_mailto(value),
+            email: caladdress_email(params, value),
             cn: param(params, "CN"),
             partstat: param(params, "PARTSTAT"),
         }),
         _ => {}
     }
+}
+
+/// Resolve a calendar-user address to an email. iCloud (RFC 6638) uses a
+/// principal URL as the value and carries the real address in an `EMAIL=`
+/// parameter; a plain `mailto:` value is the common case elsewhere. Prefer the
+/// EMAIL parameter, then strip a `mailto:` value.
+fn caladdress_email(params: &[(String, String)], value: &str) -> String {
+    if let Some(email) = param(params, "EMAIL") {
+        if !email.trim().is_empty() {
+            return strip_mailto(&email);
+        }
+    }
+    strip_mailto(value)
 }
 
 // --- line handling ------------------------------------------------------
@@ -325,6 +338,16 @@ mod tests {
             e2.start.as_ref().unwrap().ms,
             chrono::Utc.with_ymd_and_hms(2026, 6, 10, 9, 0, 0).unwrap().timestamp_millis()
         );
+    }
+
+    #[test]
+    fn resolves_icloud_principal_addresses_via_email_param() {
+        // iCloud puts a principal URL in the value and the real email in EMAIL=.
+        let ics = "BEGIN:VEVENT\nUID:x\nORGANIZER;CN=David;EMAIL=me@gmail.com;SCHEDULE-STATUS=1.1:/123/principal/\nATTENDEE;CN=Guest;EMAIL=guest@x.com;PARTSTAT=NEEDS-ACTION:/456/principal/\nDTSTART:20260610T090000Z\nEND:VEVENT\n";
+        let e = &parse_vevents(ics)[0];
+        assert_eq!(e.organizer.as_deref(), Some("me@gmail.com"));
+        assert_eq!(e.attendees[0].email, "guest@x.com");
+        assert_eq!(e.attendees[0].partstat.as_deref(), Some("NEEDS-ACTION"));
     }
 
     #[test]
