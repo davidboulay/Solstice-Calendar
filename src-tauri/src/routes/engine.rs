@@ -210,9 +210,6 @@ impl EngineApi for EngineApiImpl {
             .into_iter()
             .find(|a| a.id == cal.account_id)
             .ok_or_else(|| "account not found".to_string())?;
-        if account.provider != Provider::Google {
-            return Err("iCloud RSVP isn't supported by the engine yet".to_string());
-        }
         eng.rsvp(&cal, &event_id, &account.email, &response)
             .await
             .map_err(|e| e.to_string())

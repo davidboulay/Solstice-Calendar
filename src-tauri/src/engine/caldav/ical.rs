@@ -159,6 +159,37 @@ fn apply_property(ev: &mut VEvent, name: &str, params: &[(String, String)], valu
     }
 }
 
+/// Set the PARTSTAT on the current user's ATTENDEE line, preserving every other
+/// property of the raw ICS (so RSVP is a minimal edit + PUT, the RFC 6638 way).
+/// Matches the attendee by `self_email` appearing in the line (mailto value or
+/// EMAIL= param). Unfolds first, then rejoins; iCloud accepts the result.
+pub fn set_attendee_partstat(ics: &str, self_email: &str, partstat: &str) -> String {
+    let target = self_email.to_ascii_lowercase();
+    let mut lines = unfold(ics);
+    for l in lines.iter_mut() {
+        if l.to_ascii_uppercase().starts_with("ATTENDEE") && l.to_ascii_lowercase().contains(&target)
+        {
+            *l = replace_partstat(l, partstat);
+        }
+    }
+    lines.join("\r\n") + "\r\n"
+}
+
+fn replace_partstat(line: &str, partstat: &str) -> String {
+    if let Some(idx) = line.to_ascii_uppercase().find("PARTSTAT=") {
+        let start = idx + "PARTSTAT=".len();
+        let end = line[start..]
+            .find([';', ':'])
+            .map(|e| start + e)
+            .unwrap_or(line.len());
+        format!("{}{}{}", &line[..start], partstat, &line[end..])
+    } else if let Some(colon) = find_value_colon(line) {
+        format!("{};PARTSTAT={}{}", &line[..colon], partstat, &line[colon..])
+    } else {
+        line.to_string()
+    }
+}
+
 /// Resolve a calendar-user address to an email. iCloud (RFC 6638) uses a
 /// principal URL as the value and carries the real address in an `EMAIL=`
 /// parameter; a plain `mailto:` value is the common case elsewhere. Prefer the
@@ -338,6 +369,19 @@ mod tests {
             e2.start.as_ref().unwrap().ms,
             chrono::Utc.with_ymd_and_hms(2026, 6, 10, 9, 0, 0).unwrap().timestamp_millis()
         );
+    }
+
+    #[test]
+    fn sets_partstat_on_self_attendee_only() {
+        let ics = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:x\r\nORGANIZER:mailto:boss@x.com\r\nATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:me@x.com\r\nATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:other@x.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        let out = set_attendee_partstat(ics, "me@x.com", "ACCEPTED");
+        assert!(out.contains("ATTENDEE;PARTSTAT=ACCEPTED:mailto:me@x.com"));
+        // The other attendee is untouched.
+        assert!(out.contains("ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:other@x.com"));
+        // Inserts PARTSTAT when absent.
+        let no_ps = "BEGIN:VEVENT\r\nATTENDEE:mailto:me@x.com\r\nEND:VEVENT\r\n";
+        assert!(set_attendee_partstat(no_ps, "me@x.com", "DECLINED")
+            .contains("ATTENDEE;PARTSTAT=DECLINED:mailto:me@x.com"));
     }
 
     #[test]

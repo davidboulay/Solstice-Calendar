@@ -466,12 +466,40 @@ impl Engine {
         cal: &Calendar,
         event_id: &str,
         self_email: &str,
-        response_status: &str,
+        response: &str,
     ) -> Result<()> {
-        let client = GoogleClient::new(self.access_token(&cal.account_id).await?);
-        client
-            .respond(&cal.remote_id, event_id, self_email, response_status)
-            .await
+        let account = self.account_of(cal)?;
+        match account.provider {
+            Provider::Google => {
+                let client = GoogleClient::new(self.access_token(&account.id).await?);
+                client
+                    .respond(&cal.remote_id, event_id, self_email, response)
+                    .await
+            }
+            // iCloud (RFC 6638): fetch the event, flip our PARTSTAT, PUT it back;
+            // iCloud's server emails the reply to the organizer.
+            Provider::ICloud => {
+                let password = self.icloud_password(&account)?;
+                let client = CalDavClient::icloud(icloud_login(&account), &password);
+                let (ics, etag) = client.get_ics(&cal.remote_id, event_id).await?;
+                let updated =
+                    super::caldav::ical::set_attendee_partstat(&ics, self_email, partstat(response));
+                client
+                    .put_ics_if_match(&cal.remote_id, event_id, &updated, etag.as_deref())
+                    .await?;
+                Ok(())
+            }
+        }
+    }
+}
+
+/// Map a UI response token to an iCalendar PARTSTAT value.
+fn partstat(response: &str) -> &'static str {
+    match response.to_ascii_lowercase().replace(['-', '_'], "").as_str() {
+        "accepted" => "ACCEPTED",
+        "declined" => "DECLINED",
+        "tentative" => "TENTATIVE",
+        _ => "NEEDS-ACTION",
     }
 }
 
