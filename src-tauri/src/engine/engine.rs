@@ -119,7 +119,7 @@ impl Engine {
     /// 20-calendar account doesn't fire 20 simultaneous request chains at
     /// Google (rate limits) while still cutting the initial full sync from
     /// tens of seconds to a few.
-    const SYNC_CONCURRENCY: usize = 6;
+    const SYNC_CONCURRENCY: usize = 12;
 
     async fn sync_google_account(&self, account: &Account) -> Result<()> {
         use futures::stream::{self, StreamExt};
