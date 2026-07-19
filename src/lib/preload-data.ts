@@ -3,6 +3,7 @@ import type { Calendar } from "@/rpc/bindings"
 
 import type { CalendarEvent } from "@/lib/cal-events"
 import { getCalendarEventsForRange, getStartRangeForDate } from "@/lib/cal-events-range"
+import { loadCalendars } from "@/lib/cal-source"
 import { logger } from "@/lib/logger"
 import type { DateRange } from "@/lib/types"
 
@@ -32,7 +33,7 @@ function hiddenCalendarSlugs(): Set<string> {
 export async function preloadCalendarData(): Promise<Preload> {
   try {
     const initialDate = new Date()
-    const initialCalendars = await rpc.caldir.list_calendars()
+    const initialCalendars = await loadCalendars()
     // Keep the full calendar list (the left panel needs it), but only preload
     // events for the *visible* calendars — otherwise the first frame shows
     // hidden calendars until a later reload drops them.

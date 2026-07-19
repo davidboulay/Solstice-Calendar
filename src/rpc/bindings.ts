@@ -43,7 +43,15 @@ export type EngineCalendar = {
 /**
  * Stable slug == the engine CalendarId; also what `CalendarEvent.calendar_slug` carries.
  */
-slug: string; account_id: string; name: string; color: string | null; read_only: boolean; selected: boolean }
+slug: string; account_id: string; 
+/**
+ * "google" | "icloud" — for the sidebar grouping the caldir path shows.
+ */
+provider: string; 
+/**
+ * The owning account's address (matches the "me" attendee for RSVP).
+ */
+email: string; name: string; color: string | null; read_only: boolean; selected: boolean }
 
 export type EventAttendee = { name: string | null; email: string; response_status: ResponseStatus | null }
 

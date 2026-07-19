@@ -21,6 +21,7 @@ import {
 } from "@/rpc/events"
 
 import { useLocalStorage } from "@/hooks/useLocalStorage"
+import { loadCalendars } from "@/lib/cal-source"
 import { logger } from "@/lib/logger"
 
 // --- Calendars context (changes rarely) ---
@@ -226,7 +227,7 @@ export function CalendarStateProvider({
 
   const loadCalendarsFromStore = async () => {
     try {
-      const result = await rpc.caldir.list_calendars()
+      const result = await loadCalendars()
       logger.debug("Calendars loaded from store:", result.length)
       setBaseCalendars(result)
     } finally {

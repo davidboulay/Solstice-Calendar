@@ -25,6 +25,10 @@ pub struct EngineCalendar {
     /// Stable slug == the engine CalendarId; also what `CalendarEvent.calendar_slug` carries.
     pub slug: String,
     pub account_id: String,
+    /// "google" | "icloud" — for the sidebar grouping the caldir path shows.
+    pub provider: String,
+    /// The owning account's address (matches the "me" attendee for RSVP).
+    pub email: String,
     pub name: String,
     pub color: Option<String>,
     pub read_only: bool,
@@ -105,18 +109,28 @@ impl EngineApi for EngineApiImpl {
 
     async fn list_calendars(self) -> TauResult<Vec<EngineCalendar>> {
         let eng = crate::engine::engine().map_err(|e| e.to_string())?;
+        let accounts = eng.store().accounts().map_err(|e| e.to_string())?;
         Ok(eng
             .store()
             .calendars()
             .map_err(|e| e.to_string())?
             .into_iter()
-            .map(|c| EngineCalendar {
-                slug: c.id.0,
-                account_id: c.account_id.0,
-                name: c.name,
-                color: c.color,
-                read_only: c.read_only,
-                selected: c.selected,
+            .map(|c| {
+                let acct = accounts.iter().find(|a| a.id == c.account_id);
+                EngineCalendar {
+                    provider: match acct.map(|a| a.provider) {
+                        Some(Provider::ICloud) => "icloud",
+                        _ => "google",
+                    }
+                    .to_string(),
+                    email: acct.map(|a| a.email.clone()).unwrap_or_default(),
+                    slug: c.id.0,
+                    account_id: c.account_id.0,
+                    name: c.name,
+                    color: c.color,
+                    read_only: c.read_only,
+                    selected: c.selected,
+                }
             })
             .collect())
     }

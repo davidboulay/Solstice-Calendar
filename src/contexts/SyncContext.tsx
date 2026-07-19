@@ -1,4 +1,4 @@
-import { listen } from "@tauri-apps/api/event"
+import { emit, listen } from "@tauri-apps/api/event"
 import { getCurrentWindow } from "@tauri-apps/api/window"
 import {
   ReactNode,
@@ -13,6 +13,7 @@ import {
 
 import { rpc } from "@/rpc"
 import { SyncPreview } from "@/rpc/bindings"
+import { CALDIR_CHANGED } from "@/rpc/events"
 
 import { useCalendars } from "@/contexts/CalendarStateContext"
 import { useSettings } from "@/contexts/SettingsContext"
@@ -72,7 +73,13 @@ export function useSync() {
 
 export function SyncProvider({ children }: { children: ReactNode }) {
   const { calendars } = useCalendars()
-  const { autoSyncEnabled, settingsLoaded, syncIntervalMinutes } = useSettings()
+  const { autoSyncEnabled, settingsLoaded, syncIntervalMinutes, engineEnabled } = useSettings()
+
+  // Read the engine flag in the stable callbacks without changing their identity.
+  const engineEnabledRef = useRef(engineEnabled)
+  useEffect(() => {
+    engineEnabledRef.current = engineEnabled
+  }, [engineEnabled])
 
   const [isChecking, setIsChecking] = useState(false)
   const [isSyncing, setIsSyncing] = useState(false)
@@ -112,54 +119,78 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     [calendars],
   )
 
-  const runSync = useCallback(async (apply: boolean) => {
-    const calendarSlugs = calendarsRef.current.filter((c) => c.provider !== null).map((c) => c.slug)
-    if (calendarSlugs.length === 0 || isSyncingRef.current) return
-
-    lastFullSyncRef.current = Date.now()
+  // Engine path: no preview/mass-delete machinery — sync then fire
+  // CALDIR_CHANGED so the existing reload listeners refresh calendars/events.
+  const runEngineSync = useCallback(async () => {
+    if (isSyncingRef.current) return
     isSyncingRef.current = true
-    setIsChecking(true)
+    setIsSyncing(true)
     setSyncError(null)
-    // Seed every syncing calendar as "pending"; backend sync-progress events
-    // then advance each one through checking → checked/pulling/pushing → done.
-    setCalendarStatuses(
-      Object.fromEntries(calendarSlugs.map((slug) => [slug, { phase: "pending" as const }])),
-    )
     try {
-      const previews = await rpc.caldir.sync_preview()
-      const withWork = previews.filter((p) => p.to_push_count > 0 || p.to_pull_count > 0)
-      setPendingPreviews(withWork)
-      setIsChecking(false)
-
-      if (!apply) {
-        isSyncingRef.current = false
-        return
-      }
-
-      const tripped = previews.filter((p) => p.to_push_delete_count >= MASS_DELETE_THRESHOLD)
-
-      if (withWork.length > 0) {
-        setIsSyncing(true)
-        await rpc.caldir.sync([])
-        setIsSyncing(false)
-      }
-
-      if (tripped.length > 0) {
-        setPendingMassDelete(tripped)
-        // Keep isSyncingRef true while the dialog is open so auto-syncs don't
-        // pile up. confirmMassDelete / cancelMassDelete release it.
-        // Leave pendingPreviews as-is so the count still reflects what's outstanding.
-        return
-      }
-
-      setPendingPreviews([])
+      await rpc.engine.sync()
+      await emit(CALDIR_CHANGED, null)
     } catch (e) {
       setSyncError(e instanceof Error ? e.message : String(e))
+    } finally {
+      isSyncingRef.current = false
+      setIsSyncing(false)
     }
-    isSyncingRef.current = false
-    setIsChecking(false)
-    setIsSyncing(false)
   }, [])
+
+  const runSync = useCallback(
+    async (apply: boolean) => {
+      if (engineEnabledRef.current) return runEngineSync()
+      const calendarSlugs = calendarsRef.current
+        .filter((c) => c.provider !== null)
+        .map((c) => c.slug)
+      if (calendarSlugs.length === 0 || isSyncingRef.current) return
+
+      lastFullSyncRef.current = Date.now()
+      isSyncingRef.current = true
+      setIsChecking(true)
+      setSyncError(null)
+      // Seed every syncing calendar as "pending"; backend sync-progress events
+      // then advance each one through checking → checked/pulling/pushing → done.
+      setCalendarStatuses(
+        Object.fromEntries(calendarSlugs.map((slug) => [slug, { phase: "pending" as const }])),
+      )
+      try {
+        const previews = await rpc.caldir.sync_preview()
+        const withWork = previews.filter((p) => p.to_push_count > 0 || p.to_pull_count > 0)
+        setPendingPreviews(withWork)
+        setIsChecking(false)
+
+        if (!apply) {
+          isSyncingRef.current = false
+          return
+        }
+
+        const tripped = previews.filter((p) => p.to_push_delete_count >= MASS_DELETE_THRESHOLD)
+
+        if (withWork.length > 0) {
+          setIsSyncing(true)
+          await rpc.caldir.sync([])
+          setIsSyncing(false)
+        }
+
+        if (tripped.length > 0) {
+          setPendingMassDelete(tripped)
+          // Keep isSyncingRef true while the dialog is open so auto-syncs don't
+          // pile up. confirmMassDelete / cancelMassDelete release it.
+          // Leave pendingPreviews as-is so the count still reflects what's outstanding.
+          return
+        }
+
+        setPendingPreviews([])
+      } catch (e) {
+        setSyncError(e instanceof Error ? e.message : String(e))
+      }
+      isSyncingRef.current = false
+      setIsChecking(false)
+      setIsSyncing(false)
+    },
+    [runEngineSync],
+  )
 
   const requestSync = useCallback(() => runSync(autoSyncEnabledRef.current), [runSync])
   const syncNow = useCallback(() => runSync(true), [runSync])
@@ -169,6 +200,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   // counter still updates (the user applies changes manually).
   const syncCalendars = useCallback(
     async (slugs: string[]) => {
+      if (engineEnabledRef.current) return runEngineSync()
       const unique = [...new Set(slugs.filter(Boolean))]
       if (unique.length === 0) return
       if (!autoSyncEnabledRef.current) {
@@ -193,7 +225,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         setIsSyncing(false)
       }
     },
-    [runSync],
+    [runSync, runEngineSync],
   )
 
   const confirmMassDelete = useCallback(async () => {

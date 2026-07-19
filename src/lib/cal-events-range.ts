@@ -1,9 +1,7 @@
-import { Temporal } from "@js-temporal/polyfill"
 import { addMonths, endOfMonth, startOfMonth, subMonths } from "date-fns"
 
-import { rpc } from "@/rpc"
-
 import { rpcToCalendarEvent, type CalendarEvent } from "@/lib/cal-events"
+import { listEventsRange } from "@/lib/cal-source"
 import { DateRange } from "@/lib/types"
 
 export const MONTHS_TO_LOAD = 2
@@ -15,20 +13,12 @@ export const getStartRangeForDate = (date: Date): DateRange => {
   }
 }
 
-/** Range bounds are genuine UTC instants — no zone identity needed. */
-function dateToUtcInstant(d: Date): string {
-  return Temporal.Instant.fromEpochMilliseconds(d.getTime()).toString()
-}
-
 export async function getCalendarEventsForRange(
   calendarSlugs: string[],
   start: Date,
   end: Date,
 ): Promise<CalendarEvent[]> {
-  const events = await rpc.caldir.list_events(
-    calendarSlugs,
-    dateToUtcInstant(start),
-    dateToUtcInstant(end),
-  )
+  // Routes to the engine or caldir depending on the use_engine flag.
+  const events = await listEventsRange(calendarSlugs, start, end)
   return events.map(rpcToCalendarEvent)
 }

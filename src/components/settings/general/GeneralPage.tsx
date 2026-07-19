@@ -1,5 +1,6 @@
 import { open } from "@tauri-apps/plugin-dialog"
-import { useId } from "react"
+import { useEffect, useId, useState } from "react"
+import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -13,7 +14,8 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-import type { TimeFormat } from "@/rpc/bindings"
+import { rpc } from "@/rpc"
+import type { EngineAccount, TimeFormat } from "@/rpc/bindings"
 
 import { useSettings } from "@/contexts/SettingsContext"
 
@@ -25,6 +27,131 @@ export function GeneralPage() {
       <DataDirectorySection />
       <AutoSyncSection />
       <StartAtLoginSection />
+      <EngineSection />
+    </div>
+  )
+}
+
+const EngineSection = () => {
+  const { engineEnabled, setEngineEnabled } = useSettings()
+  const id = useId()
+  const [accounts, setAccounts] = useState<EngineAccount[]>([])
+  const [appleId, setAppleId] = useState("")
+  const [appPassword, setAppPassword] = useState("")
+  const [busy, setBusy] = useState(false)
+
+  const refresh = async () => {
+    try {
+      setAccounts(await rpc.engine.list_accounts())
+    } catch {
+      /* engine store may not exist yet */
+    }
+  }
+  useEffect(() => {
+    if (engineEnabled) void refresh()
+  }, [engineEnabled])
+
+  const connectGoogle = async () => {
+    setBusy(true)
+    try {
+      await rpc.engine.connect_google()
+      await refresh()
+      toast.success("Google account connected")
+    } catch (e) {
+      toast.error("Couldn't connect Google", { description: String(e) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const connectICloud = async () => {
+    setBusy(true)
+    try {
+      await rpc.engine.connect_icloud(appleId, appPassword)
+      setAppleId("")
+      setAppPassword("")
+      await refresh()
+      toast.success("iCloud account connected")
+    } catch (e) {
+      toast.error("Couldn't connect iCloud", { description: String(e) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const remove = async (accountId: string) => {
+    await rpc.engine.remove_account(accountId)
+    await refresh()
+  }
+
+  return (
+    <div className="flex flex-col gap-3 w-[440px] border-t border-divider pt-6">
+      <div className="flex items-center gap-3">
+        <Checkbox
+          id={id}
+          checked={engineEnabled}
+          onCheckedChange={(c) => void setEngineEnabled(c === true)}
+          className="cursor-pointer"
+        />
+        <Label htmlFor={id} className="cursor-pointer text-sm">
+          Use the new sync engine (beta)
+        </Label>
+      </div>
+      <p className="text-xs text-muted-foreground pl-7">
+        Native Google + iCloud sync with per-account sign-in, incremental updates, and reliable
+        invitations. Reversible — turn it off to return to the current engine. Toggling reloads the
+        window.
+      </p>
+
+      {engineEnabled && (
+        <div className="flex flex-col gap-3 pl-7 mt-1">
+          <div className="text-sm font-medium">Engine accounts</div>
+          {accounts.length === 0 && (
+            <p className="text-xs text-muted-foreground">No accounts connected yet.</p>
+          )}
+          {accounts.map((a) => (
+            <div key={a.id} className="flex items-center justify-between text-sm">
+              <span>
+                {a.email} <span className="text-muted-foreground">({a.provider})</span>
+              </span>
+              <Button variant="ghost" size="sm" onClick={() => void remove(a.id)}>
+                Remove
+              </Button>
+            </div>
+          ))}
+
+          <Button variant="secondary" disabled={busy} onClick={() => void connectGoogle()}>
+            Connect Google
+          </Button>
+
+          <div className="flex flex-col gap-2 rounded-md border border-divider p-3">
+            <div className="text-sm font-medium">Connect iCloud</div>
+            <p className="text-xs text-muted-foreground">
+              Use an app-specific password from appleid.apple.com (Sign-In &amp; Security).
+            </p>
+            <Input
+              placeholder="Apple ID email"
+              value={appleId}
+              ghost={false}
+              onChange={(e) => setAppleId(e.target.value)}
+            />
+            <Input
+              placeholder="app-specific password"
+              type="password"
+              value={appPassword}
+              ghost={false}
+              onChange={(e) => setAppPassword(e.target.value)}
+            />
+            <Button
+              variant="secondary"
+              disabled={busy || !appleId || !appPassword}
+              onClick={() => void connectICloud()}
+            >
+              Connect iCloud
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

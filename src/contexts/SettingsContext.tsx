@@ -16,6 +16,8 @@ import {
   WEATHER_SETTINGS_CHANGED,
 } from "@/rpc/events"
 
+import { isEngineEnabled, setEngineEnabledLocal } from "@/lib/cal-source"
+
 // Up to two additional timezones shown alongside the local zone in the week
 // view gutter and event details. Persisted in localStorage (no backend), kept
 // in sync across windows via the EXTRA_TIMEZONES_CHANGED event.
@@ -85,6 +87,10 @@ function loadWeatherAuto(): boolean {
 // via a cross-window event, mirroring the weather/timezone pattern.
 const AUTO_UPDATE_KEY = "autoUpdate"
 const AUTO_UPDATE_ENABLED_CHANGED = "auto-update-enabled-changed"
+
+/** Fired when the use-engine flag flips; windows reload to re-read from the new
+ * data source. */
+export const USE_ENGINE_CHANGED = "use-engine-changed"
 
 function loadAutoUpdate(): boolean {
   return localStorage.getItem(AUTO_UPDATE_KEY) !== "false"
@@ -162,6 +168,9 @@ interface SettingsContextType {
   /** Minutes between automatic background polls for incoming changes. */
   syncIntervalMinutes: number
   setSyncIntervalMinutes: (minutes: number) => Promise<void>
+  /** Beta: read/sync through the new native engine instead of caldir. */
+  engineEnabled: boolean
+  setEngineEnabled: (enabled: boolean) => Promise<void>
   reloadSettings: () => Promise<void>
   // False until persisted settings load, so startup consumers don't act on defaults.
   settingsLoaded: boolean
@@ -193,25 +202,32 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [allDayVisibleCount, setAllDayVisibleCountState] = useState<number>(loadAllDayVisibleCount)
   const [syncIntervalMinutes, setSyncIntervalMinutesState] =
     useState<number>(loadSyncIntervalMinutes)
+  const [engineEnabled, setEngineEnabledState] = useState<boolean>(isEngineEnabled)
   const [settingsLoaded, setSettingsLoaded] = useState<boolean>(false)
 
   const reloadSettings = useCallback(async () => {
     try {
-      const [tf, reminders, cal, dir, notifs, autoSync, startLogin, startMin] = await Promise.all([
-        rpc.caldir.get_time_format(),
-        rpc.caldir.get_default_reminders(),
-        rpc.caldir.get_default_calendar(),
-        rpc.caldir.get_calendar_dir(),
-        rpc.config.get_notifications_enabled(),
-        rpc.config.get_auto_sync_enabled(),
-        rpc.config.get_start_at_login(),
-        rpc.config.get_start_minimized(),
-      ])
+      const [tf, reminders, cal, dir, notifs, autoSync, startLogin, startMin, engineOn] =
+        await Promise.all([
+          rpc.caldir.get_time_format(),
+          rpc.caldir.get_default_reminders(),
+          rpc.caldir.get_default_calendar(),
+          rpc.caldir.get_calendar_dir(),
+          rpc.config.get_notifications_enabled(),
+          rpc.config.get_auto_sync_enabled(),
+          rpc.config.get_start_at_login(),
+          rpc.config.get_start_minimized(),
+          rpc.engine.get_enabled(),
+        ])
       setTimeFormatState(tf)
       setDefaultRemindersState(reminders)
       setDefaultCalendarState(cal)
       setCalendarDirState(dir)
       setNotificationsEnabledState(notifs)
+      // Keep the localStorage mirror (read by the synchronous source helpers) in
+      // step with the backend flag.
+      setEngineEnabledState(engineOn)
+      setEngineEnabledLocal(engineOn)
       setAutoSyncEnabledState(autoSync)
       setStartAtLoginState(startLogin)
       setStartMinimizedState(startMin)
@@ -408,6 +424,15 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     await emit(SYNC_INTERVAL_CHANGED, next)
   }
 
+  const setEngineEnabled = async (enabled: boolean) => {
+    setEngineEnabledState(enabled)
+    setEngineEnabledLocal(enabled)
+    await rpc.engine.set_enabled(enabled)
+    // Switching the data source changes what preload/reload return, so ask all
+    // windows to reload cleanly rather than reconcile two sources live.
+    await emit(USE_ENGINE_CHANGED, enabled)
+  }
+
   return (
     <SettingsContext.Provider
       value={{
@@ -445,6 +470,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         setAllDayVisibleCount,
         syncIntervalMinutes,
         setSyncIntervalMinutes,
+        engineEnabled,
+        setEngineEnabled,
         reloadSettings,
         settingsLoaded,
       }}
