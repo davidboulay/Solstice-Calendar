@@ -55,6 +55,7 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "for
 sha2 = "0.10"
 base64 = "0.22"
 rand = "0.8"
+rusqlite = { version = "0.32", features = ["bundled"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"

@@ -1,0 +1,504 @@
+//! Local SQLite store for the sync engine.
+//!
+//! Holds every connected account, its calendars, their events, per-calendar
+//! incremental-sync cursors, and the write outbox. It's the offline source of
+//! truth the UI reads from; provider clients reconcile it in the background.
+//!
+//! rusqlite is synchronous; calls are cheap and local, so we guard a single
+//! connection with a mutex rather than pulling in an async pool.
+
+use std::path::Path;
+use std::sync::Mutex;
+
+use anyhow::{Context, Result};
+use rusqlite::{params, Connection, OptionalExtension};
+
+use super::model::{
+    Account, AccountId, Calendar, CalendarId, EventRecord, EventStatus, OutboxJob, OutboxOp,
+    Provider, SyncState,
+};
+
+const SCHEMA: &str = r#"
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS accounts (
+    id            TEXT PRIMARY KEY,
+    provider      TEXT NOT NULL,
+    email         TEXT NOT NULL,
+    display_name  TEXT NOT NULL,
+    created_at_ms INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS calendars (
+    id         TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    remote_id  TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    color      TEXT,
+    read_only  INTEGER NOT NULL DEFAULT 0,
+    selected   INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS events (
+    calendar_id   TEXT NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
+    uid           TEXT NOT NULL,
+    recurrence_id TEXT NOT NULL DEFAULT '',
+    etag          TEXT,
+    updated_ms    INTEGER,
+    start_ms      INTEGER,
+    end_ms        INTEGER,
+    status        TEXT NOT NULL,
+    payload       TEXT NOT NULL,
+    PRIMARY KEY (calendar_id, uid, recurrence_id)
+);
+CREATE INDEX IF NOT EXISTS events_by_range ON events (calendar_id, start_ms, end_ms);
+
+CREATE TABLE IF NOT EXISTS sync_state (
+    calendar_id    TEXT PRIMARY KEY REFERENCES calendars(id) ON DELETE CASCADE,
+    sync_token     TEXT,
+    ctag           TEXT,
+    last_synced_ms INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS outbox (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    calendar_id      TEXT NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
+    op               TEXT NOT NULL,
+    attempts         INTEGER NOT NULL DEFAULT 0,
+    last_error       TEXT,
+    next_retry_at_ms INTEGER NOT NULL DEFAULT 0
+);
+"#;
+
+pub struct Store {
+    conn: Mutex<Connection>,
+}
+
+impl Store {
+    /// Open (creating if needed) the store at `path` and apply the schema.
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let conn = Connection::open(path).context("open engine db")?;
+        conn.execute_batch(SCHEMA).context("apply schema")?;
+        Ok(Self {
+            conn: Mutex::new(conn),
+        })
+    }
+
+    /// In-memory store, for tests.
+    pub fn open_in_memory() -> Result<Self> {
+        let conn = Connection::open_in_memory()?;
+        conn.execute_batch(SCHEMA)?;
+        Ok(Self {
+            conn: Mutex::new(conn),
+        })
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Connection> {
+        // A poisoned lock means a prior thread panicked mid-write; recover the
+        // guard rather than cascade the panic — the DB itself is consistent.
+        self.conn.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    // --- accounts --------------------------------------------------------
+
+    pub fn upsert_account(&self, account: &Account, created_at_ms: i64) -> Result<()> {
+        self.lock().execute(
+            "INSERT INTO accounts (id, provider, email, display_name, created_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(id) DO UPDATE SET
+               provider = excluded.provider,
+               email = excluded.email,
+               display_name = excluded.display_name",
+            params![
+                account.id.0,
+                provider_str(account.provider),
+                account.email,
+                account.display_name,
+                created_at_ms,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn accounts(&self) -> Result<Vec<Account>> {
+        let conn = self.lock();
+        let mut stmt =
+            conn.prepare("SELECT id, provider, email, display_name FROM accounts ORDER BY email")?;
+        let rows = stmt.query_map([], |r| {
+            Ok(Account {
+                id: AccountId(r.get(0)?),
+                provider: provider_from_str(&r.get::<_, String>(1)?),
+                email: r.get(2)?,
+                display_name: r.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    pub fn remove_account(&self, id: &AccountId) -> Result<()> {
+        // ON DELETE CASCADE removes the account's calendars, events, sync
+        // state and outbox rows.
+        self.lock()
+            .execute("DELETE FROM accounts WHERE id = ?1", params![id.0])?;
+        Ok(())
+    }
+
+    // --- calendars -------------------------------------------------------
+
+    pub fn upsert_calendar(&self, cal: &Calendar) -> Result<()> {
+        self.lock().execute(
+            "INSERT INTO calendars (id, account_id, remote_id, name, color, read_only, selected)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(id) DO UPDATE SET
+               name = excluded.name,
+               color = excluded.color,
+               read_only = excluded.read_only",
+            params![
+                cal.id.0,
+                cal.account_id.0,
+                cal.remote_id,
+                cal.name,
+                cal.color,
+                cal.read_only as i64,
+                cal.selected as i64,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn calendars(&self) -> Result<Vec<Calendar>> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(
+            "SELECT id, account_id, remote_id, name, color, read_only, selected FROM calendars",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(Calendar {
+                id: CalendarId(r.get(0)?),
+                account_id: AccountId(r.get(1)?),
+                remote_id: r.get(2)?,
+                name: r.get(3)?,
+                color: r.get(4)?,
+                read_only: r.get::<_, i64>(5)? != 0,
+                selected: r.get::<_, i64>(6)? != 0,
+            })
+        })?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    pub fn set_calendar_selected(&self, id: &CalendarId, selected: bool) -> Result<()> {
+        self.lock().execute(
+            "UPDATE calendars SET selected = ?2 WHERE id = ?1",
+            params![id.0, selected as i64],
+        )?;
+        Ok(())
+    }
+
+    // --- events ----------------------------------------------------------
+
+    pub fn upsert_event(&self, e: &EventRecord) -> Result<()> {
+        self.lock().execute(
+            "INSERT INTO events
+               (calendar_id, uid, recurrence_id, etag, updated_ms, start_ms, end_ms, status, payload)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT(calendar_id, uid, recurrence_id) DO UPDATE SET
+               etag = excluded.etag,
+               updated_ms = excluded.updated_ms,
+               start_ms = excluded.start_ms,
+               end_ms = excluded.end_ms,
+               status = excluded.status,
+               payload = excluded.payload",
+            params![
+                e.calendar_id.0,
+                e.uid,
+                e.recurrence_id.clone().unwrap_or_default(),
+                e.etag,
+                e.updated_ms,
+                e.start_ms,
+                e.end_ms,
+                status_str(e.status),
+                serde_json::to_string(&e.payload)?,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Delete an event (all overrides when `recurrence_id` is None, or a single
+    /// overridden instance when set).
+    pub fn delete_event(&self, cal: &CalendarId, uid: &str, recurrence_id: Option<&str>) -> Result<()> {
+        match recurrence_id {
+            Some(rid) => self.lock().execute(
+                "DELETE FROM events WHERE calendar_id = ?1 AND uid = ?2 AND recurrence_id = ?3",
+                params![cal.0, uid, rid],
+            )?,
+            None => self.lock().execute(
+                "DELETE FROM events WHERE calendar_id = ?1 AND uid = ?2",
+                params![cal.0, uid],
+            )?,
+        };
+        Ok(())
+    }
+
+    /// Events on the given calendars overlapping [from_ms, to_ms). Rows with no
+    /// stored bounds (e.g. a recurring master) are always included so the
+    /// caller can expand them.
+    pub fn events_in_range(
+        &self,
+        calendars: &[CalendarId],
+        from_ms: i64,
+        to_ms: i64,
+    ) -> Result<Vec<EventRecord>> {
+        if calendars.is_empty() {
+            return Ok(Vec::new());
+        }
+        let conn = self.lock();
+        let placeholders = vec!["?"; calendars.len()].join(",");
+        let sql = format!(
+            "SELECT calendar_id, uid, recurrence_id, etag, updated_ms, start_ms, end_ms, status, payload
+             FROM events
+             WHERE calendar_id IN ({placeholders})
+               AND (start_ms IS NULL OR (start_ms < ?{to_idx} AND (end_ms IS NULL OR end_ms > ?{from_idx})))",
+            to_idx = calendars.len() + 1,
+            from_idx = calendars.len() + 2,
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let mut binds: Vec<rusqlite::types::Value> =
+            calendars.iter().map(|c| c.0.clone().into()).collect();
+        binds.push(to_ms.into());
+        binds.push(from_ms.into());
+        let rows = stmt.query_map(rusqlite::params_from_iter(binds), row_to_event)?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    // --- sync state ------------------------------------------------------
+
+    pub fn sync_state(&self, cal: &CalendarId) -> Result<SyncState> {
+        let conn = self.lock();
+        let state = conn
+            .query_row(
+                "SELECT sync_token, ctag, last_synced_ms FROM sync_state WHERE calendar_id = ?1",
+                params![cal.0],
+                |r| {
+                    Ok(SyncState {
+                        sync_token: r.get(0)?,
+                        ctag: r.get(1)?,
+                        last_synced_ms: r.get(2)?,
+                    })
+                },
+            )
+            .optional()?;
+        Ok(state.unwrap_or_default())
+    }
+
+    pub fn put_sync_state(&self, cal: &CalendarId, state: &SyncState) -> Result<()> {
+        self.lock().execute(
+            "INSERT INTO sync_state (calendar_id, sync_token, ctag, last_synced_ms)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(calendar_id) DO UPDATE SET
+               sync_token = excluded.sync_token,
+               ctag = excluded.ctag,
+               last_synced_ms = excluded.last_synced_ms",
+            params![cal.0, state.sync_token, state.ctag, state.last_synced_ms],
+        )?;
+        Ok(())
+    }
+
+    // --- outbox ----------------------------------------------------------
+
+    /// Queue a local mutation. Returns the new job id.
+    pub fn enqueue(&self, cal: &CalendarId, op: &OutboxOp) -> Result<i64> {
+        let conn = self.lock();
+        conn.execute(
+            "INSERT INTO outbox (calendar_id, op) VALUES (?1, ?2)",
+            params![cal.0, serde_json::to_string(op)?],
+        )?;
+        Ok(conn.last_insert_rowid())
+    }
+
+    /// Jobs ready to run now (retry time reached), oldest first.
+    pub fn due_jobs(&self, now_ms: i64) -> Result<Vec<OutboxJob>> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(
+            "SELECT id, calendar_id, op, attempts, last_error, next_retry_at_ms
+             FROM outbox WHERE next_retry_at_ms <= ?1 ORDER BY id",
+        )?;
+        let rows = stmt.query_map(params![now_ms], |r| {
+            let op_json: String = r.get(2)?;
+            Ok((
+                r.get::<_, i64>(0)?,
+                CalendarId(r.get::<_, String>(1)?),
+                op_json,
+                r.get::<_, i64>(3)? as u32,
+                r.get::<_, Option<String>>(4)?,
+                r.get::<_, i64>(5)?,
+            ))
+        })?;
+        let mut jobs = Vec::new();
+        for row in rows {
+            let (id, calendar_id, op_json, attempts, last_error, next_retry_at_ms) = row?;
+            jobs.push(OutboxJob {
+                id,
+                calendar_id,
+                op: serde_json::from_str(&op_json)?,
+                attempts,
+                last_error,
+                next_retry_at_ms,
+            });
+        }
+        Ok(jobs)
+    }
+
+    pub fn remove_job(&self, id: i64) -> Result<()> {
+        self.lock()
+            .execute("DELETE FROM outbox WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    /// Record a failed attempt and schedule the next retry. The job stays in the
+    /// outbox, quarantined, so it never blocks other jobs or calendars.
+    pub fn record_job_failure(&self, id: i64, error: &str, next_retry_at_ms: i64) -> Result<()> {
+        self.lock().execute(
+            "UPDATE outbox SET attempts = attempts + 1, last_error = ?2, next_retry_at_ms = ?3
+             WHERE id = ?1",
+            params![id, error, next_retry_at_ms],
+        )?;
+        Ok(())
+    }
+}
+
+fn row_to_event(r: &rusqlite::Row<'_>) -> rusqlite::Result<EventRecord> {
+    let payload: String = r.get(8)?;
+    Ok(EventRecord {
+        calendar_id: CalendarId(r.get(0)?),
+        uid: r.get(1)?,
+        recurrence_id: {
+            let rid: String = r.get(2)?;
+            if rid.is_empty() {
+                None
+            } else {
+                Some(rid)
+            }
+        },
+        etag: r.get(3)?,
+        updated_ms: r.get(4)?,
+        start_ms: r.get(5)?,
+        end_ms: r.get(6)?,
+        status: status_from_str(&r.get::<_, String>(7)?),
+        payload: serde_json::from_str(&payload).unwrap_or(serde_json::Value::Null),
+    })
+}
+
+fn provider_str(p: Provider) -> &'static str {
+    match p {
+        Provider::Google => "google",
+        Provider::ICloud => "icloud",
+    }
+}
+fn provider_from_str(s: &str) -> Provider {
+    match s {
+        "icloud" => Provider::ICloud,
+        _ => Provider::Google,
+    }
+}
+fn status_str(s: EventStatus) -> &'static str {
+    match s {
+        EventStatus::Confirmed => "confirmed",
+        EventStatus::Tentative => "tentative",
+        EventStatus::Cancelled => "cancelled",
+    }
+}
+fn status_from_str(s: &str) -> EventStatus {
+    match s {
+        "tentative" => EventStatus::Tentative,
+        "cancelled" => EventStatus::Cancelled,
+        _ => EventStatus::Confirmed,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::model::ResponseStatus;
+
+    fn acct() -> Account {
+        Account {
+            id: AccountId("google:me@example.com".into()),
+            provider: Provider::Google,
+            email: "me@example.com".into(),
+            display_name: "Me".into(),
+        }
+    }
+    fn cal(acc: &Account) -> Calendar {
+        Calendar {
+            id: CalendarId("google:me@example.com::primary".into()),
+            account_id: acc.id.clone(),
+            remote_id: "primary".into(),
+            name: "Personal".into(),
+            color: Some("#d33a30".into()),
+            read_only: false,
+            selected: true,
+        }
+    }
+
+    #[test]
+    fn accounts_calendars_roundtrip() {
+        let s = Store::open_in_memory().unwrap();
+        let a = acct();
+        s.upsert_account(&a, 1).unwrap();
+        s.upsert_calendar(&cal(&a)).unwrap();
+        assert_eq!(s.accounts().unwrap().len(), 1);
+        assert_eq!(s.calendars().unwrap().len(), 1);
+        // Cascade: removing the account clears its calendars.
+        s.remove_account(&a.id).unwrap();
+        assert!(s.accounts().unwrap().is_empty());
+        assert!(s.calendars().unwrap().is_empty());
+    }
+
+    #[test]
+    fn events_range_query() {
+        let s = Store::open_in_memory().unwrap();
+        let a = acct();
+        s.upsert_account(&a, 1).unwrap();
+        let c = cal(&a);
+        s.upsert_calendar(&c).unwrap();
+        let ev = EventRecord {
+            calendar_id: c.id.clone(),
+            uid: "e1".into(),
+            recurrence_id: None,
+            etag: Some("v1".into()),
+            updated_ms: Some(100),
+            start_ms: Some(1_000),
+            end_ms: Some(2_000),
+            status: EventStatus::Confirmed,
+            payload: serde_json::json!({ "summary": "Lunch" }),
+        };
+        s.upsert_event(&ev).unwrap();
+        assert_eq!(s.events_in_range(&[c.id.clone()], 1_500, 3_000).unwrap().len(), 1);
+        assert!(s.events_in_range(&[c.id.clone()], 3_000, 4_000).unwrap().is_empty());
+    }
+
+    #[test]
+    fn outbox_isolates_and_backs_off() {
+        let s = Store::open_in_memory().unwrap();
+        let a = acct();
+        s.upsert_account(&a, 1).unwrap();
+        let c = cal(&a);
+        s.upsert_calendar(&c).unwrap();
+        let id = s
+            .enqueue(
+                &c.id,
+                &OutboxOp::Respond {
+                    uid: "e1".into(),
+                    recurrence_id: None,
+                    status: ResponseStatus::Accepted,
+                },
+            )
+            .unwrap();
+        assert_eq!(s.due_jobs(0).unwrap().len(), 1);
+        // A failure keeps the job but pushes its retry into the future.
+        s.record_job_failure(id, "boom", 10_000).unwrap();
+        assert!(s.due_jobs(0).unwrap().is_empty());
+        assert_eq!(s.due_jobs(10_000).unwrap().len(), 1);
+        s.remove_job(id).unwrap();
+        assert!(s.due_jobs(10_000).unwrap().is_empty());
+    }
+}

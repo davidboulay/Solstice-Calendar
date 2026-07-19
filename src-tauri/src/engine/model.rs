@@ -76,6 +76,11 @@ pub struct EventRecord {
     /// Provider etag for conditional writes (If-Match) and change detection.
     pub etag: Option<String>,
     pub updated_ms: Option<i64>,
+    /// Occurrence bounds (UTC unix millis) used for range queries. For a
+    /// recurring master this is the first occurrence / DTSTART; expansion into
+    /// individual instances happens above the store.
+    pub start_ms: Option<i64>,
+    pub end_ms: Option<i64>,
     pub status: EventStatus,
     pub payload: serde_json::Value,
 }
