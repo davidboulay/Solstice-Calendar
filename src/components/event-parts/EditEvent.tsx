@@ -23,6 +23,7 @@ import { useSync } from "@/contexts/SyncContext"
 
 import { useDeleteEvent } from "@/hooks/useDeleteEvent"
 import { eventKey, withDates, type CalendarEvent } from "@/lib/cal-events"
+import { rsvpActiveSource } from "@/lib/cal-source"
 import {
   addMinutes,
   DEFAULT_DURATION_MINS,
@@ -201,7 +202,7 @@ export const EditEvent = ({
     setRsvpOverride(response)
 
     try {
-      await rpc.caldir.rsvp(dirtyEvent.calendar_slug, dirtyEvent.id, response, scope)
+      await rsvpActiveSource(dirtyEvent.calendar_slug, dirtyEvent.id, response, scope)
       void syncCalendars([dirtyEvent.calendar_slug])
     } catch (err) {
       setRsvpOverride(null)

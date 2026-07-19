@@ -2,6 +2,9 @@
 //! caldir read/account operations the UI needs, backed by `engine::Engine`.
 //! Enabled via the `use_engine` config flag; off by default and reversible.
 
+use std::collections::HashMap;
+
+use chrono::{Duration, Utc};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, Runtime};
@@ -55,6 +58,9 @@ pub trait EngineApi {
     ) -> TauResult<Vec<CalendarEvent>>;
     async fn sync() -> TauResult<()>;
     async fn rsvp(calendar_slug: String, event_id: String, response: String) -> TauResult<()>;
+    // Upcoming events where the account's own attendee entry is still
+    // needs-action — the pending-invitation list for the badge/tray dot.
+    async fn list_invites(calendar_slugs: Vec<String>) -> TauResult<Vec<CalendarEvent>>;
 }
 
 #[derive(Clone)]
@@ -183,6 +189,55 @@ impl EngineApi for EngineApiImpl {
         eng.rsvp(&cal, &event_id, &account.email, &response)
             .await
             .map_err(|e| e.to_string())
+    }
+
+    async fn list_invites(self, calendar_slugs: Vec<String>) -> TauResult<Vec<CalendarEvent>> {
+        let eng = crate::engine::engine().map_err(|e| e.to_string())?;
+        let accounts = eng.store().accounts().map_err(|e| e.to_string())?;
+        // Map each requested calendar slug to its account's own address.
+        let cal_email: HashMap<String, String> = eng
+            .store()
+            .calendars()
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .filter(|c| calendar_slugs.is_empty() || calendar_slugs.contains(&c.id.0))
+            .map(|c| {
+                let email = accounts
+                    .iter()
+                    .find(|a| a.id == c.account_id)
+                    .map(|a| a.email.clone())
+                    .unwrap_or_default();
+                (c.id.0, email)
+            })
+            .collect();
+
+        let ids: Vec<CalendarId> = cal_email.keys().cloned().map(CalendarId).collect();
+        let now = Utc::now();
+        let from = (now - Duration::days(1)).timestamp_millis();
+        let to = (now + Duration::days(365)).timestamp_millis();
+        let records = eng
+            .store()
+            .events_in_range(&ids, from, to)
+            .map_err(|e| e.to_string())?;
+
+        Ok(records
+            .iter()
+            .filter(|r| {
+                let Some(email) = cal_email.get(&r.calendar_id.0) else {
+                    return false;
+                };
+                r.payload["attendees"]
+                    .as_array()
+                    .map(|arr| {
+                        arr.iter().any(|a| {
+                            a["email"].as_str().map(|e| e.eq_ignore_ascii_case(email)) == Some(true)
+                                && a["response_status"].as_str() == Some("needs-action")
+                        })
+                    })
+                    .unwrap_or(false)
+            })
+            .map(|r| to_rpc_event(r, &r.calendar_id.0))
+            .collect())
     }
 }
 

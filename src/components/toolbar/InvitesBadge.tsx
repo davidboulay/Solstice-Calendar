@@ -13,6 +13,7 @@ import { useSync } from "@/contexts/SyncContext"
 
 import { useBreakpoint } from "@/hooks/useBreakpoint"
 import { eventKey, rpcToCalendarEvent, type CalendarEvent } from "@/lib/cal-events"
+import { listInvitesActiveSource, rsvpActiveSource } from "@/lib/cal-source"
 import { formatTime, toInteropDate } from "@/lib/event-time"
 import { cn } from "@/lib/utils"
 
@@ -24,8 +25,7 @@ export function InvitesBadge({ persistent = false }: { persistent?: boolean }) {
     const slugs = calendars.filter((c) => c.provider !== null).map((c) => c.slug)
     if (slugs.length === 0) return
 
-    rpc.caldir
-      .list_invites(slugs)
+    listInvitesActiveSource(slugs)
       .then((events) => setInvites(events.map(rpcToCalendarEvent)))
       .catch(console.error)
   }, [calendars])
@@ -50,7 +50,7 @@ export function InvitesBadge({ persistent = false }: { persistent?: boolean }) {
     try {
       // Responding from the invites list applies to the whole invitation
       // (the series for a recurring event).
-      await rpc.caldir.rsvp(invite.calendar_slug, invite.id, response, "all")
+      await rsvpActiveSource(invite.calendar_slug, invite.id, response, "all")
       void syncCalendars([invite.calendar_slug])
     } catch (e) {
       console.error("RSVP failed:", e)

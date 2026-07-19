@@ -60,3 +60,24 @@ export async function syncActiveSource(slugs: string[] = []): Promise<void> {
   }
   await rpc.caldir.sync(slugs)
 }
+
+/** RSVP through the active source. `scope` ("all"/"instance") is caldir-only;
+ * the engine responds to the given event id. */
+export async function rsvpActiveSource(
+  calendarSlug: string,
+  eventId: string,
+  response: string,
+  scope: string,
+): Promise<void> {
+  if (isEngineEnabled()) {
+    await rpc.engine.rsvp(calendarSlug, eventId, response)
+    return
+  }
+  await rpc.caldir.rsvp(calendarSlug, eventId, response, scope)
+}
+
+/** Pending invitations from the active source (for the badge/tray dot). */
+export async function listInvitesActiveSource(slugs: string[]): Promise<RpcCalendarEvent[]> {
+  if (isEngineEnabled()) return rpc.engine.list_invites(slugs)
+  return rpc.caldir.list_invites(slugs)
+}
