@@ -18,6 +18,7 @@ import {
   CALDIR_CHANGED,
   CALENDAR_COLOR_OVERRIDES_CHANGED,
   CALENDAR_DIR_CHANGED,
+  CALENDAR_NAME_OVERRIDES_CHANGED,
   CALENDAR_ORDER_CHANGED,
   SIDEBAR_HIDDEN_CHANGED,
 } from "@/rpc/events"
@@ -48,6 +49,12 @@ interface CalendarsContextType {
   calendarColorOverrides: Record<string, string>
   setCalendarColor: (slug: string, color: string) => void
   resetCalendarColor: (slug: string) => void
+  /** Local display-name overrides keyed by calendar slug (persisted, shown in
+   * place of the provider-supplied name, which is often odd — e.g. Google's
+   * primary calendar is named after your email). */
+  calendarNameOverrides: Record<string, string>
+  setCalendarName: (slug: string, name: string) => void
+  resetCalendarName: (slug: string) => void
   /** Local display-name overrides for accounts, keyed by account identifier. */
   accountNameOverrides: Record<string, string>
   setAccountName: (account: string, name: string) => void
@@ -126,6 +133,13 @@ export function CalendarStateProvider({
     {} as Record<string, string>,
   )
 
+  // Local, user-set display-name overrides applied on top of the provider name.
+  const [calendarNameOverrides, setNameOverrides] = useLocalStorage(
+    "calendarNameOverrides",
+    z.record(z.string(), z.string()),
+    {} as Record<string, string>,
+  )
+
   // Persisted sidebar order (slugs). Calendars are sorted by this so a manual
   // drag-reorder sticks across reloads; anything not in the list keeps its
   // natural order at the end (new calendars append).
@@ -136,14 +150,17 @@ export function CalendarStateProvider({
   )
 
   const calendars = useMemo(() => {
-    const withColor = baseCalendars.map((c) =>
-      calendarColorOverrides[c.slug] ? { ...c, color: calendarColorOverrides[c.slug] } : c,
-    )
-    if (calendarOrder.length === 0) return withColor
+    const withOverrides = baseCalendars.map((c) => {
+      const color = calendarColorOverrides[c.slug]
+      const name = calendarNameOverrides[c.slug]?.trim()
+      if (!color && !name) return c
+      return { ...c, ...(color ? { color } : {}), ...(name ? { name } : {}) }
+    })
+    if (calendarOrder.length === 0) return withOverrides
     const rank = new Map(calendarOrder.map((slug, i) => [slug, i]))
     // Stable sort: known slugs by saved rank, unknown ones after, preserving
     // their original relative order.
-    return withColor
+    return withOverrides
       .map((c, i) => ({ c, i }))
       .sort((a, b) => {
         const ra = rank.get(a.c.slug) ?? Number.POSITIVE_INFINITY
@@ -151,7 +168,7 @@ export function CalendarStateProvider({
         return ra === rb ? a.i - b.i : ra - rb
       })
       .map(({ c }) => c)
-  }, [baseCalendars, calendarColorOverrides, calendarOrder])
+  }, [baseCalendars, calendarColorOverrides, calendarNameOverrides, calendarOrder])
 
   const reorderCalendars = useCallback(
     (orderedSlugs: string[]) => {
@@ -207,6 +224,27 @@ export function CalendarStateProvider({
     [calendarColorOverrides, setColorOverrides],
   )
 
+  const setCalendarName = useCallback(
+    (slug: string, name: string) => {
+      const next = { ...calendarNameOverrides }
+      const trimmed = name.trim()
+      if (trimmed) next[slug] = trimmed
+      else delete next[slug]
+      setNameOverrides(next)
+      void emit(CALENDAR_NAME_OVERRIDES_CHANGED, next)
+    },
+    [calendarNameOverrides, setNameOverrides],
+  )
+  const resetCalendarName = useCallback(
+    (slug: string) => {
+      const next = { ...calendarNameOverrides }
+      delete next[slug]
+      setNameOverrides(next)
+      void emit(CALENDAR_NAME_OVERRIDES_CHANGED, next)
+    },
+    [calendarNameOverrides, setNameOverrides],
+  )
+
   // Local, user-set display names for accounts (keyed by account identifier).
   const [accountNameOverrides, setAccountNameOverrides] = useLocalStorage(
     "accountNameOverrides",
@@ -245,6 +283,10 @@ export function CalendarStateProvider({
       CALENDAR_COLOR_OVERRIDES_CHANGED,
       (event) => setColorOverrides(event.payload),
     )
+    const unlistenCalNames = listen<Record<string, string>>(
+      CALENDAR_NAME_OVERRIDES_CHANGED,
+      (event) => setNameOverrides(event.payload),
+    )
     const unlistenOrder = listen<string[]>(CALENDAR_ORDER_CHANGED, (event) =>
       setCalendarOrder(event.payload),
     )
@@ -254,10 +296,17 @@ export function CalendarStateProvider({
     return () => {
       void unlistenNames.then((fn) => fn())
       void unlistenColors.then((fn) => fn())
+      void unlistenCalNames.then((fn) => fn())
       void unlistenOrder.then((fn) => fn())
       void unlistenSidebarHidden.then((fn) => fn())
     }
-  }, [setAccountNameOverrides, setColorOverrides, setCalendarOrder, setSidebarHiddenList])
+  }, [
+    setAccountNameOverrides,
+    setColorOverrides,
+    setNameOverrides,
+    setCalendarOrder,
+    setSidebarHiddenList,
+  ])
 
   // The user's real, persisted visibility choices.
   const [hiddenSlugs, setHiddenSlugs] = useLocalStorage("hiddenCalendars", z.array(z.string()), [])
@@ -407,6 +456,9 @@ export function CalendarStateProvider({
       calendarColorOverrides,
       setCalendarColor,
       resetCalendarColor,
+      calendarNameOverrides,
+      setCalendarName,
+      resetCalendarName,
       accountNameOverrides,
       setAccountName,
       resetAccountName,
@@ -426,6 +478,9 @@ export function CalendarStateProvider({
       calendarColorOverrides,
       setCalendarColor,
       resetCalendarColor,
+      calendarNameOverrides,
+      setCalendarName,
+      resetCalendarName,
       accountNameOverrides,
       setAccountName,
       resetAccountName,

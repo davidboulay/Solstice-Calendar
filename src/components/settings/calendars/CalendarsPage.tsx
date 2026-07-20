@@ -4,11 +4,20 @@ import { CalendarItem } from "@/components/event-parts/inputs/CalendarSelect"
 import { AddAccountModal } from "@/components/settings/accounts/AddAccountModal"
 import { Button } from "@/components/ui/button"
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { Input } from "@/components/ui/input"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 import { Calendar } from "@/rpc/bindings"
@@ -137,14 +146,20 @@ function CalendarDropdownMenuWrapper({
     calendarColorOverrides,
     setCalendarColor,
     resetCalendarColor,
+    calendarNameOverrides,
+    setCalendarName,
+    resetCalendarName,
     sidebarHiddenSlugs,
     removeFromSidebar,
     restoreToSidebar,
   } = useCalendars()
   const isDefault = defaultCalendar === calendar.slug
   const hasColorOverride = calendar.slug in calendarColorOverrides
+  const hasNameOverride = calendar.slug in calendarNameOverrides
   const isSidebarHidden = sidebarHiddenSlugs.has(calendar.slug)
   const colorInputRef = useRef<HTMLInputElement>(null)
+  const [renameOpen, setRenameOpen] = useState(false)
+  const [renameValue, setRenameValue] = useState("")
 
   // <input type=color> needs a concrete hex; fall back to a neutral when the
   // color is a CSS var or unset.
@@ -194,6 +209,15 @@ function CalendarDropdownMenuWrapper({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem
+            onSelect={(e) => {
+              e.preventDefault()
+              setRenameValue(calendar.name ?? calendar.slug)
+              setRenameOpen(true)
+            }}
+          >
+            Rename…
+          </DropdownMenuItem>
+          <DropdownMenuItem
             disabled={isDefault}
             onClick={() => void setDefaultCalendar(calendar.slug)}
           >
@@ -222,6 +246,51 @@ function CalendarDropdownMenuWrapper({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+
+      <Dialog open={renameOpen} onOpenChange={setRenameOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Rename calendar</DialogTitle>
+            <DialogDescription>
+              Choose a display name for this calendar. It's stored locally and doesn't change
+              anything on the server.
+            </DialogDescription>
+          </DialogHeader>
+          <Input
+            ghost={false}
+            autoFocus
+            value={renameValue}
+            placeholder={calendar.name ?? calendar.slug}
+            onChange={(e) => setRenameValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                setCalendarName(calendar.slug, renameValue)
+                setRenameOpen(false)
+              }
+            }}
+          />
+          <DialogFooter className="flex gap-2">
+            <Button
+              variant="secondary"
+              disabled={!hasNameOverride}
+              onClick={() => {
+                resetCalendarName(calendar.slug)
+                setRenameOpen(false)
+              }}
+            >
+              Reset to default
+            </Button>
+            <Button
+              onClick={() => {
+                setCalendarName(calendar.slug, renameValue)
+                setRenameOpen(false)
+              }}
+            >
+              Save
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
