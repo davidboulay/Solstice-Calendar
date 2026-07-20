@@ -7,6 +7,7 @@ import { SettingsProvider } from "@/contexts/SettingsContext"
 import { preloadCalendarData, type Preload } from "@/lib/preload-data"
 
 import { AppWindow } from "@/windows/AppWindow"
+import { MeetOverlayWindow } from "@/windows/MeetOverlayWindow"
 import { SettingsWindow } from "@/windows/SettingsWindow"
 
 const params = new URLSearchParams(window.location.search)
@@ -26,11 +27,21 @@ async function preloadWithTimeout(): Promise<Preload> {
 }
 
 async function bootstrap() {
-  const preload = appWindow === "settings" ? {} : await preloadWithTimeout()
-
   const rootEl = document.getElementById("root")
-
   if (!rootEl) return null
+
+  // The Meet overlay is a standalone, borderless window — render it directly,
+  // skipping the calendar preload and providers it doesn't need.
+  if (appWindow === "meet-overlay") {
+    ReactDOM.createRoot(rootEl).render(
+      <React.StrictMode>
+        <MeetOverlayWindow />
+      </React.StrictMode>,
+    )
+    return
+  }
+
+  const preload = appWindow === "settings" ? {} : await preloadWithTimeout()
 
   ReactDOM.createRoot(rootEl).render(
     <React.StrictMode>

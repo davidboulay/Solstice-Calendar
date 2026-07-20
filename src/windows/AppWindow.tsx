@@ -24,6 +24,7 @@ import { SyncProvider } from "@/contexts/SyncContext"
 
 import { useBreakpoint } from "@/hooks/useBreakpoint"
 import { useCalendarView } from "@/hooks/useCalendarView"
+import { useMeetOverlayScheduler } from "@/hooks/useMeetOverlayScheduler"
 import { Preload } from "@/lib/preload-data"
 
 export function AppWindow({ preload }: { preload: Preload }) {
@@ -50,6 +51,10 @@ function App() {
   const { calendarView, setCalendarView } = useCalendarView()
 
   const isMd = useBreakpoint("md")
+
+  // Pop the full-screen "meeting starting" overlay a few minutes before any
+  // video-call event begins.
+  useMeetOverlayScheduler()
 
   // Open the Settings window when the tray "Settings" item is clicked. Lives in
   // the main window (which owns window creation); the settings window itself
