@@ -18,6 +18,8 @@ import {
   CALDIR_CHANGED,
   CALENDAR_COLOR_OVERRIDES_CHANGED,
   CALENDAR_DIR_CHANGED,
+  CALENDAR_ORDER_CHANGED,
+  SIDEBAR_HIDDEN_CHANGED,
 } from "@/rpc/events"
 
 import { useLocalStorage } from "@/hooks/useLocalStorage"
@@ -50,6 +52,18 @@ interface CalendarsContextType {
   accountNameOverrides: Record<string, string>
   setAccountName: (account: string, name: string) => void
   resetAccountName: (account: string) => void
+  /** Persisted sidebar order (calendar slugs). `calendars` is sorted by it;
+   * unknown slugs fall to the end in their natural order. */
+  calendarOrder: string[]
+  /** Persist a new order. Pass the full list of slugs in the desired order. */
+  reorderCalendars: (orderedSlugs: string[]) => void
+  /** Calendars fully removed from the left panel (distinct from the
+   * show/hide *visibility* toggle). Still recoverable from Settings. */
+  sidebarHiddenSlugs: Set<string>
+  /** Remove a calendar from the left panel entirely. */
+  removeFromSidebar: (slug: string) => void
+  /** Bring a removed calendar back into the left panel. */
+  restoreToSidebar: (slug: string) => void
 }
 
 const CalendarsContext = createContext({} as CalendarsContextType)
@@ -111,12 +125,68 @@ export function CalendarStateProvider({
     z.record(z.string(), z.string()),
     {} as Record<string, string>,
   )
-  const calendars = useMemo(
-    () =>
-      baseCalendars.map((c) =>
-        calendarColorOverrides[c.slug] ? { ...c, color: calendarColorOverrides[c.slug] } : c,
-      ),
-    [baseCalendars, calendarColorOverrides],
+
+  // Persisted sidebar order (slugs). Calendars are sorted by this so a manual
+  // drag-reorder sticks across reloads; anything not in the list keeps its
+  // natural order at the end (new calendars append).
+  const [calendarOrder, setCalendarOrder] = useLocalStorage(
+    "calendarOrder",
+    z.array(z.string()),
+    [] as string[],
+  )
+
+  const calendars = useMemo(() => {
+    const withColor = baseCalendars.map((c) =>
+      calendarColorOverrides[c.slug] ? { ...c, color: calendarColorOverrides[c.slug] } : c,
+    )
+    if (calendarOrder.length === 0) return withColor
+    const rank = new Map(calendarOrder.map((slug, i) => [slug, i]))
+    // Stable sort: known slugs by saved rank, unknown ones after, preserving
+    // their original relative order.
+    return withColor
+      .map((c, i) => ({ c, i }))
+      .sort((a, b) => {
+        const ra = rank.get(a.c.slug) ?? Number.POSITIVE_INFINITY
+        const rb = rank.get(b.c.slug) ?? Number.POSITIVE_INFINITY
+        return ra === rb ? a.i - b.i : ra - rb
+      })
+      .map(({ c }) => c)
+  }, [baseCalendars, calendarColorOverrides, calendarOrder])
+
+  const reorderCalendars = useCallback(
+    (orderedSlugs: string[]) => {
+      setCalendarOrder(orderedSlugs)
+      void emit(CALENDAR_ORDER_CHANGED, orderedSlugs)
+    },
+    [setCalendarOrder],
+  )
+
+  // Calendars removed from the left panel entirely (distinct from the
+  // visibility toggle). Recoverable from the Calendars settings tab.
+  const [sidebarHiddenList, setSidebarHiddenList] = useLocalStorage(
+    "sidebarHiddenCalendars",
+    z.array(z.string()),
+    [] as string[],
+  )
+  const sidebarHiddenSlugs = useMemo(() => new Set(sidebarHiddenList), [sidebarHiddenList])
+
+  const removeFromSidebar = useCallback(
+    (slug: string) => {
+      const next = sidebarHiddenList.includes(slug)
+        ? sidebarHiddenList
+        : [...sidebarHiddenList, slug]
+      setSidebarHiddenList(next)
+      void emit(SIDEBAR_HIDDEN_CHANGED, next)
+    },
+    [sidebarHiddenList, setSidebarHiddenList],
+  )
+  const restoreToSidebar = useCallback(
+    (slug: string) => {
+      const next = sidebarHiddenList.filter((s) => s !== slug)
+      setSidebarHiddenList(next)
+      void emit(SIDEBAR_HIDDEN_CHANGED, next)
+    },
+    [sidebarHiddenList, setSidebarHiddenList],
   )
 
   const setCalendarColor = useCallback(
@@ -175,11 +245,19 @@ export function CalendarStateProvider({
       CALENDAR_COLOR_OVERRIDES_CHANGED,
       (event) => setColorOverrides(event.payload),
     )
+    const unlistenOrder = listen<string[]>(CALENDAR_ORDER_CHANGED, (event) =>
+      setCalendarOrder(event.payload),
+    )
+    const unlistenSidebarHidden = listen<string[]>(SIDEBAR_HIDDEN_CHANGED, (event) =>
+      setSidebarHiddenList(event.payload),
+    )
     return () => {
       void unlistenNames.then((fn) => fn())
       void unlistenColors.then((fn) => fn())
+      void unlistenOrder.then((fn) => fn())
+      void unlistenSidebarHidden.then((fn) => fn())
     }
-  }, [setAccountNameOverrides, setColorOverrides])
+  }, [setAccountNameOverrides, setColorOverrides, setCalendarOrder, setSidebarHiddenList])
 
   // The user's real, persisted visibility choices.
   const [hiddenSlugs, setHiddenSlugs] = useLocalStorage("hiddenCalendars", z.array(z.string()), [])
@@ -190,28 +268,39 @@ export function CalendarStateProvider({
   // sync on reload.
   const [isolatedSlug, setIsolatedSlug] = useState<string | null>(null)
 
-  // Effective visibility: the isolation overlay when active, otherwise the
-  // persisted hidden set. Both the views and the left panel read this, so they
-  // always match.
-  const hiddenCalendarSlugs = useMemo(() => {
+  // The checkbox/visibility set: the isolation overlay when active, otherwise
+  // the persisted hidden set. This is the base the visibility toggle reads and
+  // writes — it deliberately excludes the sidebar-removed set so removing a
+  // calendar from the panel never leaks into the real visibility choices.
+  const visibilityHidden = useMemo(() => {
     if (isolatedSlug) {
       return new Set(calendars.map((c) => c.slug).filter((s) => s !== isolatedSlug))
     }
     return new Set(hiddenSlugs)
   }, [isolatedSlug, hiddenSlugs, calendars])
 
+  // Effective visibility for the views: also treat sidebar-removed calendars as
+  // hidden, so a calendar pulled out of the panel disappears from the grid too.
+  // Restoring it drops it back to whatever visibility it had before.
+  const hiddenCalendarSlugs = useMemo(() => {
+    if (sidebarHiddenSlugs.size === 0) return visibilityHidden
+    const next = new Set(visibilityHidden)
+    for (const slug of sidebarHiddenSlugs) next.add(slug)
+    return next
+  }, [visibilityHidden, sidebarHiddenSlugs])
+
   const toggleCalendarVisibility = useCallback(
     (slug: string) => {
       // Toggle within whatever is currently visible (materializing the
       // isolation overlay if active), drop isolation, and persist — so the
       // checkbox behaves WYSIWYG.
-      const next = new Set(hiddenCalendarSlugs)
+      const next = new Set(visibilityHidden)
       if (next.has(slug)) next.delete(slug)
       else next.add(slug)
       setIsolatedSlug(null)
       setHiddenSlugs([...next])
     },
-    [hiddenCalendarSlugs, setHiddenSlugs],
+    [visibilityHidden, setHiddenSlugs],
   )
 
   const toggleIsolate = useCallback((slug: string) => {
@@ -321,6 +410,11 @@ export function CalendarStateProvider({
       accountNameOverrides,
       setAccountName,
       resetAccountName,
+      calendarOrder,
+      reorderCalendars,
+      sidebarHiddenSlugs,
+      removeFromSidebar,
+      restoreToSidebar,
     }),
     [
       calendars,
@@ -335,6 +429,11 @@ export function CalendarStateProvider({
       accountNameOverrides,
       setAccountName,
       resetAccountName,
+      calendarOrder,
+      reorderCalendars,
+      sidebarHiddenSlugs,
+      removeFromSidebar,
+      restoreToSidebar,
     ],
   )
 

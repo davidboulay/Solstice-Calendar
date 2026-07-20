@@ -99,9 +99,17 @@ function CalendarDropdownMenuWrapper({
   children: ReactNode
 }) {
   const { defaultCalendar, setDefaultCalendar } = useSettings()
-  const { calendarColorOverrides, setCalendarColor, resetCalendarColor } = useCalendars()
+  const {
+    calendarColorOverrides,
+    setCalendarColor,
+    resetCalendarColor,
+    sidebarHiddenSlugs,
+    removeFromSidebar,
+    restoreToSidebar,
+  } = useCalendars()
   const isDefault = defaultCalendar === calendar.slug
   const hasColorOverride = calendar.slug in calendarColorOverrides
+  const isSidebarHidden = sidebarHiddenSlugs.has(calendar.slug)
   const colorInputRef = useRef<HTMLInputElement>(null)
 
   // <input type=color> needs a concrete hex; fall back to a neutral when the
@@ -113,6 +121,7 @@ function CalendarDropdownMenuWrapper({
     <div className="flex items-center gap-3">
       <div className="grow min-w-0">{children}</div>
 
+      {isSidebarHidden && <span className="text-xs text-muted-foreground">Hidden</span>}
       {isDefault && <span className="text-xs text-muted-foreground">Default</span>}
 
       {/* Hidden native picker, opened from the menu. */}
@@ -152,6 +161,13 @@ function CalendarDropdownMenuWrapper({
             onClick={() => resetCalendarColor(calendar.slug)}
           >
             Reset color
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onClick={() =>
+              isSidebarHidden ? restoreToSidebar(calendar.slug) : removeFromSidebar(calendar.slug)
+            }
+          >
+            {isSidebarHidden ? "Show in sidebar" : "Remove from sidebar"}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

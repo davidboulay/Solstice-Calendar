@@ -15,3 +15,8 @@ export const WEATHER_SETTINGS_CHANGED = "weather-settings-changed"
 // window's sidebar/views must reflect when edited from the Settings window.
 export const ACCOUNT_NAME_OVERRIDES_CHANGED = "account-name-overrides-changed"
 export const CALENDAR_COLOR_OVERRIDES_CHANGED = "calendar-color-overrides-changed"
+// User-set sidebar ordering and the "removed from sidebar" set (both in
+// localStorage) — mirrored so reordering in the main window and restoring in
+// the Settings window stay in sync.
+export const CALENDAR_ORDER_CHANGED = "calendar-order-changed"
+export const SIDEBAR_HIDDEN_CHANGED = "sidebar-hidden-changed"
