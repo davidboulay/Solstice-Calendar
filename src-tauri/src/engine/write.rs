@@ -31,6 +31,16 @@ pub fn google_event_body(input: &CreateEventInput) -> Value {
         // Persist a bring-your-own link the way the caldir path does.
         body["extendedProperties"] = json!({ "private": { "conference": url } });
     }
+    if !input.reminders.is_empty() {
+        body["reminders"] = json!({
+            "useDefault": false,
+            "overrides": input
+                .reminders
+                .iter()
+                .map(|m| json!({ "method": "popup", "minutes": m }))
+                .collect::<Vec<_>>(),
+        });
+    }
     if input.create_google_meet {
         // Ask Google to mint a Meet link. insert_event sends
         // conferenceDataVersion=1 and map_event reads the resulting hangoutLink
@@ -111,6 +121,20 @@ pub fn build_ics(
                 a.email
             ));
         }
+    }
+    // One DISPLAY VALARM per reminder. Positive minutes = before start
+    // (TRIGGER:-PT..M); negative = after (TRIGGER:PT..M).
+    for &m in &input.reminders {
+        let trigger = if m >= 0 {
+            format!("-PT{m}M")
+        } else {
+            format!("PT{}M", -m)
+        };
+        lines.push("BEGIN:VALARM".to_string());
+        lines.push("ACTION:DISPLAY".to_string());
+        lines.push("DESCRIPTION:Reminder".to_string());
+        lines.push(format!("TRIGGER:{trigger}"));
+        lines.push("END:VALARM".to_string());
     }
     lines.push("END:VEVENT".to_string());
     lines.push("END:VCALENDAR".to_string());

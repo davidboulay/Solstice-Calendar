@@ -26,6 +26,7 @@ pub fn norm_response(s: &str) -> &'static str {
 
 /// Build the normalized payload both providers persist. `attendees`/`organizer`
 /// are `{name, email, response_status}` objects (response already normalized).
+#[allow(clippy::too_many_arguments)]
 pub fn normalized_payload(
     id: &str,
     recurring_event_id: Option<&str>,
@@ -36,6 +37,7 @@ pub fn normalized_payload(
     conference_url: Option<&str>,
     organizer: Option<Value>,
     attendees: Vec<Value>,
+    reminders: &[i32],
 ) -> Value {
     json!({
         "id": id,
@@ -47,6 +49,8 @@ pub fn normalized_payload(
         "conference_url": conference_url,
         "organizer": organizer,
         "attendees": attendees,
+        // Minutes-before-start; the reminder loop turns these into triggers.
+        "reminders": reminders,
     })
 }
 
@@ -76,7 +80,11 @@ pub fn to_rpc_event(rec: &EventRecord, calendar_slug: &str) -> CalendarEvent {
         // already expanded into individual records); editing a series comes later.
         recurrence: None,
         master_recurrence: None,
-        reminders: Vec::new(),
+        reminders: p
+            .get("reminders")
+            .and_then(Value::as_array)
+            .map(|arr| arr.iter().filter_map(|v| v.as_i64().map(|n| n as i32)).collect())
+            .unwrap_or_default(),
         organizer: p.get("organizer").and_then(attendee_from),
         attendees: p
             .get("attendees")
@@ -168,6 +176,7 @@ mod tests {
                 None,
                 None,
                 vec![json!({ "email": "a@x.com", "name": "A", "response_status": "needsAction" })],
+                &[],
             ),
         }
     }

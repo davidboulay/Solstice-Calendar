@@ -30,13 +30,14 @@ CREATE TABLE IF NOT EXISTS accounts (
 );
 
 CREATE TABLE IF NOT EXISTS calendars (
-    id         TEXT PRIMARY KEY,
-    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-    remote_id  TEXT NOT NULL,
-    name       TEXT NOT NULL,
-    color      TEXT,
-    read_only  INTEGER NOT NULL DEFAULT 0,
-    selected   INTEGER NOT NULL DEFAULT 1
+    id                TEXT PRIMARY KEY,
+    account_id        TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    remote_id         TEXT NOT NULL,
+    name              TEXT NOT NULL,
+    color             TEXT,
+    read_only         INTEGER NOT NULL DEFAULT 0,
+    selected          INTEGER NOT NULL DEFAULT 1,
+    default_reminders TEXT NOT NULL DEFAULT '[]'
 );
 
 CREATE TABLE IF NOT EXISTS events (
@@ -74,11 +75,22 @@ pub struct Store {
     conn: Mutex<Connection>,
 }
 
+/// Apply additive schema migrations to a DB created by an older build. Each
+/// `ADD COLUMN` fails harmlessly ("duplicate column name") once it exists, so
+/// this is idempotent and safe to run on every open.
+fn migrate(conn: &Connection) {
+    let _ = conn.execute(
+        "ALTER TABLE calendars ADD COLUMN default_reminders TEXT NOT NULL DEFAULT '[]'",
+        [],
+    );
+}
+
 impl Store {
     /// Open (creating if needed) the store at `path` and apply the schema.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let conn = Connection::open(path).context("open engine db")?;
         conn.execute_batch(SCHEMA).context("apply schema")?;
+        migrate(&conn);
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -88,6 +100,7 @@ impl Store {
     pub fn open_in_memory() -> Result<Self> {
         let conn = Connection::open_in_memory()?;
         conn.execute_batch(SCHEMA)?;
+        migrate(&conn);
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -146,13 +159,16 @@ impl Store {
     // --- calendars -------------------------------------------------------
 
     pub fn upsert_calendar(&self, cal: &Calendar) -> Result<()> {
+        let default_reminders = serde_json::to_string(&cal.default_reminders).unwrap_or("[]".into());
         self.lock().execute(
-            "INSERT INTO calendars (id, account_id, remote_id, name, color, read_only, selected)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            "INSERT INTO calendars
+               (id, account_id, remote_id, name, color, read_only, selected, default_reminders)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
              ON CONFLICT(id) DO UPDATE SET
                name = excluded.name,
                color = excluded.color,
-               read_only = excluded.read_only",
+               read_only = excluded.read_only,
+               default_reminders = excluded.default_reminders",
             params![
                 cal.id.0,
                 cal.account_id.0,
@@ -161,6 +177,7 @@ impl Store {
                 cal.color,
                 cal.read_only as i64,
                 cal.selected as i64,
+                default_reminders,
             ],
         )?;
         Ok(())
@@ -169,9 +186,11 @@ impl Store {
     pub fn calendars(&self) -> Result<Vec<Calendar>> {
         let conn = self.lock();
         let mut stmt = conn.prepare(
-            "SELECT id, account_id, remote_id, name, color, read_only, selected FROM calendars",
+            "SELECT id, account_id, remote_id, name, color, read_only, selected, default_reminders
+             FROM calendars",
         )?;
         let rows = stmt.query_map([], |r| {
+            let default_reminders: String = r.get(7)?;
             Ok(Calendar {
                 id: CalendarId(r.get(0)?),
                 account_id: AccountId(r.get(1)?),
@@ -180,6 +199,7 @@ impl Store {
                 color: r.get(4)?,
                 read_only: r.get::<_, i64>(5)? != 0,
                 selected: r.get::<_, i64>(6)? != 0,
+                default_reminders: serde_json::from_str(&default_reminders).unwrap_or_default(),
             })
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
@@ -447,6 +467,7 @@ mod tests {
             color: Some("#d33a30".into()),
             read_only: false,
             selected: true,
+            default_reminders: vec![],
         }
     }
 

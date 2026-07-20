@@ -20,6 +20,8 @@ pub struct RemoteCalendar {
     pub color: Option<String>,
     pub read_only: bool,
     pub primary: bool,
+    /// Minutes-before-start applied to events that use the calendar default.
+    pub default_reminders: Vec<i32>,
 }
 
 /// One page of an incremental `events.list`. When `next_page_token` is set,
@@ -63,6 +65,14 @@ impl GoogleClient {
                 // "reader"/"freeBusyReader" can't write; "owner"/"writer" can.
                 read_only: !matches!(c["accessRole"].as_str(), Some("owner") | Some("writer")),
                 primary: c["primary"].as_bool().unwrap_or(false),
+                default_reminders: c["defaultReminders"]
+                    .as_array()
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|r| r["minutes"].as_i64().map(|m| m as i32))
+                            .collect()
+                    })
+                    .unwrap_or_default(),
             })
             .collect())
     }
@@ -77,6 +87,7 @@ impl GoogleClient {
         sync_token: Option<&str>,
         page_token: Option<&str>,
         window: Option<(&str, &str)>,
+        default_reminders: &[i32],
     ) -> Result<EventPage> {
         let base = format!("{CAL_V3}/calendars/{}/events", enc(remote_id));
         // singleEvents=true expands recurrences server-side, so each occurrence
@@ -104,7 +115,9 @@ impl GoogleClient {
 
         let events = body["items"]
             .as_array()
-            .map(|items| items.iter().filter_map(|e| map_event(e, cal)).collect())
+            .map(|items| {
+                items.iter().filter_map(|e| map_event(e, cal, default_reminders)).collect()
+            })
             .unwrap_or_default();
         Ok(EventPage {
             events,
@@ -235,7 +248,7 @@ fn enc(s: &str) -> String {
 /// Map a Google event resource into our store record. Returns None for entries
 /// we can't key (missing id/uid). Cancelled entries map to `Cancelled` status
 /// so the sync layer can remove them.
-pub fn map_event(e: &Value, cal: &CalendarId) -> Option<EventRecord> {
+pub fn map_event(e: &Value, cal: &CalendarId, default_reminders: &[i32]) -> Option<EventRecord> {
     let g_status = e["status"].as_str().unwrap_or("confirmed");
     let uid = e["iCalUID"]
         .as_str()
@@ -256,6 +269,23 @@ pub fn map_event(e: &Value, cal: &CalendarId) -> Option<EventRecord> {
     // Normalized payload so the read path is provider-agnostic. Keep the Google
     // event `id` (needed for RSVP/edit) and recurringEventId (series link).
     use crate::engine::normalize::{norm_response, normalized_payload};
+    // Effective reminders: explicit overrides win; otherwise the calendar
+    // default when the event opts into it (Google's reminders.useDefault).
+    let reminders: Vec<i32> = e["reminders"]["overrides"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|r| r["minutes"].as_i64().map(|m| m as i32))
+                .collect::<Vec<_>>()
+        })
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| {
+            if e["reminders"]["useDefault"].as_bool().unwrap_or(false) {
+                default_reminders.to_vec()
+            } else {
+                Vec::new()
+            }
+        });
     let all_day = e["start"].get("date").is_some();
     let conference_url = e["hangoutLink"].as_str().or_else(|| {
         e["conferenceData"]["entryPoints"]
@@ -303,6 +333,7 @@ pub fn map_event(e: &Value, cal: &CalendarId) -> Option<EventRecord> {
             conference_url,
             organizer,
             attendees,
+            &reminders,
         ),
     })
 }
@@ -353,7 +384,7 @@ mod tests {
             "start": { "dateTime": "2026-06-10T09:00:00Z" },
             "end": { "dateTime": "2026-06-10T10:00:00Z" }
         });
-        let r = map_event(&e, &cal()).unwrap();
+        let r = map_event(&e, &cal(), &[]).unwrap();
         assert_eq!(r.uid, "abc@google.com");
         assert_eq!(r.status, EventStatus::Confirmed);
         assert_eq!(r.start_ms, parse_rfc3339_ms("2026-06-10T09:00:00Z"));
@@ -367,7 +398,7 @@ mod tests {
             "id": "d1", "iCalUID": "d1@google.com", "status": "confirmed",
             "start": { "date": "2026-06-10" }, "end": { "date": "2026-06-11" }
         });
-        let r = map_event(&e, &cal()).unwrap();
+        let r = map_event(&e, &cal(), &[]).unwrap();
         assert_eq!(r.start_ms, parse_date_ms("2026-06-10"));
         assert_eq!(r.end_ms, parse_date_ms("2026-06-11"));
     }
@@ -378,7 +409,7 @@ mod tests {
             "id": "x", "iCalUID": "series@google.com", "status": "cancelled",
             "originalStartTime": { "dateTime": "2026-06-10T09:00:00Z" }
         });
-        let r = map_event(&e, &cal()).unwrap();
+        let r = map_event(&e, &cal(), &[]).unwrap();
         assert_eq!(r.status, EventStatus::Cancelled);
         assert_eq!(r.uid, "series@google.com");
         assert_eq!(r.recurrence_id.as_deref(), Some("2026-06-10T09:00:00Z"));
@@ -386,6 +417,6 @@ mod tests {
 
     #[test]
     fn rejects_unkeyable() {
-        assert!(map_event(&json!({ "status": "confirmed" }), &cal()).is_none());
+        assert!(map_event(&json!({ "status": "confirmed" }), &cal(), &[]).is_none());
     }
 }

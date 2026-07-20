@@ -47,6 +47,10 @@ pub struct Calendar {
     pub read_only: bool,
     /// Whether the user has this calendar shown/enabled.
     pub selected: bool,
+    /// Minutes-before-start the provider applies when an event uses its default
+    /// reminders (Google `calendarList.defaultReminders`). Empty for iCloud
+    /// (VALARMs are always explicit on the event).
+    pub default_reminders: Vec<i32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

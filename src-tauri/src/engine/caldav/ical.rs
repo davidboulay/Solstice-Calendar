@@ -46,6 +46,8 @@ pub struct VEvent {
     pub organizer: Option<String>,
     pub attendees: Vec<Attendee>,
     pub last_modified_ms: Option<i64>,
+    /// Minutes-before-start from VALARM TRIGGERs (negative = after start).
+    pub reminders: Vec<i32>,
 }
 
 /// Parse every VEVENT out of an iCalendar document (a resource may carry a
@@ -74,7 +76,16 @@ pub fn parse_vevents(ics: &str) -> Vec<VEvent> {
             ("END", _) if cur.is_some() && depth_other > 0 => depth_other -= 1,
             _ => {
                 if depth_other > 0 {
-                    continue; // property of a VALARM etc.
+                    // Inside a VALARM (or other sub-component): capture the alarm
+                    // offset so it becomes an event reminder; ignore the rest.
+                    if name == "TRIGGER" {
+                        if let (Some(ev), Some(mins)) =
+                            (cur.as_mut(), parse_trigger_minutes(&value))
+                        {
+                            ev.reminders.push(mins);
+                        }
+                    }
+                    continue;
                 }
                 if let Some(ev) = cur.as_mut() {
                     apply_property(ev, &name, &params, &value);
@@ -129,9 +140,58 @@ pub fn to_record(ev: &VEvent, cal: &CalendarId) -> Option<EventRecord> {
                 None,
                 organizer,
                 attendees,
+                &ev.reminders,
             )
         },
     })
+}
+
+/// Parse a VALARM TRIGGER duration into minutes-before-start. A leading `-`
+/// means "before" (positive result); `+`/none means "after" (negative). Handles
+/// the common `-PT30M`, `-PT1H`, `-P1D…` forms; absolute-time triggers return
+/// None (uncommon and not worth resolving against the event start here).
+fn parse_trigger_minutes(value: &str) -> Option<i32> {
+    let v = value.trim();
+    let (before, rest) = match v.strip_prefix('-') {
+        Some(r) => (true, r),
+        None => (false, v.strip_prefix('+').unwrap_or(v)),
+    };
+    let rest = rest.strip_prefix('P')?; // durations only (skip absolute DATE-TIME)
+    let (date_part, time_part) = match rest.split_once('T') {
+        Some((d, t)) => (d, t),
+        None => (rest, ""),
+    };
+    let mut minutes: i64 = 0;
+    let mut num = String::new();
+    for c in date_part.chars() {
+        if c.is_ascii_digit() {
+            num.push(c);
+        } else {
+            let n: i64 = num.parse().unwrap_or(0);
+            num.clear();
+            match c {
+                'W' => minutes += n * 7 * 24 * 60,
+                'D' => minutes += n * 24 * 60,
+                _ => {}
+            }
+        }
+    }
+    for c in time_part.chars() {
+        if c.is_ascii_digit() {
+            num.push(c);
+        } else {
+            let n: i64 = num.parse().unwrap_or(0);
+            num.clear();
+            match c {
+                'H' => minutes += n * 60,
+                'M' => minutes += n,
+                'S' => minutes += n / 60,
+                _ => {}
+            }
+        }
+    }
+    let signed = if before { minutes } else { -minutes };
+    Some(signed as i32)
 }
 
 fn apply_property(ev: &mut VEvent, name: &str, params: &[(String, String)], value: &str) {

@@ -103,6 +103,7 @@ impl Engine {
                 color: c.color,
                 read_only: c.read_only,
                 selected: true,
+                default_reminders: vec![],
             })?;
         }
         Ok(account)
@@ -137,6 +138,7 @@ impl Engine {
                 color: rc.color,
                 read_only: rc.read_only,
                 selected: true,
+                default_reminders: rc.default_reminders,
             })?;
         }
         Ok(())
@@ -309,6 +311,7 @@ impl Engine {
                     sync_token,
                     page_token.as_deref(),
                     window,
+                    &cal.default_reminders,
                 )
                 .await?;
             reconcile_events(&self.store, &page.events)?;
@@ -348,7 +351,7 @@ impl Engine {
                 let created = client
                     .insert_event(&cal.remote_id, &write::google_event_body(&input))
                     .await?;
-                super::google::api::map_event(&created, &cal.id)
+                super::google::api::map_event(&created, &cal.id, &cal.default_reminders)
                     .ok_or_else(|| anyhow!("could not map created event"))?
             }
             Provider::ICloud => {
@@ -412,7 +415,7 @@ impl Engine {
                 let updated = client
                     .patch_event(&cal.remote_id, &input.id, &write::google_event_body(&create_like))
                     .await?;
-                super::google::api::map_event(&updated, &cal.id)
+                super::google::api::map_event(&updated, &cal.id, &cal.default_reminders)
                     .ok_or_else(|| anyhow!("could not map updated event"))?
             }
             Provider::ICloud => {

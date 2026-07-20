@@ -85,6 +85,7 @@ mod tests {
             color: None,
             read_only: false,
             selected: true,
+            default_reminders: vec![],
         };
         s.upsert_calendar(&cal).unwrap();
         (s, cal.id)
