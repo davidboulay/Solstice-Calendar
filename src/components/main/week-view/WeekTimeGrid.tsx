@@ -121,7 +121,7 @@ export function WeekTimeGrid({
   } = useEventDraft()
   const { canCreate, promptToConnect } = useCreateEventGate()
   const { requestSave } = useRecurrenceEdit()
-  const { timeFormat, extraTimezones, allDayVisibleCount } = useSettings()
+  const { timeFormat, extraTimezones, timezoneLabels, allDayVisibleCount } = useSettings()
 
   // Commit a drag-move/resize: turn the new start/end minutes-of-day into the
   // event's local wallclock times and save (recurring events prompt this/all).
@@ -725,7 +725,7 @@ export function WeekTimeGrid({
                 style={{ width: GUTTER_WIDTH }}
                 title={leftZone}
               >
-                {getZoneAbbr(leftZone)}
+                {timezoneLabels[leftZone] || getZoneAbbr(leftZone)}
               </span>
             </div>
           </div>
@@ -748,7 +748,7 @@ export function WeekTimeGrid({
                     style={{ width: GUTTER_WIDTH }}
                     title={tz}
                   >
-                    {getZoneAbbr(tz)}
+                    {timezoneLabels[tz] || getZoneAbbr(tz)}
                   </span>
                 ))}
               </div>

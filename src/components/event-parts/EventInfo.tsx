@@ -29,7 +29,7 @@ const Divider = () => (
 
 /** Read-only lines showing the event's time in each configured extra timezone. */
 function ExtraTimezoneTimes({ start, end }: { start: EventTime; end: EventTime }) {
-  const { timeFormat, extraTimezones } = useSettings()
+  const { timeFormat, extraTimezones, timezoneLabels } = useSettings()
   if (extraTimezones.length === 0) return null
 
   return (
@@ -37,7 +37,7 @@ function ExtraTimezoneTimes({ start, end }: { start: EventTime; end: EventTime }
       {extraTimezones.map((tz) => (
         <div key={tz} className="flex items-center gap-2">
           <span className="shrink-0 font-medium" title={tz}>
-            {getZoneAbbr(tz)}
+            {timezoneLabels[tz] || getZoneAbbr(tz)}
           </span>
           <span className="numerical">
             {formatTimeInZone(start, timeFormat, tz)} – {formatTimeInZone(end, timeFormat, tz)}

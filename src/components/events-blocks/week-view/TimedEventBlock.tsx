@@ -189,16 +189,24 @@ function WeekTimedEventImpl({
   // as "on more than one calendar" (Fantastical-style).
   const mergedColors =
     layout.mergedColors && layout.mergedColors.length > 1 ? layout.mergedColors : null
-  const stripeStyle: CSSProperties = { backgroundColor: colors.borderColor }
   const zebraColor = mergedColors?.[1]
-  // Thin diagonal stripes of the other calendar's color over the base fill —
-  // base stays dominant (thin stripe, wide gap). Inset from the left so it
-  // doesn't run under the accent bar.
+  // Multi-calendar: equal-width diagonal bands of the *other* calendar's color.
+  // The same 45° geometry runs across the fill and the accent bar, so the accent
+  // (left border) becomes bicolor too. `Z` is the band width (equal for both).
+  const Z = 6
   const mergedZebra: CSSProperties = zebraColor
     ? {
-        backgroundImage: `repeating-linear-gradient(45deg, color-mix(in srgb, ${zebraColor} 40%, transparent) 0, color-mix(in srgb, ${zebraColor} 40%, transparent) 2px, transparent 2px, transparent 12px)`,
+        backgroundImage: `repeating-linear-gradient(45deg, color-mix(in srgb, ${zebraColor} 45%, var(--background)) 0, color-mix(in srgb, ${zebraColor} 45%, var(--background)) ${Z}px, transparent ${Z}px, transparent ${2 * Z}px)`,
       }
     : {}
+  // Accent bar: calendar-1 fill with calendar-2 bands over it (aligned to the
+  // fill zebra) → a bicolor left border.
+  const stripeStyle: CSSProperties = zebraColor
+    ? {
+        backgroundColor: colors.borderColor,
+        backgroundImage: `repeating-linear-gradient(45deg, ${zebraColor} 0, ${zebraColor} ${Z}px, transparent ${Z}px, transparent ${2 * Z}px)`,
+      }
+    : { backgroundColor: colors.borderColor }
 
   const summary = layout.event.summary || <UntitledEventText />
   // Show the live (dragged) start time as a preview while moving, so the label

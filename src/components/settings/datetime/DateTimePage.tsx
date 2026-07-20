@@ -274,16 +274,33 @@ const TimeZonesSection = () => {
 }
 
 const TimezoneRow = ({ tz, onRemove }: { tz: string; onRemove: () => void }) => {
-  // Timezones show a fixed short acronym (e.g. HKT, CET) rather than a custom
-  // label, so they stay short and consistent everywhere they appear.
+  // A short custom label (max 5 chars) overrides the default acronym everywhere
+  // the zone is shown; empty falls back to the acronym (shown as the placeholder).
+  const { timezoneLabels, setTimezoneLabel } = useSettings()
+  const [label, setLabel] = useState(timezoneLabels[tz] ?? "")
+
+  const commit = () => {
+    const next = label.trim()
+    if (next !== (timezoneLabels[tz] ?? "")) void setTimezoneLabel(tz, next)
+  }
+
   return (
     <div className="flex items-center gap-2 rounded-md px-2 py-1.5 shadow-input-border">
       <span className="flex-1 truncate text-sm" title={tz}>
         {getZoneCity(tz)}
       </span>
-      <span className="text-xs text-muted-foreground shrink-0 font-medium" title={tz}>
-        {getZoneAbbr(tz)}
-      </span>
+      <Input
+        value={label}
+        maxLength={5}
+        placeholder={getZoneAbbr(tz)}
+        onChange={(e) => setLabel(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") commit()
+        }}
+        className="w-16 shrink-0 text-center text-xs"
+        ghost={false}
+      />
       <button
         type="button"
         className="text-muted-foreground hover:text-foreground cursor-default shrink-0"

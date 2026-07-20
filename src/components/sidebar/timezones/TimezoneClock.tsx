@@ -8,7 +8,7 @@ import { getLocalTzid, getZoneAbbr } from "@/lib/event-time"
 // shown under the mini-calendar. Only rendered when the user has added extra
 // zones (otherwise it's just a redundant local clock).
 export function TimezoneClock() {
-  const { extraTimezones, timeFormat } = useSettings()
+  const { extraTimezones, timeFormat, timezoneLabels } = useSettings()
   const [now, setNow] = useState(() => new Date())
 
   // Tick often enough to catch the minute rollover without busy-waiting.
@@ -34,7 +34,7 @@ export function TimezoneClock() {
       {zones.map((tz) => (
         <div key={tz} className="flex items-baseline justify-between gap-2">
           <span className="text-xs text-muted-foreground shrink-0 font-medium" title={tz}>
-            {getZoneAbbr(tz, now)}
+            {timezoneLabels[tz] || getZoneAbbr(tz, now)}
           </span>
           <span className="text-sm numerical shrink-0">{format(tz)}</span>
         </div>
