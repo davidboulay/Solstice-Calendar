@@ -22,8 +22,8 @@ import { useCalendars } from "@/contexts/CalendarStateContext"
 import { useSync } from "@/contexts/SyncContext"
 
 import { useDeleteEvent } from "@/hooks/useDeleteEvent"
-import { eventKey, withDates, type CalendarEvent } from "@/lib/cal-events"
-import { isEngineEnabled, rsvpActiveSource } from "@/lib/cal-source"
+import { eventKey, rpcToCalendarEvent, withDates, type CalendarEvent } from "@/lib/cal-events"
+import { getEventActiveSource, isEngineEnabled, rsvpActiveSource } from "@/lib/cal-source"
 import {
   addMinutes,
   DEFAULT_DURATION_MINS,
@@ -82,6 +82,34 @@ export const EditEvent = ({
       setCreateGoogleMeet(false)
     }
   }, [event?.id])
+
+  // Occurrences of a recurring series don't carry the RRULE inline, so the
+  // "repeats / until" info is missing from the details. Fetch the master's
+  // recurrence on open and surface it (display only — mirrored into
+  // originalEventRef so it doesn't count as an edit).
+  useEffect(() => {
+    if (!event?.recurring_event_id || event.recurrence || event.master_recurrence) return
+    let cancelled = false
+    void getEventActiveSource(event.calendar_slug, event.recurring_event_id).then((masterRpc) => {
+      if (cancelled || !masterRpc) return
+      const master = rpcToCalendarEvent(masterRpc)
+      const rec = master.recurrence ?? master.master_recurrence
+      if (!rec) return
+      setDirtyEvent((prev) => (prev ? { ...prev, master_recurrence: rec } : prev))
+      if (originalEventRef.current) {
+        originalEventRef.current = { ...originalEventRef.current, master_recurrence: rec }
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [
+    event?.id,
+    event?.recurring_event_id,
+    event?.recurrence,
+    event?.master_recurrence,
+    event?.calendar_slug,
+  ])
 
   useEffect(() => {
     createMeetRef.current = createGoogleMeet

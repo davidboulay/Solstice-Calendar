@@ -27,6 +27,16 @@ pub fn google_event_body(input: &CreateEventInput) -> Value {
             .map(|a| json!({ "email": a.email, "displayName": a.name }))
             .collect::<Vec<_>>());
     }
+    if let Some(rec) = &input.recurrence {
+        // Google wants the RRULE (and any EXDATEs) as a `recurrence` array.
+        let mut lines = vec![format!("RRULE:{}", rec.rrule)];
+        for ex in &rec.exdates {
+            if let Some(stamp) = google_exdate_stamp(ex) {
+                lines.push(format!("EXDATE:{stamp}"));
+            }
+        }
+        body["recurrence"] = json!(lines);
+    }
     if let Some(url) = &input.conference_url {
         // Persist a bring-your-own link the way the caldir path does.
         body["extendedProperties"] = json!({ "private": { "conference": url } });
@@ -55,25 +65,41 @@ pub fn google_event_body(input: &CreateEventInput) -> Value {
     body
 }
 
+/// A single EXDATE value as a UTC iCal stamp (or a plain date for all-day).
+fn google_exdate_stamp(t: &RpcEventTime) -> Option<String> {
+    match t {
+        RpcEventTime::Date { date } => Some(date.replace('-', "")),
+        RpcEventTime::DatetimeUtc { instant } => utc_from_instant(instant),
+        RpcEventTime::DatetimeZoned { wallclock, tzid } => {
+            utc_from_zoned(wallclock, tzid).or_else(|| utc_from_floating(wallclock))
+        }
+        RpcEventTime::DatetimeFloating { wallclock } => utc_from_floating(wallclock),
+    }
+}
+
 pub fn google_time(t: &RpcEventTime) -> Value {
     match t {
         RpcEventTime::Date { date } => json!({ "date": date }),
-        RpcEventTime::DatetimeUtc { instant } => json!({ "dateTime": instant }),
+        // Always include a timeZone: a recurring event's start requires one even
+        // when the dateTime is UTC (a one-off would accept "…Z" alone).
+        RpcEventTime::DatetimeUtc { instant } => {
+            json!({ "dateTime": instant, "timeZone": "UTC" })
+        }
         RpcEventTime::DatetimeZoned { wallclock, tzid } => {
             json!({ "dateTime": wallclock, "timeZone": tzid })
         }
         RpcEventTime::DatetimeFloating { wallclock } => {
-            // Google rejects a dateTime with no timezone. A floating wallclock is
-            // the viewer's local time (desktop app: backend zone == viewer zone),
-            // so resolve it to a UTC instant.
+            // A floating wallclock is the viewer's local time (desktop app:
+            // backend zone == viewer zone); resolve it to a UTC instant.
             match NaiveDateTime::parse_from_str(wallclock, "%Y-%m-%dT%H:%M:%S")
                 .ok()
                 .and_then(|n| Local.from_local_datetime(&n).single())
             {
-                Some(dt) => {
-                    json!({ "dateTime": dt.with_timezone(&Utc).to_rfc3339_opts(SecondsFormat::Secs, true) })
-                }
-                None => json!({ "dateTime": wallclock }),
+                Some(dt) => json!({
+                    "dateTime": dt.with_timezone(&Utc).to_rfc3339_opts(SecondsFormat::Secs, true),
+                    "timeZone": "UTC",
+                }),
+                None => json!({ "dateTime": wallclock, "timeZone": "UTC" }),
             }
         }
     }
