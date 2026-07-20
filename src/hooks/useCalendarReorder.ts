@@ -26,17 +26,18 @@ export function useCalendarReorder(
 ) {
   const [dragSlug, setDragSlug] = useState<string | null>(null)
   const [dragOverSlug, setDragOverSlug] = useState<string | null>(null)
-  const dragRef = useRef<{ over: string | null } | null>(null)
+  // Whether the drop would land above (before) or below (after) the hovered row.
+  const [dropBefore, setDropBefore] = useState(true)
+  const dragRef = useRef<{ over: string | null; before: boolean } | null>(null)
 
-  const commit = (groupCals: Calendar[], fromSlug: string, toSlug: string) => {
+  const commit = (groupCals: Calendar[], fromSlug: string, toSlug: string, before: boolean) => {
     if (fromSlug === toSlug) return
     const groupSlugs = groupCals.map((c) => c.slug)
-    const from = groupSlugs.indexOf(fromSlug)
-    const to = groupSlugs.indexOf(toSlug)
-    if (from === -1 || to === -1) return
-    const next = [...groupSlugs]
-    next.splice(from, 1)
-    next.splice(to, 0, fromSlug)
+    if (groupSlugs.indexOf(fromSlug) === -1 || groupSlugs.indexOf(toSlug) === -1) return
+    const next = groupSlugs.filter((s) => s !== fromSlug)
+    let insertAt = next.indexOf(toSlug)
+    if (!before) insertAt += 1
+    next.splice(insertAt, 0, fromSlug)
     reorderCalendars(
       rebuildOrder(
         allCalendars.map((c) => c.slug),
@@ -58,17 +59,24 @@ export function useCalendarReorder(
       if (!started) {
         if (Math.abs(ev.clientY - startY) < 4 && Math.abs(ev.clientX - startX) < 4) return
         started = true
-        dragRef.current = { over: null }
+        dragRef.current = { over: null, before: true }
         setDragSlug(slug)
         document.body.style.userSelect = "none"
       }
       const el = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null
-      const row = el?.closest("[data-cal-slug]")
+      const row = el?.closest("[data-cal-slug]") as HTMLElement | null
       const overSlug = row?.getAttribute("data-cal-slug") ?? null
       const overGroup = row?.getAttribute("data-cal-group") ?? null
-      if (overSlug && overGroup === group && overSlug !== slug) {
-        if (dragRef.current) dragRef.current.over = overSlug
+      if (row && overSlug && overGroup === group && overSlug !== slug) {
+        // Above the row's midline → insert before it; below → after.
+        const rect = row.getBoundingClientRect()
+        const before = ev.clientY < rect.top + rect.height / 2
+        if (dragRef.current) {
+          dragRef.current.over = overSlug
+          dragRef.current.before = before
+        }
         setDragOverSlug(overSlug)
+        setDropBefore(before)
       } else {
         if (dragRef.current) dragRef.current.over = null
         setDragOverSlug(null)
@@ -79,11 +87,11 @@ export function useCalendarReorder(
       window.removeEventListener("mousemove", onMove)
       window.removeEventListener("mouseup", onUp)
       document.body.style.userSelect = ""
-      const over = dragRef.current?.over ?? null
+      const session = dragRef.current
       dragRef.current = null
       setDragSlug(null)
       setDragOverSlug(null)
-      if (started && over) commit(groupCals, slug, over)
+      if (started && session?.over) commit(groupCals, slug, session.over, session.before)
     }
 
     window.addEventListener("mousemove", onMove)
@@ -96,5 +104,5 @@ export function useCalendarReorder(
     onMouseDown: (e: React.MouseEvent) => beginDrag(e, slug, group, groupCals),
   })
 
-  return { dragSlug, dragOverSlug, rowProps }
+  return { dragSlug, dragOverSlug, dropBefore, rowProps }
 }

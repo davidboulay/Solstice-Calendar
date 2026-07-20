@@ -30,7 +30,10 @@ export function CalendarList() {
     reorderCalendars,
   } = useCalendars()
 
-  const { dragSlug, dragOverSlug, rowProps } = useCalendarReorder(calendars, reorderCalendars)
+  const { dragSlug, dragOverSlug, dropBefore, rowProps } = useCalendarReorder(
+    calendars,
+    reorderCalendars,
+  )
 
   // Which account groups are collapsed (persisted across sessions).
   const [collapsed, setCollapsed] = useState<Set<string>>(() => {
@@ -115,11 +118,18 @@ export function CalendarList() {
                     key={calendar.slug}
                     {...rowProps(calendar.slug, account, cals)}
                     className={cn(
-                      "group flex items-center gap-2.5 rounded-md px-1 py-1.5 transition-colors cursor-grab active:cursor-grabbing hover:bg-hover",
+                      "group relative flex items-center gap-2.5 rounded-md px-1 py-1.5 transition-colors cursor-grab active:cursor-grabbing hover:bg-hover",
                       isDragging && "opacity-40",
-                      isDropTarget && "ring-1 ring-inset ring-primary",
                     )}
                   >
+                    {isDropTarget && (
+                      <span
+                        className={cn(
+                          "pointer-events-none absolute inset-x-1 h-0.5 rounded-full bg-primary",
+                          dropBefore ? "-top-px" : "-bottom-px",
+                        )}
+                      />
+                    )}
                     {/* Only the checkbox toggles visibility. The name is a plain
                         label so clicking it never hides the calendar, and so the
                         row's native drag can start from anywhere on it. */}

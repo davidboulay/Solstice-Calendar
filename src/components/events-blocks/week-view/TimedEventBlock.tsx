@@ -150,7 +150,8 @@ function WeekTimedEventImpl({
       if (notified) return
       if (Math.abs(ev.clientX - startX) < 5 && Math.abs(ev.clientY - startY) < 5) return
       notified = true
-      toast("You can't reschedule this event")
+      // Stable id so repeated drag attempts refresh one toast instead of stacking.
+      toast("⚠️ You can't reschedule this event", { id: "cant-reschedule" })
     }
     const onUp = () => {
       window.removeEventListener("mousemove", onMove)

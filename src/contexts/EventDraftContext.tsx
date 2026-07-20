@@ -236,6 +236,10 @@ export function EventDraftProvider({ children }: { children: ReactNode }) {
     setCalendarEvents((prev) => [...prev, optimisticEvent])
 
     logger.info("Create event:", draftEvent)
+    // Close the compose popover *before* reseeding the default draft, so the
+    // reset draft (today, next hour) can't render for a frame during the async
+    // create — the popover branch keys off draftPopoverOpen, not isDrafting.
+    _setDraftPopoverOpen(false)
     setDefaultDraftEvent()
     _setText("")
 

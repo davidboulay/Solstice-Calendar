@@ -2,6 +2,7 @@ import { type Ref, useCallback, useEffect, useState } from "react"
 import { rrulestr } from "rrule"
 
 import { EventInfo } from "@/components/event-parts/EventInfo"
+import { CalendarItem } from "@/components/event-parts/inputs/CalendarSelect"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -110,6 +111,38 @@ export const ComposeEventInner = ({
     else onCancel()
   }
 
+  // Step 1 (only when no calendar chosen yet, i.e. events created directly on
+  // the grid): pick a calendar first, so the user isn't hunting for that field
+  // amongst the full editor. Choosing one drops straight into the editor, where
+  // the calendar can still be changed via the select field.
+  const editableCalendars = calendars.filter((cal) => !cal.read_only)
+  if (!calendarId) {
+    return (
+      <div className="flex flex-col gap-1 p-2">
+        <div className="px-2 pb-1 pt-1 text-sm font-medium">Add to calendar</div>
+        {editableCalendars.length === 0 ? (
+          <div className="px-2 py-2 text-sm text-muted-foreground">No writable calendars.</div>
+        ) : (
+          editableCalendars.map((cal) => (
+            <button
+              key={cal.slug}
+              type="button"
+              onClick={() => setDraftEvent({ ...draftEvent, calendarId: cal.slug })}
+              className="flex items-center rounded-md px-2 py-2 text-left transition-colors hover:bg-hover"
+            >
+              <CalendarItem calendar={cal} />
+            </button>
+          ))
+        )}
+        {onCancel && (
+          <Button variant="secondary" className="mt-1 w-full" onClick={requestCancel}>
+            Cancel
+          </Button>
+        )}
+      </div>
+    )
+  }
+
   return (
     <>
       <div className="p-2">
@@ -178,8 +211,6 @@ export const ComposeEventInner = ({
       <div className="p-4 pt-0 flex flex-col gap-2">
         <Button
           onClick={onCreate}
-          disabled={!calendarId}
-          title={!calendarId ? "Choose a calendar first" : undefined}
           onKeyDown={(e) => {
             if (e.key !== "Tab" || e.shiftKey || !onTabOut) return
             e.preventDefault()
@@ -187,7 +218,7 @@ export const ComposeEventInner = ({
           }}
           className="w-full"
         >
-          {calendarId ? "Add Event" : "Choose a calendar"}
+          Add Event
         </Button>
         {onCancel && (
           <Button variant="secondary" className="w-full" onClick={requestCancel}>

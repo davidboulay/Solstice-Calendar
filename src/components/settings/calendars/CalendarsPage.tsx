@@ -158,11 +158,18 @@ function CalendarDropdownMenuWrapper({
     <div
       {...reorder.rowProps(calendar.slug, group, groupCals)}
       className={cn(
-        "flex items-center gap-3 rounded-md cursor-grab active:cursor-grabbing transition-colors",
+        "relative flex items-center gap-3 rounded-md cursor-grab active:cursor-grabbing transition-colors",
         isDragging && "opacity-40",
-        isDropTarget && "ring-1 ring-inset ring-primary",
       )}
     >
+      {isDropTarget && (
+        <span
+          className={cn(
+            "pointer-events-none absolute inset-x-0 h-0.5 rounded-full bg-primary",
+            reorder.dropBefore ? "-top-0.5" : "-bottom-0.5",
+          )}
+        />
+      )}
       <div className="grow min-w-0">{children}</div>
 
       {isSidebarHidden && <span className="text-xs text-muted-foreground">Hidden</span>}
