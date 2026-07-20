@@ -2,7 +2,7 @@
 //! events.insert body, and an iCloud VEVENT. Pure and unit-tested; the HTTP
 //! calls live in the provider clients.
 
-use chrono::{NaiveDateTime, TimeZone, Utc};
+use chrono::{Local, NaiveDateTime, SecondsFormat, TimeZone, Utc};
 use serde_json::{json, Value};
 
 use crate::routes::caldir::types::{CreateEventInput, RpcEventTime};
@@ -62,7 +62,20 @@ pub fn google_time(t: &RpcEventTime) -> Value {
         RpcEventTime::DatetimeZoned { wallclock, tzid } => {
             json!({ "dateTime": wallclock, "timeZone": tzid })
         }
-        RpcEventTime::DatetimeFloating { wallclock } => json!({ "dateTime": wallclock }),
+        RpcEventTime::DatetimeFloating { wallclock } => {
+            // Google rejects a dateTime with no timezone. A floating wallclock is
+            // the viewer's local time (desktop app: backend zone == viewer zone),
+            // so resolve it to a UTC instant.
+            match NaiveDateTime::parse_from_str(wallclock, "%Y-%m-%dT%H:%M:%S")
+                .ok()
+                .and_then(|n| Local.from_local_datetime(&n).single())
+            {
+                Some(dt) => {
+                    json!({ "dateTime": dt.with_timezone(&Utc).to_rfc3339_opts(SecondsFormat::Secs, true) })
+                }
+                None => json!({ "dateTime": wallclock }),
+            }
+        }
     }
 }
 
