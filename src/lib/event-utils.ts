@@ -74,3 +74,14 @@ export function hasDeclinedGuest(event: CalendarEvent, calendars: Calendar[]): b
     (a) => a.response_status === "declined" && !selfEmails.includes(a.email.toLowerCase()),
   )
 }
+
+/** True when the event has at least one guest (an attendee other than you) and
+ * every guest has accepted — Google Calendar shows a person-with-check icon so
+ * the organizer sees the whole party is in. */
+export function allGuestsAccepted(event: CalendarEvent, calendars: Calendar[]): boolean {
+  const calendar = calendars.find((c) => c.slug === event.calendar_slug)
+  const selfEmails = calendarSelfEmails(calendar)
+  const guests = event.attendees.filter((a) => !selfEmails.includes(a.email.toLowerCase()))
+  if (guests.length === 0) return false
+  return guests.every((a) => a.response_status === "accepted")
+}

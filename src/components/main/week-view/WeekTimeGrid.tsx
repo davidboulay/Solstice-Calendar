@@ -35,6 +35,7 @@ import {
   type EventTime,
 } from "@/lib/event-time"
 import {
+  allGuestsAccepted,
   hasDeclinedGuest,
   isDeclinedEvent,
   isEventReadonly,
@@ -907,6 +908,7 @@ export function WeekTimeGrid({
                       isPending={isPendingEvent(layout.event, calendars)}
                       isDeclined={isDeclinedEvent(layout.event, calendars)}
                       declinedByGuest={hasDeclinedGuest(layout.event, calendars)}
+                      allAccepted={allGuestsAccepted(layout.event, calendars)}
                       isDraft={layout.event === draftEvent}
                       dimmed={dimmed}
                       dayWidth={dayWidth}

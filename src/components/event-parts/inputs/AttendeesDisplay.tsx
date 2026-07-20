@@ -1,7 +1,5 @@
-import { openUrl } from "@tauri-apps/plugin-opener"
 import { useMemo, useRef, useState } from "react"
 
-import { Button } from "@/components/ui/button"
 import {
   Command,
   CommandEmpty,
@@ -145,8 +143,6 @@ export function AttendeesDisplay({
           onRemove={canEdit ? () => removeAttendee(attendeeKey(a.email)) : undefined}
         />
       ))}
-
-      {canEdit && hasAttendees && <ResendInvitesButton attendees={attendeeList} />}
 
       {canEdit && (
         <Popover open={suggestionsOpen && suggestions.length > 0} onOpenChange={setSuggestionsOpen}>
@@ -317,39 +313,6 @@ function CopyButton({ value }: { value: string }) {
     >
       {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
     </button>
-  )
-}
-
-/**
- * Re-send the invite to every attendee.
- *
- * NOTE: there is no dedicated "send invite" backend command — invites are
- * delivered by the sync provider when an event with attendees is created or
- * updated. As a pragmatic re-send, this opens the user's default mail client
- * pre-addressed to all attendees so they can nudge them manually.
- */
-function ResendInvitesButton({ attendees }: { attendees: EventAttendee[] }) {
-  const recipients = attendees.map((a) => a.email.trim()).filter(Boolean)
-  if (recipients.length === 0) return null
-
-  const resend = () => {
-    const url = `mailto:${encodeURIComponent(recipients.join(","))}?subject=${encodeURIComponent(
-      "Invitation reminder",
-    )}`
-    void openUrl(url)
-  }
-
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="sm"
-      onClick={resend}
-      title="Opens your mail client addressed to all attendees (no direct invite API)"
-      className="ml-7 mt-1 self-start text-muted-foreground"
-    >
-      Re-send invite to all
-    </Button>
   )
 }
 

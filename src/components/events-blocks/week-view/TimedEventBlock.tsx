@@ -1,4 +1,5 @@
 import { memo, useRef, useState } from "react"
+import { toast } from "sonner"
 
 import { EventContextMenu } from "@/components/EventContextMenu"
 import { UntitledEventText } from "@/components/ui/untitled-event-text"
@@ -11,6 +12,9 @@ import { setEventAnchor } from "@/lib/event-anchor"
 import { getEventBlockClasses, getEventBlockColors, getEventBlockStyle } from "@/lib/event-styles"
 import { addMinutes, formatTime } from "@/lib/event-time"
 import { cn } from "@/lib/utils"
+
+import { UserCheckIcon } from "@/icons/user-check"
+import { VideoIcon } from "@/icons/video"
 
 // Single, constant font for every timed block — we adapt the *layout* (one line
 // vs. time + multi-line title) to the available height rather than scaling type.
@@ -31,6 +35,7 @@ function WeekTimedEventImpl({
   isPending,
   isDeclined,
   declinedByGuest,
+  allAccepted,
   isDraft,
   dimmed,
   dayWidth,
@@ -44,6 +49,8 @@ function WeekTimedEventImpl({
   isDeclined: boolean
   /** A guest declined — strike the title (Google-style). */
   declinedByGuest: boolean
+  /** Every guest accepted — show the person-with-check indicator. */
+  allAccepted: boolean
   isDraft: boolean
   dimmed: boolean
   /** Pixel width of one day column — lets a move-drag translate the block
@@ -131,6 +138,28 @@ function WeekTimedEventImpl({
     window.addEventListener("mouseup", onUp)
   }
 
+  // For events that can't be rescheduled (read-only calendars, invites you
+  // don't organize), a drag attempt should leave the event in place but tell
+  // the user why — like Google Calendar's "You can't reschedule this event".
+  const beginBlockedDrag = (e: React.MouseEvent) => {
+    if (e.button !== 0) return
+    const startX = e.clientX
+    const startY = e.clientY
+    let notified = false
+    const onMove = (ev: MouseEvent) => {
+      if (notified) return
+      if (Math.abs(ev.clientX - startX) < 5 && Math.abs(ev.clientY - startY) < 5) return
+      notified = true
+      toast("You can't reschedule this event")
+    }
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove)
+      window.removeEventListener("mouseup", onUp)
+    }
+    window.addEventListener("mousemove", onMove)
+    window.addEventListener("mouseup", onUp)
+  }
+
   // Cascade layout: each overlap depth indents from the left by a fixed percentage and
   // extends to the right edge, so the earlier/outer event remains fully visible beneath.
   const CASCADE_OFFSET_PCT = 15
@@ -166,6 +195,7 @@ function WeekTimedEventImpl({
   const titleLines = Math.max(1, Math.floor((blockPx - PAD_PX - LINE_PX) / LINE_PX))
 
   const draggable = !!onTimeChange
+  const hasConference = !!layout.event.conference_url
   const effStartMin = baseStartMin + (dragDelta?.start ?? 0)
   const effEndMin = baseEndMin + (dragDelta?.end ?? 0)
   const topPct = (effStartMin / DAY_MIN) * 100
@@ -204,7 +234,7 @@ function WeekTimedEventImpl({
           isPending,
         }),
       }}
-      onMouseDown={draggable ? (e) => beginDrag("move", e) : undefined}
+      onMouseDown={draggable ? (e) => beginDrag("move", e) : isDraft ? undefined : beginBlockedDrag}
       onClick={
         isDraft
           ? undefined
@@ -235,12 +265,26 @@ function WeekTimedEventImpl({
         />
       )}
 
+      {allAccepted && (
+        // Everyone accepted — Google-style person-with-check, top-right.
+        <span className="absolute right-0.5 top-0.5 opacity-70" title="All guests accepted">
+          <UserCheckIcon className="size-3.5" />
+        </span>
+      )}
+
       {oneLine ? (
         // Not enough height for two lines: start time + the beginning of the
         // title on a single line, ellipsised if it overflows.
         <div className="flex items-baseline gap-1 overflow-hidden text-xs leading-tight">
           <span className="shrink-0 opacity-80">{startTime}</span>
-          <span className={cn("truncate font-semibold", declinedByGuest && "line-through")}>
+          {hasConference && <VideoIcon className="size-3 shrink-0 self-center opacity-80" />}
+          <span
+            className={cn(
+              "truncate font-semibold",
+              declinedByGuest && "line-through",
+              allAccepted && "pr-3.5",
+            )}
+          >
             {summary}
           </span>
         </div>
@@ -248,7 +292,10 @@ function WeekTimedEventImpl({
         // Start time on its own line, then the title across as many lines as
         // fit (computed from the block height), ellipsised at the last line.
         <div className="py-0.5 text-xs leading-tight overflow-hidden">
-          <div className="opacity-80">{startTime}</div>
+          <div className="flex items-center gap-1 opacity-80">
+            <span>{startTime}</span>
+            {hasConference && <VideoIcon className="size-3 shrink-0" />}
+          </div>
           <div
             className={cn("font-semibold overflow-hidden", declinedByGuest && "line-through")}
             style={{
