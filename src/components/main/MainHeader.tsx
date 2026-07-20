@@ -56,12 +56,11 @@ export function MainHeader({ calendarView }: { calendarView: CalendarView }) {
             tabIndex={-1}
             variant="secondary"
             onClick={() => {
+              // navigateToDate handles horizontal focus; scrollToNow centers the
+              // now-line. Both self-correct after the grid settles, so a single
+              // call each is enough.
               void navigateToDate(new Date())
-              // Center the now-line once; repeat after the grid settles so it
-              // also lands centered in 3-Day view, where jumping to today can
-              // reset the visible day range and discard the first scroll.
               scrollToNow()
-              setTimeout(() => scrollToNow(), 150)
             }}
             // Red (#D33A30, the now-line color) whenever it'll re-center;
             // default button color when already focused on now/today.

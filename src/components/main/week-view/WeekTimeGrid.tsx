@@ -298,14 +298,20 @@ export function WeekTimeGrid({
   // Registered with the navigation context so the "Today" button / "t" shortcut
   // can jump to now (they only handle horizontal date nav on their own).
   const scrollToNow = useCallback(() => {
-    const el = scrollContainerRef.current
-    if (!el) return
-    const now = new Date()
-    const targetHour = now.getHours() + now.getMinutes() / 60
-    el.scrollTo({
-      top: Math.max(0, targetHour * hourHeightRef.current - el.clientHeight / 2),
-      behavior: "smooth",
-    })
+    const apply = (behavior: ScrollBehavior) => {
+      const el = scrollContainerRef.current
+      if (!el) return
+      const now = new Date()
+      const targetHour = now.getHours() + now.getMinutes() / 60
+      el.scrollTo({
+        top: Math.max(0, targetHour * hourHeightRef.current - el.clientHeight / 2),
+        behavior,
+      })
+    }
+    apply("smooth")
+    // Re-center after the all-day region / events reflow settles, so a single
+    // click lands the now-line centered instead of low behind the fold.
+    setTimeout(() => apply("auto"), 240)
   }, [scrollContainerRef])
 
   useEffect(() => {
