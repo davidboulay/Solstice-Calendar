@@ -40,8 +40,6 @@ import {
 } from "@/lib/event-utils"
 import { recurrenceToRRuleSet, rruleToRecurrence } from "@/lib/rrule-utils"
 
-import { TrashIcon } from "@/icons/trash"
-
 export const EditEvent = ({
   event,
   onRequestSave,
@@ -245,23 +243,8 @@ export const EditEvent = ({
 
   return (
     <div className="px-2 pt-2 pb-2 flex flex-col grow">
-      <div className="flex justify-end px-1 pb-1">
-        {children}
-
-        {isCalendarWritable(dirtyEvent, calendars) && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7 text-muted-foreground hover:text-destructive"
-            tabIndex={-1}
-            title="Delete event"
-            aria-label="Delete event"
-            onClick={() => triggerDelete(dirtyEvent)}
-          >
-            <TrashIcon className="size-4" />
-          </Button>
-        )}
-      </div>
+      {/* Delete lives in the right-click menu + the Delete/Backspace shortcut. */}
+      {children && <div className="flex justify-end px-1 pb-1">{children}</div>}
 
       <EventInfo
         readonly={isReadonly}

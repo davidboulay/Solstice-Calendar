@@ -107,7 +107,7 @@ export function WeekTimeGrid({
   visibleDays = 7,
 }: WeekTimeGridProps) {
   const { calendars } = useCalendars()
-  const { registerScrollToNow, setNowLineVisible } = useCalendarNavigation()
+  const { registerScrollToNow, registerScrollToDate, setNowLineVisible } = useCalendarNavigation()
   const { activeEvent, setActiveEventKey } = useCalEvents()
   // Middle-mouse-button grab-pan (hold & drag, both axes) over the grid.
   const panning = useMiddleClickPan(scrollContainerRef)
@@ -282,18 +282,13 @@ export function WeekTimeGrid({
       ? Math.max(0, targetHour * hourHeightRef.current - el.clientHeight / 2)
       : Math.max(0, targetHour * hourHeightRef.current - 16)
 
-    const activeDay = days.find((d) => d.dateKey === activeDateKey)
-    if (activeDay) {
-      // Week view anchors the viewport on the Monday of the active week; the
-      // narrower 3-Day view anchors directly on the active day instead.
-      if (visibleDays >= 7) {
-        const weekStartKey = formatDateKey(startOfWeek(activeDay.date, { weekStartsOn: 1 }))
-        const mondayIdx = days.findIndex((d) => d.dateKey === weekStartKey)
-        if (mondayIdx !== -1) el.scrollLeft = mondayIdx * dayWidth
-      } else {
-        const activeIdx = days.findIndex((d) => d.dateKey === activeDateKey)
-        if (activeIdx !== -1) el.scrollLeft = activeIdx * dayWidth
-      }
+    const activeIdx = days.findIndex((d) => d.dateKey === activeDateKey)
+    if (activeIdx !== -1) {
+      // Keep one day of context to the left of the focused day (so today isn't
+      // flush against the gutter) in the wide week view; the narrow 3-Day view
+      // anchors directly on the active day.
+      const targetIdx = visibleDays >= 7 ? Math.max(0, activeIdx - 1) : activeIdx
+      el.scrollLeft = targetIdx * dayWidth
     }
 
     didInitialScrollRef.current = true
@@ -317,6 +312,29 @@ export function WeekTimeGrid({
     registerScrollToNow(scrollToNow)
     return () => registerScrollToNow(null)
   }, [registerScrollToNow, scrollToNow])
+
+  // Imperative horizontal scroll to a date (Focus on Today / date navigation).
+  // Forced even when the active date is unchanged — after grab-panning the
+  // scroll-into-view effect wouldn't re-fire, so the button appeared to do
+  // nothing. Leaves one day of context on the left in week view.
+  const scrollToDate = useCallback(
+    (date: Date) => {
+      const el = scrollContainerRef.current
+      if (!el) return
+      const currentDays = daysRef.current
+      const w = dayWidthRef.current
+      const idx = currentDays.findIndex((d) => d.dateKey === formatDateKey(date))
+      if (idx === -1) return
+      const targetIdx = visibleDays >= 7 ? Math.max(0, idx - 1) : idx
+      suppressScrollTracking()
+      el.scrollTo({ left: targetIdx * w, behavior: "smooth" })
+    },
+    [scrollContainerRef, visibleDays],
+  )
+
+  useEffect(() => {
+    registerScrollToDate(scrollToDate)
+  }, [registerScrollToDate, scrollToDate])
 
   // Report whether the current-time line is within the vertical viewport, so the
   // header's Today button can switch to "Focus on Now" when it's scrolled away.
@@ -422,15 +440,9 @@ export function WeekTimeGrid({
     const viewportRight = el.scrollLeft + el.clientWidth
 
     if (columnLeft < viewportLeft - 1 || columnRight > viewportRight + 1) {
-      // Bring it into view anchored the same way as the initial scroll: week
-      // view pins the active day's week (its Monday) so the whole week shows
-      // with today in place; the narrow 3-Day view pins the active day itself.
-      let targetIdx = idx
-      if (visibleDays >= 7) {
-        const weekStartKey = formatDateKey(startOfWeek(currentDays[idx].date, { weekStartsOn: 1 }))
-        const mondayIdx = currentDays.findIndex((d) => d.dateKey === weekStartKey)
-        if (mondayIdx !== -1) targetIdx = mondayIdx
-      }
+      // Bring it into view leaving one day of left context in week view; the
+      // narrow 3-Day view pins the active day itself.
+      const targetIdx = visibleDays >= 7 ? Math.max(0, idx - 1) : idx
       suppressScrollTracking()
       el.scrollTo({ left: targetIdx * currentDayWidth, behavior: "smooth" })
     }
