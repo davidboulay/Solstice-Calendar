@@ -793,7 +793,7 @@ export function WeekTimeGrid({
                     highlighted={key === activeEventKey || key === selectedEventKey}
                     isPending={isPendingEvent(item.event, calendars)}
                     isDeclined={isDeclinedEvent(item.event, calendars)}
-                    declinedByGuest={hasDeclinedGuest(item.event, calendars)}
+                    declinedByGuest={hasDeclinedGuest(item.event)}
                     isDraft={item.event === draftEvent}
                     dimmed={dimmed}
                     onClick={() => onEventClick(key)}
@@ -908,7 +908,7 @@ export function WeekTimeGrid({
                       highlighted={key === activeEventKey || key === selectedEventKey}
                       isPending={isPendingEvent(layout.event, calendars)}
                       isDeclined={isDeclinedEvent(layout.event, calendars)}
-                      declinedByGuest={hasDeclinedGuest(layout.event, calendars)}
+                      declinedByGuest={hasDeclinedGuest(layout.event)}
                       allAccepted={allGuestsAccepted(layout.event, calendars)}
                       isDraft={layout.event === draftEvent}
                       dimmed={dimmed}

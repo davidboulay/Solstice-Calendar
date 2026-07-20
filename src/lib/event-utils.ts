@@ -63,16 +63,17 @@ export function isDeclinedEvent(event: CalendarEvent, calendars: Calendar[]): bo
   return getUserResponseStatus(event, calendars) === "declined"
 }
 
-/** True when a guest (an attendee other than you) has declined — Google
- * Calendar strikes such events through so the organizer sees a key person is
- * out. (Optional vs. required invitees aren't distinguished yet, so any
- * declining guest counts.) */
-export function hasDeclinedGuest(event: CalendarEvent, calendars: Calendar[]): boolean {
-  const calendar = calendars.find((c) => c.slug === event.calendar_slug)
-  const selfEmails = calendarSelfEmails(calendar)
-  return event.attendees.some(
-    (a) => a.response_status === "declined" && !selfEmails.includes(a.email.toLowerCase()),
-  )
+/** True when the meeting is effectively dead: every invitee *other than the
+ * organizer* has declined. Strikes the event through (Google-style) only in
+ * that case — a single decline among several guests is not enough, since the
+ * meeting is still happening for everyone else. */
+export function hasDeclinedGuest(event: CalendarEvent): boolean {
+  const orgEmail = event.organizer?.email.toLowerCase()
+  const guests = orgEmail
+    ? event.attendees.filter((a) => a.email.toLowerCase() !== orgEmail)
+    : event.attendees
+  if (guests.length === 0) return false
+  return guests.every((a) => a.response_status === "declined")
 }
 
 /** True when the event has at least one guest (an attendee other than you) and
