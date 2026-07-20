@@ -62,11 +62,61 @@ pub trait Notifier: Send + Sync + 'static {
 #[cfg(target_os = "linux")]
 pub struct NotifySendNotifier;
 
+/// A short, modern chime played alongside the desktop notification so a
+/// reminder is noticed even when the screen isn't being watched.
+#[cfg(target_os = "linux")]
+static REMINDER_SOUND: &[u8] = include_bytes!("../assets/notify.wav");
+
+/// Materialize the embedded chime into the cache dir once, returning its path.
+#[cfg(target_os = "linux")]
+fn reminder_sound_path() -> Option<PathBuf> {
+    let dir = dirs::cache_dir()?.join("rencal");
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("notify.wav");
+    if !path.exists() && std::fs::write(&path, REMINDER_SOUND).is_err() {
+        return None;
+    }
+    Some(path)
+}
+
+/// Play the reminder chime via whichever audio player is present. Spawned on its
+/// own thread; a missing player just means no sound (never blocks the tick).
+#[cfg(target_os = "linux")]
+fn play_reminder_sound() {
+    let Some(path) = reminder_sound_path() else {
+        return;
+    };
+    let file = path.to_string_lossy().into_owned();
+    std::thread::spawn(move || {
+        // Ordered by prevalence on modern Linux desktops; first to launch wins.
+        let players: &[(&str, &[&str])] = &[
+            ("pw-play", &[]),
+            ("paplay", &[]),
+            ("canberra-gtk-play", &["-f"]),
+            ("aplay", &["-q"]),
+            ("ffplay", &["-nodisp", "-autoexit", "-loglevel", "quiet"]),
+        ];
+        for (bin, args) in players {
+            let mut cmd = std::process::Command::new(bin);
+            cmd.args(*args)
+                .arg(&file)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
+            if let Ok(mut child) = cmd.spawn() {
+                let _ = child.wait();
+                return;
+            }
+        }
+        log::debug!("no audio player found to play reminder sound");
+    });
+}
+
 #[cfg(target_os = "linux")]
 impl NotifySendNotifier {
     /// `open`: when set, register a default click action and, on click, launch
     /// the app with `--open-event=<token>` so it jumps to the event.
     fn run(title: &str, body: &str, icon: Option<String>, open: Option<String>) {
+        play_reminder_sound();
         let title = title.to_string();
         let body = body.to_string();
         std::thread::spawn(move || {
