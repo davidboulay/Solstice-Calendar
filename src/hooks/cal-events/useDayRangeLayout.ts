@@ -22,6 +22,10 @@ export type WeekTimedEventLayout = {
   totalColumns: number
   durationMinutes: number
   displayMode: WeekEventDisplayMode
+  /** When the same event exists on 2+ calendars it's collapsed into one tile;
+   * these are the per-calendar accent colors (display order) for a split accent.
+   * Undefined/absent for a normal single-calendar event. */
+  mergedColors?: string[]
 }
 
 export type DayRangeLayout = {
@@ -118,6 +122,56 @@ function assignOverlapColumns(events: WeekTimedEventLayout[]) {
       ev.totalColumns = totalColumns
     }
   }
+}
+
+/** Collapse duplicates of the same event on different calendars into a single
+ * tile (a shared meeting synced to two of your calendars shouldn't render as two
+ * identical side-by-side tiles). "Same" = identical summary + top + height. The
+ * kept "primary" — what a click/edit targets — is the writable copy if any,
+ * else the earliest in calendar/display order. `mergedColors` carries each
+ * calendar's accent color so the tile can show a split accent. */
+function collapseDuplicateEvents(
+  layouts: WeekTimedEventLayout[],
+  calMap: Map<string, Calendar>,
+  orderIndex: Map<string, number>,
+): WeekTimedEventLayout[] {
+  const groups = new Map<string, WeekTimedEventLayout[]>()
+  for (const l of layouts) {
+    const key = `${l.event.summary}|${Math.round(l.top * 1000)}|${Math.round(l.height * 1000)}`
+    const g = groups.get(key)
+    if (g) g.push(l)
+    else groups.set(key, [l])
+  }
+
+  const rank = (l: WeekTimedEventLayout) =>
+    orderIndex.get(l.event.calendar_slug) ?? Number.MAX_SAFE_INTEGER
+  const isWritable = (l: WeekTimedEventLayout) => !calMap.get(l.event.calendar_slug)?.read_only
+
+  const out: WeekTimedEventLayout[] = []
+  for (const g of groups.values()) {
+    const distinctCals = new Set(g.map((l) => l.event.calendar_slug))
+    if (g.length < 2 || distinctCals.size < 2) {
+      out.push(...g)
+      continue
+    }
+    // Primary: prefer a writable copy, then the earliest display order.
+    const primary = [...g].sort((a, b) => {
+      const w = Number(isWritable(b)) - Number(isWritable(a))
+      return w !== 0 ? w : rank(a) - rank(b)
+    })[0]
+    // Accent colors, one per calendar, in display order.
+    const seen = new Set<string>()
+    const mergedColors: string[] = []
+    for (const l of [...g].sort((a, b) => rank(a) - rank(b))) {
+      const c = l.calendarColor ?? "var(--primary)"
+      if (!seen.has(c)) {
+        seen.add(c)
+        mergedColors.push(c)
+      }
+    }
+    out.push({ ...primary, mergedColors })
+  }
+  return out
 }
 
 export function useDayRangeLayout(
@@ -221,9 +275,12 @@ export function useDayRangeLayout(
       }
     }
 
-    // Assign overlap columns for each day
-    for (const layouts of timedByDay.values()) {
-      assignOverlapColumns(layouts)
+    // Collapse cross-calendar duplicates, then assign overlap columns per day.
+    const orderIndex = new Map(calendars.map((c, i) => [c.slug, i]))
+    for (const [dateKey, layouts] of timedByDay) {
+      const collapsed = collapseDuplicateEvents(layouts, calMap, orderIndex)
+      assignOverlapColumns(collapsed)
+      timedByDay.set(dateKey, collapsed)
     }
 
     // Sort and assign lanes for all-day items

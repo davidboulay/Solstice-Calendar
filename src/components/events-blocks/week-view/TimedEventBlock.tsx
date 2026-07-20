@@ -1,4 +1,4 @@
-import { memo, useRef, useState } from "react"
+import { type CSSProperties, memo, useRef, useState } from "react"
 import { toast } from "sonner"
 
 import { EventContextMenu } from "@/components/EventContextMenu"
@@ -182,6 +182,21 @@ function WeekTimedEventImpl({
   // declined adds a zebra overlay and pending is rendered semi-transparent.
   const hasStripe = !isDraft
 
+  // When the event is the same across multiple calendars it's collapsed into one
+  // tile; split the accent bar into each calendar's color (evenly, top→bottom).
+  const mergedColors =
+    layout.mergedColors && layout.mergedColors.length > 1 ? layout.mergedColors : null
+  const stripeStyle: CSSProperties = mergedColors
+    ? {
+        backgroundImage: `linear-gradient(to bottom, ${mergedColors
+          .map(
+            (c, i) =>
+              `${c} ${(i / mergedColors.length) * 100}% ${((i + 1) / mergedColors.length) * 100}%`,
+          )
+          .join(", ")})`,
+      }
+    : { backgroundColor: colors.borderColor }
+
   const summary = layout.event.summary || <UntitledEventText />
   // Show the live (dragged) start time as a preview while moving, so the label
   // tracks the block instead of waiting for the save to commit.
@@ -255,8 +270,9 @@ function WeekTimedEventImpl({
     >
       {hasStripe && (
         <div
-          className={cn("absolute left-0 top-0 bottom-0 w-[2px]")}
-          style={{ backgroundColor: colors.borderColor }}
+          title={mergedColors ? "On multiple calendars" : undefined}
+          className={cn("absolute left-0 top-0 bottom-0", mergedColors ? "w-1" : "w-[2px]")}
+          style={stripeStyle}
         />
       )}
 
