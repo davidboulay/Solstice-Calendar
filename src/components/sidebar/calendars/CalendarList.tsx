@@ -4,6 +4,7 @@ import type { Calendar } from "@/rpc/bindings"
 
 import { useCalendars } from "@/contexts/CalendarStateContext"
 
+import { useCalendarReorder } from "@/hooks/useCalendarReorder"
 import { getCalendarColor } from "@/lib/calendar-styles"
 import { cn } from "@/lib/utils"
 
@@ -14,15 +15,6 @@ import { EyeIcon } from "@/icons/eye"
 import { EyeClosedIcon } from "@/icons/eye-closed"
 
 const COLLAPSED_KEY = "collapsedCalendarGroups"
-
-/** Rebuild the global slug order after reordering one account group in place.
- * Slugs belonging to the reordered group are re-emitted in their new order at
- * the same slots; every other calendar keeps its position. */
-function rebuildOrder(allSlugs: string[], groupSlugs: string[], newGroupOrder: string[]): string[] {
-  const groupSet = new Set(groupSlugs)
-  const queue = [...newGroupOrder]
-  return allSlugs.map((s) => (groupSet.has(s) ? (queue.shift() ?? s) : s))
-}
 
 export function CalendarList() {
   const {
@@ -38,27 +30,7 @@ export function CalendarList() {
     reorderCalendars,
   } = useCalendars()
 
-  // Drag-reorder state: the calendar being dragged and the row it's hovering.
-  const [dragSlug, setDragSlug] = useState<string | null>(null)
-  const [dragOverSlug, setDragOverSlug] = useState<string | null>(null)
-
-  const handleDrop = (cals: Calendar[], targetSlug: string) => {
-    if (!dragSlug || dragSlug === targetSlug) return
-    const groupSlugs = cals.map((c) => c.slug)
-    const from = groupSlugs.indexOf(dragSlug)
-    const to = groupSlugs.indexOf(targetSlug)
-    if (from === -1 || to === -1) return // different group — ignore
-    const newGroupOrder = [...groupSlugs]
-    newGroupOrder.splice(from, 1)
-    newGroupOrder.splice(to, 0, dragSlug)
-    reorderCalendars(
-      rebuildOrder(
-        calendars.map((c) => c.slug),
-        groupSlugs,
-        newGroupOrder,
-      ),
-    )
-  }
+  const { dragSlug, dragOverSlug, rowProps } = useCalendarReorder(calendars, reorderCalendars)
 
   // Which account groups are collapsed (persisted across sessions).
   const [collapsed, setCollapsed] = useState<Set<string>>(() => {
@@ -141,44 +113,26 @@ export function CalendarList() {
                 return (
                   <div
                     key={calendar.slug}
-                    draggable
-                    onDragStart={(e) => {
-                      setDragSlug(calendar.slug)
-                      e.dataTransfer.effectAllowed = "move"
-                    }}
-                    onDragEnd={() => {
-                      setDragSlug(null)
-                      setDragOverSlug(null)
-                    }}
-                    onDragOver={(e) => {
-                      if (!dragSlug || dragSlug === calendar.slug) return
-                      e.preventDefault()
-                      e.dataTransfer.dropEffect = "move"
-                      setDragOverSlug(calendar.slug)
-                    }}
-                    onDragLeave={() => {
-                      setDragOverSlug((s) => (s === calendar.slug ? null : s))
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault()
-                      handleDrop(cals, calendar.slug)
-                      setDragSlug(null)
-                      setDragOverSlug(null)
-                    }}
+                    {...rowProps(calendar.slug, account, cals)}
                     className={cn(
                       "group flex items-center gap-2.5 rounded-md px-1 py-1.5 transition-colors cursor-grab active:cursor-grabbing hover:bg-hover",
                       isDragging && "opacity-40",
                       isDropTarget && "ring-1 ring-inset ring-primary",
                     )}
                   >
+                    {/* Only the checkbox toggles visibility. The name is a plain
+                        label so clicking it never hides the calendar, and so the
+                        row's native drag can start from anywhere on it. */}
                     <button
                       type="button"
                       onClick={() => toggleCalendarVisibility(calendar.slug)}
-                      className="flex min-w-0 grow items-center gap-2.5 text-left"
+                      aria-label={isHidden ? "Show calendar" : "Hide calendar"}
+                      aria-pressed={!isHidden}
+                      className="shrink-0"
                     >
                       <span
                         className={cn(
-                          "size-4 shrink-0 grid place-content-center rounded-xs border transition-colors",
+                          "size-4 grid place-content-center rounded-xs border transition-colors",
                           isHidden ? "border-input" : "border-transparent",
                         )}
                         style={
@@ -187,15 +141,15 @@ export function CalendarList() {
                       >
                         {!isHidden && <CheckIcon className="size-3.5 text-white" />}
                       </span>
-                      <span
-                        className={cn(
-                          "text-sm font-semibold truncate transition-colors",
-                          isHidden ? "text-muted-foreground" : "text-foreground",
-                        )}
-                      >
-                        {calendar.name ?? calendar.slug}
-                      </span>
                     </button>
+                    <span
+                      className={cn(
+                        "min-w-0 grow text-sm font-semibold truncate transition-colors",
+                        isHidden ? "text-muted-foreground" : "text-foreground",
+                      )}
+                    >
+                      {calendar.name ?? calendar.slug}
+                    </span>
                     <button
                       type="button"
                       onClick={() => toggleIsolate(calendar.slug)}

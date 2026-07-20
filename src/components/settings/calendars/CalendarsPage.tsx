@@ -16,14 +16,19 @@ import { Calendar } from "@/rpc/bindings"
 import { useCalendars } from "@/contexts/CalendarStateContext"
 import { useSettings } from "@/contexts/SettingsContext"
 
+import { useCalendarReorder } from "@/hooks/useCalendarReorder"
 import { getProviderDisplayName } from "@/lib/providers"
+import { cn } from "@/lib/utils"
 
 import { MoreHorizIcon } from "@/icons/more-horiz"
 import { PlusIcon } from "@/icons/plus"
 import { RssIcon } from "@/icons/rss"
 
+type Reorder = ReturnType<typeof useCalendarReorder>
+
 export function CalendarsPage() {
-  const { calendars } = useCalendars()
+  const { calendars, reorderCalendars } = useCalendars()
+  const reorder = useCalendarReorder(calendars, reorderCalendars)
   const [showAdd, setShowAdd] = useState(false)
 
   const remoteCalendars = calendars.filter((c) => c.provider !== null)
@@ -38,12 +43,19 @@ export function CalendarsPage() {
             <CalendarGroup
               key={provider}
               title={getProviderDisplayName(provider)}
+              group={provider}
               calendars={cals ?? []}
+              reorder={reorder}
             />
           ))}
 
           {localCalendars.length > 0 && (
-            <CalendarGroup title="Local-only" calendars={localCalendars} />
+            <CalendarGroup
+              title="Local-only"
+              group=""
+              calendars={localCalendars}
+              reorder={reorder}
+            />
           )}
         </div>
       )}
@@ -76,13 +88,29 @@ export function CalendarsPage() {
   )
 }
 
-function CalendarGroup({ title, calendars }: { title: string; calendars: Calendar[] }) {
+function CalendarGroup({
+  title,
+  group,
+  calendars,
+  reorder,
+}: {
+  title: string
+  group: string
+  calendars: Calendar[]
+  reorder: Reorder
+}) {
   return (
     <div className="flex flex-col gap-2">
       <span className="text-sm text-muted-foreground">{title}</span>
       <div className="flex flex-col gap-1">
         {calendars.map((calendar) => (
-          <CalendarDropdownMenuWrapper key={calendar.slug} calendar={calendar}>
+          <CalendarDropdownMenuWrapper
+            key={calendar.slug}
+            calendar={calendar}
+            group={group}
+            groupCals={calendars}
+            reorder={reorder}
+          >
             <CalendarItem calendar={calendar} />
           </CalendarDropdownMenuWrapper>
         ))}
@@ -93,9 +121,15 @@ function CalendarGroup({ title, calendars }: { title: string; calendars: Calenda
 
 function CalendarDropdownMenuWrapper({
   calendar,
+  group,
+  groupCals,
+  reorder,
   children,
 }: {
   calendar: Calendar
+  group: string
+  groupCals: Calendar[]
+  reorder: Reorder
   children: ReactNode
 }) {
   const { defaultCalendar, setDefaultCalendar } = useSettings()
@@ -117,8 +151,18 @@ function CalendarDropdownMenuWrapper({
   const swatchValue =
     calendar.color && /^#[0-9a-f]{6}$/i.test(calendar.color) ? calendar.color : "#3b82f6"
 
+  const isDragging = reorder.dragSlug === calendar.slug
+  const isDropTarget = reorder.dragOverSlug === calendar.slug && reorder.dragSlug !== calendar.slug
+
   return (
-    <div className="flex items-center gap-3">
+    <div
+      {...reorder.rowProps(calendar.slug, group, groupCals)}
+      className={cn(
+        "flex items-center gap-3 rounded-md cursor-grab active:cursor-grabbing transition-colors",
+        isDragging && "opacity-40",
+        isDropTarget && "ring-1 ring-inset ring-primary",
+      )}
+    >
       <div className="grow min-w-0">{children}</div>
 
       {isSidebarHidden && <span className="text-xs text-muted-foreground">Hidden</span>}
