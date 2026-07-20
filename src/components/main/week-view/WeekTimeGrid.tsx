@@ -319,15 +319,24 @@ export function WeekTimeGrid({
   // nothing. Leaves one day of context on the left in week view.
   const scrollToDate = useCallback(
     (date: Date) => {
-      const el = scrollContainerRef.current
-      if (!el) return
-      const currentDays = daysRef.current
-      const w = dayWidthRef.current
-      const idx = currentDays.findIndex((d) => d.dateKey === formatDateKey(date))
-      if (idx === -1) return
-      const targetIdx = visibleDays >= 7 ? Math.max(0, idx - 1) : idx
-      suppressScrollTracking()
-      el.scrollTo({ left: targetIdx * w, behavior: "smooth" })
+      const key = formatDateKey(date)
+      const apply = (behavior: ScrollBehavior) => {
+        const el = scrollContainerRef.current
+        if (!el) return
+        // Re-read on each pass: loading events / infinite-scroll can reflow the
+        // day array or nudge scrollLeft between passes, so a single early scroll
+        // lands stale (today slipping under the left gutter).
+        const currentDays = daysRef.current
+        const w = dayWidthRef.current
+        const idx = currentDays.findIndex((d) => d.dateKey === key)
+        if (idx === -1) return
+        const targetIdx = visibleDays >= 7 ? Math.max(0, idx - 1) : idx
+        suppressScrollTracking()
+        el.scrollTo({ left: targetIdx * w, behavior })
+      }
+      apply("smooth")
+      // Correct for any post-load reflow so a single click lands right.
+      setTimeout(() => apply("auto"), 220)
     },
     [scrollContainerRef, visibleDays],
   )
