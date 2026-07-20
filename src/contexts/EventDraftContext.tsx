@@ -254,6 +254,9 @@ export function EventDraftProvider({ children }: { children: ReactNode }) {
       reminders: draftReminders,
       attendees: draftEvent.attendees,
       conference_url: draftEvent.conferenceUrl,
+      // Engine mints a Meet link when set; caldir ignores this (it uses a
+      // dedicated create_event_with_meet call instead).
+      create_google_meet: !!draftEvent.createGoogleMeet,
     })
 
     if (draftEvent.recurrence) {

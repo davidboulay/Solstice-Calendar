@@ -31,6 +31,17 @@ pub fn google_event_body(input: &CreateEventInput) -> Value {
         // Persist a bring-your-own link the way the caldir path does.
         body["extendedProperties"] = json!({ "private": { "conference": url } });
     }
+    if input.create_google_meet {
+        // Ask Google to mint a Meet link. insert_event sends
+        // conferenceDataVersion=1 and map_event reads the resulting hangoutLink
+        // back into conference_url. requestId only needs to be unique per call.
+        body["conferenceData"] = json!({
+            "createRequest": {
+                "requestId": format!("{:016x}", rand::random::<u64>()),
+                "conferenceSolutionKey": { "type": "hangoutsMeet" }
+            }
+        });
+    }
     body
 }
 
@@ -176,6 +187,7 @@ mod tests {
                 response_status: None,
             }],
             conference_url: None,
+            create_google_meet: false,
         }
     }
 

@@ -13,6 +13,7 @@ export async function updateAndSyncEvent(
   original: CalendarEvent,
   setCalendarEvents: SetCalendarEvents,
   syncCalendars: SyncCalendars,
+  opts?: { createGoogleMeet?: boolean },
 ): Promise<void> {
   // Match on the original identity: an edit may move the event to a different
   // calendar (new_calendar_slug), changing its eventKey from under us.
@@ -33,6 +34,7 @@ export async function updateAndSyncEvent(
       reminders: current.reminders,
       attendees: current.attendees,
       conference_url: current.conference_url,
+      create_google_meet: !!opts?.createGoogleMeet,
     })
     // Sync just the affected calendar(s) — both for a move.
     await syncCalendars([original.calendar_slug, current.calendar_slug])

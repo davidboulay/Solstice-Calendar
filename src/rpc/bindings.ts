@@ -25,7 +25,12 @@ export type CreateEventInput = { calendar_slug: string; summary: string; descrip
 /**
  * Conference/video-call URL to persist as X-GOOGLE-CONFERENCE.
  */
-conference_url?: string | null }
+conference_url?: string | null; 
+/**
+ * Auto-create a Google Meet link on the provider (Google only). The engine
+ * adds a conferenceData.createRequest and reads back the minted link.
+ */
+create_google_meet?: boolean }
 
 /**
  * Input for creating an event that should get a freshly-minted Google Meet
@@ -152,7 +157,12 @@ new_calendar_slug: string | null; summary: string; description: string | null; l
 /**
  * Conference/video-call URL to persist as X-GOOGLE-CONFERENCE.
  */
-conference_url?: string | null }
+conference_url?: string | null; 
+/**
+ * Auto-create a Google Meet link on save (Google only), for adding a Meet
+ * to an existing event. The engine reads back the minted link.
+ */
+create_google_meet?: boolean }
 
 export type UpdateInfo = { 
 /**

@@ -18,7 +18,11 @@ type PendingEdit = { current: CalendarEvent; original: CalendarEvent }
 interface RecurrenceEditContextValue {
   // Non-recurring events save directly.
   // Recurring events show a dialog ("Only this event", "All future events"...)
-  requestSave: (current: CalendarEvent, original: CalendarEvent) => void
+  requestSave: (
+    current: CalendarEvent,
+    original: CalendarEvent,
+    opts?: { createGoogleMeet?: boolean },
+  ) => void
 }
 
 const RecurrenceEditContext = createContext<RecurrenceEditContextValue | null>(null)
@@ -34,7 +38,11 @@ export function RecurrenceEditProvider({ children }: { children: ReactNode }) {
   const { syncCalendars } = useSync()
   const [pendingEdit, setPendingEdit] = useState<PendingEdit | null>(null)
 
-  const requestSave = (current: CalendarEvent, original: CalendarEvent) => {
+  const requestSave = (
+    current: CalendarEvent,
+    original: CalendarEvent,
+    opts?: { createGoogleMeet?: boolean },
+  ) => {
     const calendarMoved = current.calendar_slug !== original.calendar_slug
 
     if (current.recurring_event_id !== null) {
@@ -49,7 +57,7 @@ export function RecurrenceEditProvider({ children }: { children: ReactNode }) {
       return
     }
     void (async () => {
-      await updateAndSyncEvent(current, original, setCalendarEvents, syncCalendars)
+      await updateAndSyncEvent(current, original, setCalendarEvents, syncCalendars, opts)
       // A move creates a new event in the target and deletes it from the
       // source; the optimistic update + watcher can race those writes, so force
       // a clean reload to land the event in its new calendar (mirrors the

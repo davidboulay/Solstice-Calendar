@@ -547,5 +547,8 @@ fn update_to_create(input: &UpdateEventInput, calendar_slug: &str) -> CreateEven
         reminders: input.reminders.clone(),
         attendees: input.attendees.clone(),
         conference_url: input.conference_url.clone(),
+        // Carry the "add a Meet link" request through to the Google body builder.
+        // (A cross-calendar move recreates the event and preserves this too.)
+        create_google_meet: input.create_google_meet,
     }
 }

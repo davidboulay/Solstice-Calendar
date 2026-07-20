@@ -23,7 +23,7 @@ import { useSync } from "@/contexts/SyncContext"
 
 import { useDeleteEvent } from "@/hooks/useDeleteEvent"
 import { eventKey, withDates, type CalendarEvent } from "@/lib/cal-events"
-import { rsvpActiveSource } from "@/lib/cal-source"
+import { isEngineEnabled, rsvpActiveSource } from "@/lib/cal-source"
 import {
   addMinutes,
   DEFAULT_DURATION_MINS,
@@ -48,7 +48,11 @@ export const EditEvent = ({
   children,
 }: {
   event: CalendarEvent | null
-  onRequestSave: (current: CalendarEvent, original: CalendarEvent) => void
+  onRequestSave: (
+    current: CalendarEvent,
+    original: CalendarEvent,
+    opts?: { createGoogleMeet?: boolean },
+  ) => void
   children?: ReactNode
 }) => {
   const { calendars } = useCalendars()
@@ -57,6 +61,11 @@ export const EditEvent = ({
 
   const [dirtyEvent, setDirtyEvent] = useState<CalendarEvent | null>(null)
   const originalEventRef = useRef<CalendarEvent | null>(null)
+  // "Add a Google Meet link on save" — transient (not part of the event), so
+  // tracked separately and read from a ref by the save-on-close effect.
+  const [createGoogleMeet, setCreateGoogleMeet] = useState(false)
+  const createMeetRef = useRef(false)
+  const [meetAvailable, setMeetAvailable] = useState(false)
   // Optimistic RSVP selection for the buttons. Kept separate from dirtyEvent so
   // it doesn't count as an edit (which would save on close and recreate a
   // stuck push); RSVP goes to the server on its own path.
@@ -72,8 +81,27 @@ export const EditEvent = ({
       setDirtyEvent(event)
       originalEventRef.current = event
       setRsvpOverride(null)
+      setCreateGoogleMeet(false)
     }
   }, [event?.id])
+
+  useEffect(() => {
+    createMeetRef.current = createGoogleMeet
+  }, [createGoogleMeet])
+
+  useEffect(() => {
+    if (isEngineEnabled()) {
+      rpc.engine
+        .list_accounts()
+        .then((accts) => setMeetAvailable(accts.some((a) => a.provider === "google")))
+        .catch(() => setMeetAvailable(false))
+      return
+    }
+    rpc.caldir
+      .google_meet_status()
+      .then((s) => setMeetAvailable(s.connected && s.meet_enabled))
+      .catch(() => setMeetAvailable(false))
+  }, [])
 
   // Delete key shortcut: open delete dialog when no field is focused
   useEffect(() => {
@@ -121,9 +149,12 @@ export const EditEvent = ({
       const current = dirtyEventRef.current
       const original = originalEventRef.current
       if (!current || !original) return
-      if (JSON.stringify(current) === JSON.stringify(original)) return
+      const wantMeet = createMeetRef.current
+      // Save when something changed, OR when the only change is "add a Meet
+      // link" (which lives outside the event object).
+      if (!wantMeet && JSON.stringify(current) === JSON.stringify(original)) return
 
-      onRequestSaveRef.current(current, original)
+      onRequestSaveRef.current(current, original, { createGoogleMeet: wantMeet })
     }
   }, [])
 
@@ -282,6 +313,9 @@ export const EditEvent = ({
         onConferenceUrlChange={(url) => {
           setDirtyEvent({ ...dirtyEvent, conference_url: url.trim() || null })
         }}
+        createGoogleMeet={createGoogleMeet}
+        onCreateGoogleMeetChange={setCreateGoogleMeet}
+        canCreateMeet={!isReadonly && calendar?.provider === "google" && meetAvailable}
         recurrence={recurrenceRRule}
         onRecurrenceChange={handleRecurrenceChange}
         reminders={dirtyEvent.reminders}

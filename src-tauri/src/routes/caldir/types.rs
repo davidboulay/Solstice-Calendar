@@ -213,6 +213,10 @@ pub struct CreateEventInput {
     /// Conference/video-call URL to persist as X-GOOGLE-CONFERENCE.
     #[serde(default)]
     pub conference_url: Option<String>,
+    /// Auto-create a Google Meet link on the provider (Google only). The engine
+    /// adds a conferenceData.createRequest and reads back the minted link.
+    #[serde(default)]
+    pub create_google_meet: bool,
 }
 
 /// Input for updating an event
@@ -233,6 +237,10 @@ pub struct UpdateEventInput {
     /// Conference/video-call URL to persist as X-GOOGLE-CONFERENCE.
     #[serde(default)]
     pub conference_url: Option<String>,
+    /// Auto-create a Google Meet link on save (Google only), for adding a Meet
+    /// to an existing event. The engine reads back the minted link.
+    #[serde(default)]
+    pub create_google_meet: bool,
 }
 
 /// Input for splitting a recurring series at a given instance.
