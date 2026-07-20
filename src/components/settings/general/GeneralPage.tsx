@@ -18,11 +18,14 @@ import type { TimeFormat } from "@/rpc/bindings"
 import { useSettings } from "@/contexts/SettingsContext"
 
 export function GeneralPage() {
+  const { engineEnabled } = useSettings()
   return (
     <div className="flex flex-col gap-6">
       <TimeFormatSection />
       <AllDayVisibleSection />
-      <DataDirectorySection />
+      {/* The data directory is caldir's on-disk store — irrelevant to the
+          engine, so it only appears in the fallback mode. */}
+      {!engineEnabled && <DataDirectorySection />}
       <AutoSyncSection />
       <StartAtLoginSection />
       <EngineSection />

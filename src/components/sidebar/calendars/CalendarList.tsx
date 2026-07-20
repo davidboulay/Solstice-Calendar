@@ -120,7 +120,7 @@ export function CalendarList() {
                       </span>
                       <span
                         className={cn(
-                          "text-sm truncate transition-colors",
+                          "text-sm font-semibold truncate transition-colors",
                           isHidden ? "text-muted-foreground" : "text-foreground",
                         )}
                       >
