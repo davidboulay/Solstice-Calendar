@@ -35,7 +35,7 @@ import {
   type EventTime,
 } from "@/lib/event-time"
 import {
-  allGuestsAccepted,
+  guestAcceptance,
   hasDeclinedGuest,
   isDeclinedEvent,
   isEventReadonly,
@@ -884,7 +884,11 @@ export function WeekTimeGrid({
                         : day.isWeekend
                           ? "var(--weekend)"
                           : "var(--background)",
-                    backgroundImage: `repeating-linear-gradient(to bottom, transparent 0, transparent ${hourHeight - 1}px, var(--divider) ${hourHeight - 1}px, var(--divider) ${hourHeight}px)`,
+                    // Solid hour lines, plus a lighter line at each half hour.
+                    backgroundImage: [
+                      `repeating-linear-gradient(to bottom, transparent 0, transparent ${hourHeight - 1}px, var(--divider) ${hourHeight - 1}px, var(--divider) ${hourHeight}px)`,
+                      `repeating-linear-gradient(to bottom, transparent 0, transparent ${hourHeight / 2 - 0.5}px, color-mix(in srgb, var(--divider) 45%, transparent) ${hourHeight / 2 - 0.5}px, color-mix(in srgb, var(--divider) 45%, transparent) ${hourHeight / 2 + 0.5}px, transparent ${hourHeight / 2 + 0.5}px, transparent ${hourHeight}px)`,
+                    ].join(", "),
                   } as React.CSSProperties
                 }
                 onMouseDown={(e) => startDragCreate(day.date, e)}
@@ -909,7 +913,7 @@ export function WeekTimeGrid({
                       isPending={isPendingEvent(layout.event, calendars)}
                       isDeclined={isDeclinedEvent(layout.event, calendars)}
                       declinedByGuest={hasDeclinedGuest(layout.event)}
-                      allAccepted={allGuestsAccepted(layout.event, calendars)}
+                      acceptance={guestAcceptance(layout.event)}
                       isDraft={layout.event === draftEvent}
                       dimmed={dimmed}
                       dayWidth={dayWidth}

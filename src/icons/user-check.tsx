@@ -6,7 +6,7 @@ export const UserCheckIcon = ({ className }: { className?: string }) => (
     viewBox="0 0 16 16"
     fill="none"
     stroke="currentColor"
-    strokeWidth={1.4}
+    strokeWidth={2}
     strokeLinecap="round"
     strokeLinejoin="round"
     className={className}

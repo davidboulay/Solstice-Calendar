@@ -11,9 +11,11 @@ import { eventKey, type CalendarEvent } from "@/lib/cal-events"
 import { setEventAnchor } from "@/lib/event-anchor"
 import { getEventBlockClasses, getEventBlockColors, getEventBlockStyle } from "@/lib/event-styles"
 import { addMinutes, formatTime } from "@/lib/event-time"
+import type { GuestAcceptance } from "@/lib/event-utils"
 import { cn } from "@/lib/utils"
 
 import { UserCheckIcon } from "@/icons/user-check"
+import { UserQuestionIcon } from "@/icons/user-question"
 import { VideoIcon } from "@/icons/video"
 
 // Single, constant font for every timed block — we adapt the *layout* (one line
@@ -35,7 +37,7 @@ function WeekTimedEventImpl({
   isPending,
   isDeclined,
   declinedByGuest,
-  allAccepted,
+  acceptance,
   isDraft,
   dimmed,
   dayWidth,
@@ -49,8 +51,8 @@ function WeekTimedEventImpl({
   isDeclined: boolean
   /** A guest declined — strike the title (Google-style). */
   declinedByGuest: boolean
-  /** Every guest accepted — show the person-with-check indicator. */
-  allAccepted: boolean
+  /** Guest-RSVP state → person indicator: none (hidden) / pending (?) / accepted (✓). */
+  acceptance: GuestAcceptance
   isDraft: boolean
   dimmed: boolean
   /** Pixel width of one day column — lets a move-drag translate the block
@@ -182,20 +184,21 @@ function WeekTimedEventImpl({
   // declined adds a zebra overlay and pending is rendered semi-transparent.
   const hasStripe = !isDraft
 
-  // When the event is the same across multiple calendars it's collapsed into one
-  // tile; split the accent bar into each calendar's color (evenly, top→bottom).
+  // When the same event lives on multiple calendars it's collapsed into one
+  // tile, marked with a diagonal zebra in the other calendar's color so it reads
+  // as "on more than one calendar" (Fantastical-style).
   const mergedColors =
     layout.mergedColors && layout.mergedColors.length > 1 ? layout.mergedColors : null
-  const stripeStyle: CSSProperties = mergedColors
+  const stripeStyle: CSSProperties = { backgroundColor: colors.borderColor }
+  const zebraColor = mergedColors?.[1]
+  // Thin diagonal stripes of the other calendar's color over the base fill —
+  // base stays dominant (thin stripe, wide gap). Inset from the left so it
+  // doesn't run under the accent bar.
+  const mergedZebra: CSSProperties = zebraColor
     ? {
-        backgroundImage: `linear-gradient(to bottom, ${mergedColors
-          .map(
-            (c, i) =>
-              `${c} ${(i / mergedColors.length) * 100}% ${((i + 1) / mergedColors.length) * 100}%`,
-          )
-          .join(", ")})`,
+        backgroundImage: `repeating-linear-gradient(45deg, color-mix(in srgb, ${zebraColor} 40%, transparent) 0, color-mix(in srgb, ${zebraColor} 40%, transparent) 2px, transparent 2px, transparent 12px)`,
       }
-    : { backgroundColor: colors.borderColor }
+    : {}
 
   const summary = layout.event.summary || <UntitledEventText />
   // Show the live (dragged) start time as a preview while moving, so the label
@@ -214,6 +217,11 @@ function WeekTimedEventImpl({
 
   const draggable = !!onTimeChange
   const hasConference = !!layout.event.conference_url
+  // Icon budget scales with the tile's column width (1/cols). Full width shows
+  // everything; half width keeps only the Meet icon; narrower shows none.
+  const showConferenceIcon = hasConference && cols <= 2
+  // The RSVP person badge only fits at full width.
+  const showBadge = acceptance !== "none" && cols === 1
   const effStartMin = baseStartMin + (dragDelta?.start ?? 0)
   const effEndMin = baseEndMin + (dragDelta?.end ?? 0)
   const topPct = (effStartMin / DAY_MIN) * 100
@@ -228,7 +236,7 @@ function WeekTimedEventImpl({
       className={cn(
         getEventBlockClasses(highlighted, isDeclined),
         "absolute overflow-hidden rounded px-1",
-        hasStripe && "pl-1.5",
+        hasStripe && "pl-2",
         !isDraft && dimmed && "opacity-50",
         isDraft && "font-medium",
         draggable && "cursor-move",
@@ -251,6 +259,8 @@ function WeekTimedEventImpl({
           isDeclined,
           isPending,
         }),
+        // Multi-calendar zebra paints over the fill (behind the text).
+        ...mergedZebra,
       }}
       onMouseDown={draggable ? (e) => beginDrag("move", e) : isDraft ? undefined : beginBlockedDrag}
       onClick={
@@ -271,7 +281,7 @@ function WeekTimedEventImpl({
       {hasStripe && (
         <div
           title={mergedColors ? "On multiple calendars" : undefined}
-          className={cn("absolute left-0 top-0 bottom-0", mergedColors ? "w-1" : "w-[2px]")}
+          className="absolute left-0 top-0 bottom-0 w-1"
           style={stripeStyle}
         />
       )}
@@ -284,10 +294,17 @@ function WeekTimedEventImpl({
         />
       )}
 
-      {allAccepted && (
-        // Everyone accepted — Google-style person-with-check, top-right.
-        <span className="absolute right-0.5 top-0.5 opacity-70" title="All guests accepted">
-          <UserCheckIcon className="size-3.5" />
+      {showBadge && (
+        // Guest RSVP state, top-right: check once anyone's accepted, else "?".
+        <span
+          className="absolute right-0.5 top-0.5 opacity-80"
+          title={acceptance === "accepted" ? "A guest has accepted" : "No responses yet"}
+        >
+          {acceptance === "accepted" ? (
+            <UserCheckIcon className="size-4" />
+          ) : (
+            <UserQuestionIcon className="size-4" />
+          )}
         </span>
       )}
 
@@ -296,12 +313,12 @@ function WeekTimedEventImpl({
         // title on a single line, ellipsised if it overflows.
         <div className="flex items-baseline gap-1 overflow-hidden text-xs leading-tight">
           <span className="shrink-0 opacity-80">{startTime}</span>
-          {hasConference && <VideoIcon className="size-3 shrink-0 self-center opacity-80" />}
+          {showConferenceIcon && <VideoIcon className="size-3.5 shrink-0 self-center opacity-90" />}
           <span
             className={cn(
               "truncate font-semibold",
               declinedByGuest && "line-through",
-              allAccepted && "pr-3.5",
+              showBadge && "pr-4",
             )}
           >
             {summary}
@@ -311,9 +328,9 @@ function WeekTimedEventImpl({
         // Start time on its own line, then the title across as many lines as
         // fit (computed from the block height), ellipsised at the last line.
         <div className="py-0.5 text-xs leading-tight overflow-hidden">
-          <div className="flex items-center gap-1 opacity-80">
+          <div className="flex items-center gap-1 opacity-90">
             <span>{startTime}</span>
-            {hasConference && <VideoIcon className="size-3 shrink-0" />}
+            {showConferenceIcon && <VideoIcon className="size-3.5 shrink-0" />}
           </div>
           <div
             className={cn("font-semibold overflow-hidden", declinedByGuest && "line-through")}

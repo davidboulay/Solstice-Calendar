@@ -76,13 +76,17 @@ export function hasDeclinedGuest(event: CalendarEvent): boolean {
   return guests.every((a) => a.response_status === "declined")
 }
 
-/** True when the event has at least one guest (an attendee other than you) and
- * every guest has accepted — Google Calendar shows a person-with-check icon so
- * the organizer sees the whole party is in. */
-export function allGuestsAccepted(event: CalendarEvent, calendars: Calendar[]): boolean {
-  const calendar = calendars.find((c) => c.slug === event.calendar_slug)
-  const selfEmails = calendarSelfEmails(calendar)
-  const guests = event.attendees.filter((a) => !selfEmails.includes(a.email.toLowerCase()))
-  if (guests.length === 0) return false
-  return guests.every((a) => a.response_status === "accepted")
+/** Guest-RSVP state for the tile indicator:
+ *  - "none": no guests (other than the organizer) → no indicator.
+ *  - "pending": has guests but none have accepted yet → person-with-? icon.
+ *  - "accepted": at least one guest has accepted → person-with-check icon. */
+export type GuestAcceptance = "none" | "pending" | "accepted"
+
+export function guestAcceptance(event: CalendarEvent): GuestAcceptance {
+  const orgEmail = event.organizer?.email.toLowerCase()
+  const guests = orgEmail
+    ? event.attendees.filter((a) => a.email.toLowerCase() !== orgEmail)
+    : event.attendees
+  if (guests.length === 0) return "none"
+  return guests.some((a) => a.response_status === "accepted") ? "accepted" : "pending"
 }
