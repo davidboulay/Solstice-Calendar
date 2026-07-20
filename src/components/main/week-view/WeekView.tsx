@@ -15,7 +15,7 @@ import { WeekTimeGrid } from "./WeekTimeGrid"
 
 export function WeekView({ visibleDays = 7 }: { visibleDays?: number } = {}) {
   const { calendars } = useCalendars()
-  const { activeDate, navigateToDate } = useCalendarNavigation()
+  const { activeDate, navigateToDate, setActiveDate } = useCalendarNavigation()
   const { calendarEvents, toggleActiveEventKey, activeEvent } = useCalEvents()
   const { selectedEventKey } = useAgendaSelection()
 
@@ -36,7 +36,9 @@ export function WeekView({ visibleDays = 7 }: { visibleDays?: number } = {}) {
         activeDateKey={formatDateKey(activeDate)}
         scrollContainerRef={scrollContainerRef}
         onDayClick={navigateToDate}
-        onScrollActiveChange={navigateToDate}
+        // Scroll-tracking only updates the active date for the header — it must
+        // NOT re-scroll (navigateToDate would force a horizontal jump).
+        onScrollActiveChange={setActiveDate}
         onEventClick={toggleActiveEventKey}
         draftEvent={draftCalEvent}
         dimmed={dimmed}

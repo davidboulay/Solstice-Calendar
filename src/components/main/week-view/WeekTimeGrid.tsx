@@ -500,18 +500,12 @@ export function WeekTimeGrid({
     if (!el) return
 
     const currentDays = daysRef.current
-    const activeDay = currentDays.find((d) => d.dateKey === activeDateKeyRef.current)
-    if (!activeDay) return
+    const activeIdx = currentDays.findIndex((d) => d.dateKey === activeDateKeyRef.current)
+    if (activeIdx === -1) return
 
-    let idx: number
-    if (visibleDays >= 7) {
-      const weekStartKey = formatDateKey(startOfWeek(activeDay.date, { weekStartsOn: 1 }))
-      idx = currentDays.findIndex((d) => d.dateKey === weekStartKey)
-    } else {
-      idx = currentDays.findIndex((d) => d.dateKey === activeDay.dateKey)
-    }
-    if (idx === -1) return
-
+    // Same anchoring as focus/navigation: one day of context on the left in
+    // week view, the active day itself in the narrow 3-Day view.
+    const idx = visibleDays >= 7 ? Math.max(0, activeIdx - 1) : activeIdx
     suppressScrollTracking()
     el.scrollLeft = idx * dayWidth
   }, [dayWidth, visibleDays, scrollContainerRef])
