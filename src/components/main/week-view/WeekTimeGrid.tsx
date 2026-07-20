@@ -117,7 +117,6 @@ export function WeekTimeGrid({
     setDraftEvent,
     setDraftPopoverOpen,
     setIsDrafting,
-    defaultCalendarId,
     requestCloseDraft,
   } = useEventDraft()
   const { canCreate, promptToConnect } = useCreateEventGate()
@@ -535,7 +534,9 @@ export function WeekTimeGrid({
       description: null,
       start,
       end,
-      calendarId: defaultCalendarId,
+      // Unassigned on purpose: the slot renders gray and the composer prompts
+      // the user to pick a calendar before it can be created.
+      calendarId: null,
       location: null,
       recurrence: null,
       attendees: [],

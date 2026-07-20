@@ -53,7 +53,7 @@ export function MonthDayCell({
 }: MonthDayCellProps) {
   const { calendars } = useCalendars()
   const { setActiveEventKey } = useCalEvents()
-  const { setDraftEvent, setDraftPopoverOpen, setIsDrafting, defaultCalendarId } = useEventDraft()
+  const { setDraftEvent, setDraftPopoverOpen, setIsDrafting } = useEventDraft()
   const { canCreate, promptToConnect } = useCreateEventGate()
   const contextTargetRef = useRef<HTMLElement | null>(null)
 
@@ -86,7 +86,8 @@ export function MonthDayCell({
       description: null,
       start,
       end,
-      calendarId: defaultCalendarId,
+      // Unassigned on purpose: gray slot until the user picks a calendar.
+      calendarId: null,
       location: null,
       recurrence: null,
       attendees: [],

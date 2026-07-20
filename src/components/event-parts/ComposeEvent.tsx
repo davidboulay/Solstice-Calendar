@@ -178,6 +178,8 @@ export const ComposeEventInner = ({
       <div className="p-4 pt-0 flex flex-col gap-2">
         <Button
           onClick={onCreate}
+          disabled={!calendarId}
+          title={!calendarId ? "Choose a calendar first" : undefined}
           onKeyDown={(e) => {
             if (e.key !== "Tab" || e.shiftKey || !onTabOut) return
             e.preventDefault()
@@ -185,7 +187,7 @@ export const ComposeEventInner = ({
           }}
           className="w-full"
         >
-          Add Event
+          {calendarId ? "Add Event" : "Choose a calendar"}
         </Button>
         {onCancel && (
           <Button variant="secondary" className="w-full" onClick={requestCancel}>

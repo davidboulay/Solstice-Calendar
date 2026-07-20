@@ -12,8 +12,15 @@ interface DraftEvent {
   attendees?: CalendarEvent["attendees"]
 }
 
+/** Gray shown for a draft that hasn't been assigned to a calendar yet, so the
+ * temporary slot reads as "pick a calendar" rather than borrowing the default
+ * calendar's color. */
+const UNASSIGNED_DRAFT_COLOR = "var(--muted-foreground)"
+
 export function draftToCalendarEvent(draft: DraftEvent): CalendarEvent | null {
-  if (draft.calendarId == null) return null
+  // A draft with no calendar still previews on the grid, but neutral/gray until
+  // the user chooses one (its calendar_slug is "" so no real calendar matches).
+  const unassigned = draft.calendarId == null
   return {
     id: "",
     recurring_event_id: null,
@@ -30,8 +37,8 @@ export function draftToCalendarEvent(draft: DraftEvent): CalendarEvent | null {
     organizer: null,
     attendees: draft.attendees ?? [],
     conference_url: null,
-    calendar_slug: draft.calendarId,
-    color: null,
+    calendar_slug: draft.calendarId ?? "",
+    color: unassigned ? UNASSIGNED_DRAFT_COLOR : null,
     updated: null,
   }
 }

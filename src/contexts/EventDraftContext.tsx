@@ -186,6 +186,11 @@ export function EventDraftProvider({ children }: { children: ReactNode }) {
   const setDefaultDraftEvent = useCallback(() => {
     if (parseTimerRef.current) clearTimeout(parseTimerRef.current)
     hasParsedTimeRef.current = false
+    // Resetting the draft means we're no longer drafting. Clear it *before*
+    // reseeding so the freshly-defaulted draft (today, next hour) can't render
+    // as a preview for a frame — e.g. during the async create, which resets the
+    // draft up front but only clears `isDrafting` once the request resolves.
+    setIsDrafting(false)
     setDraftEvent(generateDefaultDraftEvent())
     setDraftReminders(defaultReminders)
   }, [generateDefaultDraftEvent, defaultReminders])
