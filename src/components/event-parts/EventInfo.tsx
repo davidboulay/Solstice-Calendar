@@ -210,14 +210,14 @@ export function EventInfo({
         <NotesInput value={description} onChange={onDescriptionChange} readOnly={readonly} />
 
         {onRsvp && (
-          <>
-            <Divider />
-
-            <div className="px-3 pt-1 text-xs font-medium text-muted-foreground">
+          // Pinned to the bottom of the (scrollable) popover so you never have
+          // to scroll to see / change your response.
+          <div className="sticky bottom-0 -mx-2 mt-1 border-t border-divider/70 bg-background px-3 pb-2 pt-1.5">
+            <div className="pb-1 text-xs font-medium text-muted-foreground">
               {isPendingInvite ? "Respond to invitation" : "My response"}
             </div>
             <RsvpBar status={userResponseStatus} onRsvp={onRsvp} />
-          </>
+          </div>
         )}
       </div>
     </div>
