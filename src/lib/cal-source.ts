@@ -16,7 +16,10 @@ import type {
 const ENGINE_KEY = "useEngine"
 
 export function isEngineEnabled(): boolean {
-  return localStorage.getItem(ENGINE_KEY) === "true"
+  // Default ON (engine is the default source); only an explicit opt-out via the
+  // Settings toggle (which writes "false") falls back to caldir. reloadSettings
+  // keeps this mirror in step with the backend flag.
+  return localStorage.getItem(ENGINE_KEY) !== "false"
 }
 
 export function setEngineEnabledLocal(on: boolean): void {

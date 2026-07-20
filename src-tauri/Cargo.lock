@@ -4053,7 +4053,7 @@ dependencies = [
 
 [[package]]
 name = "rencal"
-version = "0.2.26"
+version = "0.3.0"
 dependencies = [
  "ab_glyph",
  "anyhow",
