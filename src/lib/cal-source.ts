@@ -117,6 +117,16 @@ export async function deleteEventActiveSource(
   await rpc.caldir.delete_event(calendarSlug, eventId)
 }
 
+/** Fetch a single event (with its recurrence) — used to edit a whole recurring
+ * series by reading the master. */
+export async function getEventActiveSource(
+  calendarSlug: string,
+  eventId: string,
+): Promise<RpcCalendarEvent | null> {
+  if (isEngineEnabled()) return rpc.engine.get_event(calendarSlug, eventId)
+  return rpc.caldir.get_event(calendarSlug, eventId)
+}
+
 /** Delete a whole recurring series. The engine deletes the master resource,
  * which removes the series (caldir has a dedicated call). */
 export async function deleteSeriesActiveSource(calendarSlug: string, uid: string): Promise<void> {

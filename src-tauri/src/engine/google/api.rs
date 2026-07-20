@@ -126,6 +126,13 @@ impl GoogleClient {
         })
     }
 
+    /// Fetch a single event resource (used to read a recurring master's RRULE
+    /// for "edit all"/"this and future").
+    pub async fn get_event(&self, remote_id: &str, event_id: &str) -> Result<Value> {
+        let url = format!("{CAL_V3}/calendars/{}/events/{}", enc(remote_id), enc(event_id));
+        self.get_json(&url).await
+    }
+
     /// Insert an event; returns the created Google event resource.
     pub async fn insert_event(&self, remote_id: &str, body: &Value) -> Result<Value> {
         let url = format!(

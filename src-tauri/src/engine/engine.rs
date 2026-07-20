@@ -21,7 +21,7 @@ use super::store::Store;
 use super::sync::{advance_cursor, clear_cursor_for_full_resync, reconcile_events};
 use super::write;
 use crate::google_meet;
-use crate::routes::caldir::types::{CalendarEvent, CreateEventInput, UpdateEventInput};
+use crate::routes::caldir::types::{CalendarEvent, CreateEventInput, RpcRecurrence, UpdateEventInput};
 
 /// How far back/forward the initial (tokenless) sync window reaches. Subsequent
 /// syncs are incremental via the stored syncToken, so this cost is paid once.
@@ -470,6 +470,57 @@ impl Engine {
         Ok(())
     }
 
+    /// Fetch a single event from the provider, with its recurrence (RRULE)
+    /// populated — used by the UI to edit a whole recurring series ("all
+    /// events") by reading the master. Read-only.
+    pub async fn get_event(
+        &self,
+        calendar_slug: &str,
+        event_id: &str,
+    ) -> Result<Option<CalendarEvent>> {
+        let cal = self.calendar_by_slug(calendar_slug)?;
+        let account = self.account_of(&cal)?;
+        let mut ev = match account.provider {
+            Provider::Google => {
+                let client = GoogleClient::new(self.access_token(&account.id).await?);
+                let v = client.get_event(&cal.remote_id, event_id).await?;
+                let Some(rec) = super::google::api::map_event(&v, &cal.id, &cal.default_reminders)
+                else {
+                    return Ok(None);
+                };
+                let mut ev = to_rpc_event(&rec, &cal.id.0);
+                ev.recurrence = google_recurrence(&v);
+                ev.master_recurrence = ev.recurrence.clone();
+                ev
+            }
+            Provider::ICloud => {
+                let password = self.icloud_password(&account)?;
+                let client = CalDavClient::icloud(icloud_login(&account), &password);
+                let (raw, _) = client.get_ics(&cal.remote_id, event_id).await?;
+                let vevents = super::caldav::ical::parse_vevents(&raw);
+                // The master is the VEVENT without a RECURRENCE-ID override.
+                let Some(master) = vevents.iter().find(|v| v.recurrence_id.is_none()) else {
+                    return Ok(None);
+                };
+                let Some(rec) = super::caldav::ical::to_record(master, &cal.id) else {
+                    return Ok(None);
+                };
+                let mut ev = to_rpc_event(&rec, &cal.id.0);
+                if let Some(rrule) = &master.rrule {
+                    let r = RpcRecurrence {
+                        rrule: rrule.clone(),
+                        exdates: vec![],
+                    };
+                    ev.recurrence = Some(r.clone());
+                    ev.master_recurrence = Some(r);
+                }
+                ev
+            }
+        };
+        ev.id = event_id.to_string();
+        Ok(Some(ev))
+    }
+
     // --- lookups ---------------------------------------------------------
 
     fn calendar_by_slug(&self, slug: &str) -> Result<Calendar> {
@@ -566,4 +617,18 @@ fn update_to_create(input: &UpdateEventInput, calendar_slug: &str) -> CreateEven
         // (A cross-calendar move recreates the event and preserves this too.)
         create_google_meet: input.create_google_meet,
     }
+}
+
+/// Extract the RRULE from a Google event's `recurrence` array (the frontend
+/// stores rrule without the "RRULE:" prefix, matching caldir).
+fn google_recurrence(v: &serde_json::Value) -> Option<RpcRecurrence> {
+    let arr = v["recurrence"].as_array()?;
+    let rrule = arr
+        .iter()
+        .filter_map(|x| x.as_str())
+        .find(|s| s.len() >= 6 && s[..6].eq_ignore_ascii_case("RRULE:"))?;
+    Some(RpcRecurrence {
+        rrule: rrule[6..].to_string(),
+        exdates: vec![],
+    })
 }

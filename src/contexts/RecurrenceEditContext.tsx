@@ -9,6 +9,7 @@ import { useCalEvents } from "@/contexts/CalEventsContext"
 import { useSync } from "@/contexts/SyncContext"
 
 import { recurrenceToRpc, rpcToCalendarEvent, type CalendarEvent } from "@/lib/cal-events"
+import { getEventActiveSource } from "@/lib/cal-source"
 import { addMinutes, instantForOrdering, wallclockTime, withWallclockTime } from "@/lib/event-time"
 import { toRpcEventTime } from "@/lib/event-time/rpc"
 import { updateAndSyncEvent } from "@/lib/save-event"
@@ -75,7 +76,7 @@ export function RecurrenceEditProvider({ children }: { children: ReactNode }) {
   const moveSeriesToCalendar = async (current: CalendarEvent, original: CalendarEvent) => {
     if (!current.recurring_event_id) return
     try {
-      const masterRpc = await rpc.caldir.get_event(
+      const masterRpc = await getEventActiveSource(
         original.calendar_slug,
         current.recurring_event_id,
       )
@@ -156,7 +157,7 @@ export function RecurrenceEditProvider({ children }: { children: ReactNode }) {
     closeDialog()
 
     try {
-      const masterRpc = await rpc.caldir.get_event(
+      const masterRpc = await getEventActiveSource(
         original.calendar_slug,
         current.recurring_event_id,
       )

@@ -60,6 +60,8 @@ pub trait EngineApi {
     async fn create_event(input: CreateEventInput) -> TauResult<CalendarEvent>;
     async fn update_event(input: UpdateEventInput) -> TauResult<()>;
     async fn delete_event(calendar_slug: String, event_id: String) -> TauResult<()>;
+    // Fetch one event (with its recurrence) — used to edit a whole series.
+    async fn get_event(calendar_slug: String, event_id: String) -> TauResult<Option<CalendarEvent>>;
     async fn rsvp(calendar_slug: String, event_id: String, response: String) -> TauResult<()>;
     // Upcoming events where the account's own attendee entry is still
     // needs-action — the pending-invitation list for the badge/tray dot.
@@ -190,6 +192,18 @@ impl EngineApi for EngineApiImpl {
         crate::engine::engine()
             .map_err(|e| e.to_string())?
             .delete_event(&calendar_slug, &event_id)
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    async fn get_event(
+        self,
+        calendar_slug: String,
+        event_id: String,
+    ) -> TauResult<Option<CalendarEvent>> {
+        crate::engine::engine()
+            .map_err(|e| e.to_string())?
+            .get_event(&calendar_slug, &event_id)
             .await
             .map_err(|e| e.to_string())
     }
