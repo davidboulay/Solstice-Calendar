@@ -184,6 +184,20 @@ function WeekTimedEventImpl({
   // declined adds a zebra overlay and pending is rendered semi-transparent.
   const hasStripe = !isDraft
 
+  // A draft with no calendar chosen yet renders as a neutral, theme-aware ghost:
+  // semi-transparent white on dark themes, semi-transparent dark on light ones
+  // (var(--foreground) inverts with the theme). Otherwise the faint calendar
+  // tint made the temporary tile nearly invisible.
+  const unassignedDraft = isDraft && !layout.event.calendar_slug
+  const unassignedStyle: CSSProperties = unassignedDraft
+    ? {
+        backgroundColor: "color-mix(in srgb, var(--foreground) 14%, transparent)",
+        backgroundImage: "none",
+        border: "1px dashed color-mix(in srgb, var(--foreground) 45%, transparent)",
+        color: "var(--foreground)",
+      }
+    : {}
+
   // When the same event lives on multiple calendars it's collapsed into one
   // tile, marked with a diagonal zebra in the other calendar's color so it reads
   // as "on more than one calendar" (Fantastical-style).
@@ -269,6 +283,8 @@ function WeekTimedEventImpl({
         }),
         // Multi-calendar zebra paints over the fill (behind the text).
         ...mergedZebra,
+        // Unassigned draft ghost wins over the faint calendar-tint draft style.
+        ...unassignedStyle,
       }}
       onMouseDown={draggable ? (e) => beginDrag("move", e) : isDraft ? undefined : beginBlockedDrag}
       onClick={

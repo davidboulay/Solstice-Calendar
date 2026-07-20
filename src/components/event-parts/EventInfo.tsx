@@ -21,11 +21,9 @@ import { cn } from "@/lib/utils"
 import { NotesInput } from "./inputs/NotesInput"
 import { RsvpBar } from "./inputs/RsvpBar"
 
-const Divider = () => (
-  <div className="my-2 opacity-75">
-    <hr />
-  </div>
-)
+// Full-bleed, subtle section separator (matches the clean sectioning in the
+// Fantastical reference — a hairline rather than a heavy rule).
+const Divider = () => <div className="-mx-2 my-2 border-t border-divider/70" />
 
 /** Read-only lines showing the event's time in each configured extra timezone. */
 function ExtraTimezoneTimes({ start, end }: { start: EventTime; end: EventTime }) {
