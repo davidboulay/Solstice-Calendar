@@ -161,11 +161,13 @@ function WeekTimedEventImpl({
     window.addEventListener("mouseup", onUp)
   }
 
-  // Cascade layout: each overlap depth indents from the left by a fixed percentage and
-  // extends to the right edge, so the earlier/outer event remains fully visible beneath.
-  const CASCADE_OFFSET_PCT = 15
-  const leftPercent = layout.column * CASCADE_OFFSET_PCT
-  const widthPercent = 100 - leftPercent
+  // Side-by-side columns (Fantastical/Google style): overlapping events split
+  // the width into equal, non-overlapping columns instead of cascading on top
+  // of each other. `column` is this event's slot; `totalColumns` is how many
+  // slots its collision group needs.
+  const cols = Math.max(1, layout.totalColumns)
+  const leftPercent = (layout.column / cols) * 100
+  const widthPercent = 100 / cols
 
   const highlighted = highlightedByParent || contextOpen
 
