@@ -15,7 +15,7 @@ import type { Calendar, EventAttendee, ResponseStatus } from "@/rpc/bindings"
 
 import { useSettings } from "@/contexts/SettingsContext"
 
-import { formatTimeInZone, getZoneDisplayName, type EventTime } from "@/lib/event-time"
+import { formatTimeInZone, getZoneAbbr, type EventTime } from "@/lib/event-time"
 import { cn } from "@/lib/utils"
 
 import { NotesInput } from "./inputs/NotesInput"
@@ -29,15 +29,15 @@ const Divider = () => (
 
 /** Read-only lines showing the event's time in each configured extra timezone. */
 function ExtraTimezoneTimes({ start, end }: { start: EventTime; end: EventTime }) {
-  const { timeFormat, extraTimezones, timezoneLabels } = useSettings()
+  const { timeFormat, extraTimezones } = useSettings()
   if (extraTimezones.length === 0) return null
 
   return (
     <div className="flex flex-col gap-0.5 pl-2 text-xs text-muted-foreground">
       {extraTimezones.map((tz) => (
         <div key={tz} className="flex items-center gap-2">
-          <span className="w-24 shrink-0 truncate" title={tz}>
-            {getZoneDisplayName(tz, timezoneLabels)}
+          <span className="shrink-0 font-medium" title={tz}>
+            {getZoneAbbr(tz)}
           </span>
           <span className="numerical">
             {formatTimeInZone(start, timeFormat, tz)} – {formatTimeInZone(end, timeFormat, tz)}

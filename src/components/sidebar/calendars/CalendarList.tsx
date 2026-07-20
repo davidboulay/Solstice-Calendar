@@ -103,7 +103,9 @@ export function CalendarList() {
                     isCollapsed && "-rotate-90",
                   )}
                 />
-                <span className="truncate">{accountNameOverrides[account] ?? account}</span>
+                <span className="truncate">
+                  {accountNameOverrides[account] ?? cals[0]?.email ?? account}
+                </span>
               </button>
             )}
             {!isCollapsed &&
