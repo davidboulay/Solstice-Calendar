@@ -43,7 +43,7 @@ export function PopoverEditEvent() {
       />
       <PopoverContent
         ref={contentRef}
-        className="w-[350px] max-h-[85vh] overflow-y-auto p-0 shadow-2xl"
+        className="flex w-[350px] max-h-[85vh] flex-col overflow-y-auto p-0 shadow-2xl"
         side="right"
         align="center"
         sideOffset={8}

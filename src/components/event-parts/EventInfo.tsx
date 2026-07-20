@@ -208,18 +208,20 @@ export function EventInfo({
         />
 
         <NotesInput value={description} onChange={onDescriptionChange} readOnly={readonly} />
-
-        {onRsvp && (
-          // Pinned to the bottom of the (scrollable) popover so you never have
-          // to scroll to see / change your response.
-          <div className="sticky bottom-0 -mx-2 mt-1 border-t border-divider/70 bg-background px-3 pb-2 pt-1.5">
-            <div className="pb-1 text-xs font-medium text-muted-foreground">
-              {isPendingInvite ? "Respond to invitation" : "My response"}
-            </div>
-            <RsvpBar status={userResponseStatus} onRsvp={onRsvp} />
-          </div>
-        )}
       </div>
+
+      {onRsvp && (
+        // Full-width footer pinned to the very bottom of the popover (mt-auto
+        // fills any slack, sticky keeps it in view when the body scrolls) so you
+        // never scroll to see / change your response, and its tint runs edge to
+        // edge to the bottom.
+        <div className="sticky bottom-0 mt-auto border-t border-divider/70 bg-background px-3 pb-2 pt-1.5">
+          <div className="pb-1 text-xs font-medium text-muted-foreground">
+            {isPendingInvite ? "Respond to invitation" : "My response"}
+          </div>
+          <RsvpBar status={userResponseStatus} onRsvp={onRsvp} />
+        </div>
+      )}
     </div>
   )
 }

@@ -156,7 +156,7 @@ export function CalendarList() {
                     </button>
                     <span
                       className={cn(
-                        "min-w-0 grow text-sm font-semibold truncate transition-colors",
+                        "min-w-0 grow text-sm font-medium truncate transition-colors",
                         isHidden ? "text-muted-foreground" : "text-foreground",
                       )}
                     >
