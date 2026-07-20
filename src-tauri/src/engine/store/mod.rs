@@ -83,6 +83,20 @@ fn migrate(conn: &Connection) {
         "ALTER TABLE calendars ADD COLUMN default_reminders TEXT NOT NULL DEFAULT '[]'",
         [],
     );
+
+    // Versioned one-time backfills. Bump TARGET and add an arm when the stored
+    // event shape changes in a way that needs a full re-fetch.
+    const TARGET: i64 = 1;
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap_or(0);
+    if version < 1 {
+        // v1: events predating reminder support have empty reminders in their
+        // payload. Clear sync cursors so the next sync re-fetches every event
+        // and re-maps it with reminders.
+        let _ = conn.execute("DELETE FROM sync_state", []);
+    }
+    if version < TARGET {
+        let _ = conn.execute_batch(&format!("PRAGMA user_version = {TARGET}"));
+    }
 }
 
 impl Store {

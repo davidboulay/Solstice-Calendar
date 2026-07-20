@@ -247,6 +247,12 @@ impl Engine {
     async fn sync_google_account(&self, account: &Account) -> Result<()> {
         use futures::stream::{self, StreamExt};
 
+        // Re-list calendars each sync so new/renamed calendars and, importantly,
+        // their defaultReminders stay current (used to resolve useDefault events).
+        if let Err(e) = self.refresh_calendars(account).await {
+            log::warn!("engine: refresh_calendars failed for {}: {e}", account.email);
+        }
+
         let client = GoogleClient::new(self.access_token(&account.id).await?);
         let calendars: Vec<Calendar> = self
             .store
