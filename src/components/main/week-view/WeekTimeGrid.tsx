@@ -899,7 +899,7 @@ export function WeekTimeGrid({
                     // Solid hour lines, plus a lighter line at each half hour.
                     backgroundImage: [
                       `repeating-linear-gradient(to bottom, transparent 0, transparent ${hourHeight - 1}px, var(--divider) ${hourHeight - 1}px, var(--divider) ${hourHeight}px)`,
-                      `repeating-linear-gradient(to bottom, transparent 0, transparent ${hourHeight / 2 - 0.5}px, color-mix(in srgb, var(--divider) 45%, transparent) ${hourHeight / 2 - 0.5}px, color-mix(in srgb, var(--divider) 45%, transparent) ${hourHeight / 2 + 0.5}px, transparent ${hourHeight / 2 + 0.5}px, transparent ${hourHeight}px)`,
+                      `repeating-linear-gradient(to bottom, transparent 0, transparent ${hourHeight / 2 - 0.5}px, color-mix(in srgb, var(--divider) 22%, transparent) ${hourHeight / 2 - 0.5}px, color-mix(in srgb, var(--divider) 22%, transparent) ${hourHeight / 2 + 0.5}px, transparent ${hourHeight / 2 + 0.5}px, transparent ${hourHeight}px)`,
                     ].join(", "),
                   } as React.CSSProperties
                 }
