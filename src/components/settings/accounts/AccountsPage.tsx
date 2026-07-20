@@ -16,6 +16,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { rpc } from "@/rpc"
 
 import { useCalendars } from "@/contexts/CalendarStateContext"
+import { useSettings } from "@/contexts/SettingsContext"
 
 import { useConnectProvider } from "@/hooks/useConnectProvider"
 import { getProviderDisplayName, getProviderIcon } from "@/lib/providers"
@@ -24,9 +25,17 @@ import { cn } from "@/lib/utils"
 import { PlusIcon } from "@/icons/plus"
 
 import { AddAccountModal, type ModalStep } from "./AddAccountModal"
+import { EngineAccounts } from "./EngineAccounts"
 import { beginProviderConnection } from "./provider-connection"
 
+/** The Accounts tab manages whichever source is active: the native engine (the
+ * default) or caldir (the fallback). */
 export function AccountsPage() {
+  const { engineEnabled } = useSettings()
+  return engineEnabled ? <EngineAccounts /> : <CaldirAccountsPage />
+}
+
+function CaldirAccountsPage() {
   const { calendars, reloadCalendars, accountNameOverrides, setAccountName } = useCalendars()
   const { connect } = useConnectProvider()
   const [showAddAccount, setShowAddAccount] = useState(false)
