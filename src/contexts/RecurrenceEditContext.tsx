@@ -3,13 +3,11 @@ import { toast } from "sonner"
 
 import { RecurrenceConfirmDialog } from "@/components/event-parts/RecurrenceConfirmDialog"
 
-import { rpc } from "@/rpc"
-
 import { useCalEvents } from "@/contexts/CalEventsContext"
 import { useSync } from "@/contexts/SyncContext"
 
 import { recurrenceToRpc, rpcToCalendarEvent, type CalendarEvent } from "@/lib/cal-events"
-import { getEventActiveSource } from "@/lib/cal-source"
+import { getEventActiveSource, splitSeriesActiveSource } from "@/lib/cal-source"
 import { addMinutes, instantForOrdering, wallclockTime, withWallclockTime } from "@/lib/event-time"
 import { toRpcEventTime } from "@/lib/event-time/rpc"
 import { updateAndSyncEvent } from "@/lib/save-event"
@@ -117,19 +115,30 @@ export function RecurrenceEditProvider({ children }: { children: ReactNode }) {
   const handleApplyToFuture = async () => {
     if (!pendingEdit) return
     const { current } = pendingEdit
-    if (!current.recurring_event_id || !current.master_recurrence) {
+    if (!current.recurring_event_id) {
       closeDialog()
       return
     }
     closeDialog()
 
     try {
-      const newMasterRpc = await rpc.caldir.split_recurring_series_at({
+      // The ongoing recurrence rule for the new series comes from the master.
+      // Engine occurrences don't carry it inline, so fetch the master (its
+      // own master_recurrence falls back to the occurrence's when present).
+      const masterRpc = await getEventActiveSource(
+        current.calendar_slug,
+        current.recurring_event_id,
+      )
+      const masterRecurrence =
+        (masterRpc && rpcToCalendarEvent(masterRpc).master_recurrence) ?? current.master_recurrence
+      if (!masterRecurrence) return
+
+      const newMasterRpc = await splitSeriesActiveSource({
         calendar_slug: current.calendar_slug,
         master_uid: current.recurring_event_id,
         split_start: toRpcEventTime(current.start),
         split_end: toRpcEventTime(current.end),
-        new_recurrence: recurrenceToRpc(current.master_recurrence),
+        new_recurrence: recurrenceToRpc(masterRecurrence),
       })
 
       const newMaster = rpcToCalendarEvent(newMasterRpc)

@@ -11,7 +11,9 @@ use tauri::{AppHandle, Runtime};
 
 use crate::engine::model::{CalendarId, Provider};
 use crate::engine::normalize::to_rpc_event;
-use crate::routes::caldir::types::{CalendarEvent, CreateEventInput, UpdateEventInput};
+use crate::routes::caldir::types::{
+    CalendarEvent, CreateEventInput, SplitRecurringSeriesInput, UpdateEventInput,
+};
 use crate::routes::TauResult;
 use rencal_config::RencalConfig;
 
@@ -62,6 +64,8 @@ pub trait EngineApi {
     async fn delete_event(calendar_slug: String, event_id: String) -> TauResult<()>;
     // Fetch one event (with its recurrence) — used to edit a whole series.
     async fn get_event(calendar_slug: String, event_id: String) -> TauResult<Option<CalendarEvent>>;
+    // "This and future events": split the series at an occurrence.
+    async fn split_recurring_series_at(input: SplitRecurringSeriesInput) -> TauResult<CalendarEvent>;
     async fn rsvp(calendar_slug: String, event_id: String, response: String) -> TauResult<()>;
     // Upcoming events where the account's own attendee entry is still
     // needs-action — the pending-invitation list for the badge/tray dot.
@@ -204,6 +208,17 @@ impl EngineApi for EngineApiImpl {
         crate::engine::engine()
             .map_err(|e| e.to_string())?
             .get_event(&calendar_slug, &event_id)
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    async fn split_recurring_series_at(
+        self,
+        input: SplitRecurringSeriesInput,
+    ) -> TauResult<CalendarEvent> {
+        crate::engine::engine()
+            .map_err(|e| e.to_string())?
+            .split_recurring_series_at(input)
             .await
             .map_err(|e| e.to_string())
     }

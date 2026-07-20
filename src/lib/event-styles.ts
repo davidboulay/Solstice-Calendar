@@ -116,10 +116,13 @@ export function getEventBlockStyle({
   // No reply yet (needs-action): keep the normal fill but lay a zebra/striped
   // pattern over it so it stands out as awaiting a response.
   if (isPending) {
+    // Awaiting a response: neutral gray fill (theme-aware) with muted text. The
+    // calendar-colored accent bar is drawn separately, so the tile still reads
+    // as "this calendar, but unconfirmed" — matching Fantastical. (Distinct
+    // from the multi-calendar zebra.)
     return {
-      backgroundColor,
-      color: textColor,
-      backgroundImage: `repeating-linear-gradient(45deg, color-mix(in srgb, ${borderColor} 35%, transparent) 0, color-mix(in srgb, ${borderColor} 35%, transparent) 4px, transparent 4px, transparent 8px)`,
+      backgroundColor: "color-mix(in srgb, var(--foreground) 8%, var(--background))",
+      color: "var(--muted-foreground)",
     }
   }
 

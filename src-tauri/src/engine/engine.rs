@@ -9,6 +9,7 @@ use std::path::Path;
 
 use anyhow::{anyhow, Result};
 use chrono::{Duration, Utc};
+use serde_json::json;
 
 use super::caldav::client::CalDavClient;
 use super::caldav::{ical, recur};
@@ -21,7 +22,10 @@ use super::store::Store;
 use super::sync::{advance_cursor, clear_cursor_for_full_resync, reconcile_events};
 use super::write;
 use crate::google_meet;
-use crate::routes::caldir::types::{CalendarEvent, CreateEventInput, RpcRecurrence, UpdateEventInput};
+use crate::routes::caldir::types::{
+    CalendarEvent, CreateEventInput, RpcEventTime, RpcRecurrence, SplitRecurringSeriesInput,
+    UpdateEventInput,
+};
 
 /// How far back/forward the initial (tokenless) sync window reaches. Subsequent
 /// syncs are incremental via the stored syncToken, so this cost is paid once.
@@ -521,6 +525,63 @@ impl Engine {
         Ok(Some(ev))
     }
 
+    /// "This and future events": truncate the original series to end before
+    /// `split_start`, then create a new series starting there. Returns the new
+    /// master (the caller applies the edited fields to it). Google only for now.
+    pub async fn split_recurring_series_at(
+        &self,
+        input: SplitRecurringSeriesInput,
+    ) -> Result<CalendarEvent> {
+        let cal = self.calendar_by_slug(&input.calendar_slug)?;
+        let account = self.account_of(&cal)?;
+        let Provider::Google = account.provider else {
+            return Err(anyhow!("series split isn't supported for this provider yet"));
+        };
+        let client = GoogleClient::new(self.access_token(&account.id).await?);
+
+        // Read the master for its content + current RRULE.
+        let master = client.get_event(&cal.remote_id, &input.master_uid).await?;
+        let orig_rrule = google_recurrence(&master).map(|r| r.rrule).unwrap_or_default();
+
+        // 1. Truncate the original: stop it one second before the split.
+        let until = until_stamp_before(&input.split_start);
+        let truncated = rrule_with_until(&orig_rrule, &until);
+        client
+            .patch_event(
+                &cal.remote_id,
+                &input.master_uid,
+                &json!({ "recurrence": [format!("RRULE:{truncated}")] }),
+            )
+            .await?;
+
+        // 2. Create the new going-forward series at the split, copying content.
+        let mut body = json!({
+            "summary": master["summary"],
+            "start": write::google_time(&input.split_start),
+            "end": write::google_time(&input.split_end),
+        });
+        if let Some(d) = master["description"].as_str() {
+            body["description"] = json!(d);
+        }
+        if let Some(l) = master["location"].as_str() {
+            body["location"] = json!(l);
+        }
+        if let Some(att) = master["attendees"].as_array() {
+            body["attendees"] = json!(att);
+        }
+        if let Some(rrule) = input.new_recurrence.as_ref().map(|r| r.rrule.as_str()) {
+            body["recurrence"] = json!([format!("RRULE:{rrule}")]);
+        }
+        let created = client.insert_event(&cal.remote_id, &body).await?;
+
+        let rec = super::google::api::map_event(&created, &cal.id, &cal.default_reminders)
+            .ok_or_else(|| anyhow!("could not map new series master"))?;
+        let mut ev = to_rpc_event(&rec, &cal.id.0);
+        ev.recurrence = google_recurrence(&created);
+        ev.master_recurrence = ev.recurrence.clone();
+        Ok(ev)
+    }
+
     // --- lookups ---------------------------------------------------------
 
     fn calendar_by_slug(&self, slug: &str) -> Result<Calendar> {
@@ -617,6 +678,56 @@ fn update_to_create(input: &UpdateEventInput, calendar_slug: &str) -> CreateEven
         // (A cross-calendar move recreates the event and preserves this too.)
         create_google_meet: input.create_google_meet,
     }
+}
+
+/// UTC iCal stamp for the instant one second before `t` — the `UNTIL` bound so
+/// the truncated series ends just before the split occurrence.
+fn until_stamp_before(t: &RpcEventTime) -> String {
+    use chrono::{NaiveDate, NaiveDateTime, TimeZone};
+    let one_sec = Duration::seconds(1);
+    match t {
+        RpcEventTime::DatetimeUtc { instant } => chrono::DateTime::parse_from_rfc3339(instant)
+            .ok()
+            .map(|dt| (dt.with_timezone(&Utc) - one_sec).format("%Y%m%dT%H%M%SZ").to_string())
+            .unwrap_or_default(),
+        RpcEventTime::DatetimeZoned { wallclock, tzid } => {
+            NaiveDateTime::parse_from_str(wallclock, "%Y-%m-%dT%H:%M:%S")
+                .ok()
+                .and_then(|naive| {
+                    tzid.parse::<chrono_tz::Tz>()
+                        .ok()
+                        .and_then(|tz| tz.from_local_datetime(&naive).single())
+                })
+                .map(|dt| (dt.with_timezone(&Utc) - one_sec).format("%Y%m%dT%H%M%SZ").to_string())
+                .unwrap_or_default()
+        }
+        RpcEventTime::DatetimeFloating { wallclock } => {
+            NaiveDateTime::parse_from_str(wallclock, "%Y-%m-%dT%H:%M:%S")
+                .ok()
+                .map(|naive| (Utc.from_utc_datetime(&naive) - one_sec).format("%Y%m%dT%H%M%SZ").to_string())
+                .unwrap_or_default()
+        }
+        RpcEventTime::Date { date } => NaiveDate::parse_from_str(date, "%Y-%m-%d")
+            .ok()
+            .map(|d| (d - Duration::days(1)).format("%Y%m%d").to_string())
+            .unwrap_or_default(),
+    }
+}
+
+/// Replace any UNTIL/COUNT in an RRULE with a fresh `UNTIL=<stamp>`.
+fn rrule_with_until(rrule: &str, until: &str) -> String {
+    let mut parts: Vec<String> = rrule
+        .split(';')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .filter(|s| {
+            let up = s.to_ascii_uppercase();
+            !up.starts_with("UNTIL=") && !up.starts_with("COUNT=")
+        })
+        .map(str::to_string)
+        .collect();
+    parts.push(format!("UNTIL={until}"));
+    parts.join(";")
 }
 
 /// Extract the RRULE from a Google event's `recurrence` array (the frontend

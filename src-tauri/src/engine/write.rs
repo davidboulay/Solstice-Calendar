@@ -55,7 +55,7 @@ pub fn google_event_body(input: &CreateEventInput) -> Value {
     body
 }
 
-fn google_time(t: &RpcEventTime) -> Value {
+pub fn google_time(t: &RpcEventTime) -> Value {
     match t {
         RpcEventTime::Date { date } => json!({ "date": date }),
         RpcEventTime::DatetimeUtc { instant } => json!({ "dateTime": instant }),

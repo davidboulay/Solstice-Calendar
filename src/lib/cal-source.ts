@@ -5,6 +5,7 @@ import type {
   Calendar,
   CalendarEvent as RpcCalendarEvent,
   CreateEventInput,
+  SplitRecurringSeriesInput,
   UpdateEventInput,
 } from "@/rpc/bindings"
 
@@ -125,6 +126,15 @@ export async function getEventActiveSource(
 ): Promise<RpcCalendarEvent | null> {
   if (isEngineEnabled()) return rpc.engine.get_event(calendarSlug, eventId)
   return rpc.caldir.get_event(calendarSlug, eventId)
+}
+
+/** Split a recurring series at an occurrence ("this and future events"),
+ * returning the new going-forward master. */
+export async function splitSeriesActiveSource(
+  input: SplitRecurringSeriesInput,
+): Promise<RpcCalendarEvent> {
+  if (isEngineEnabled()) return rpc.engine.split_recurring_series_at(input)
+  return rpc.caldir.split_recurring_series_at(input)
 }
 
 /** Delete a whole recurring series. The engine deletes the master resource,
