@@ -227,6 +227,26 @@ impl Store {
         Ok(())
     }
 
+    /// Remove an account's calendars that aren't in `keep` — i.e. calendars the
+    /// provider no longer returns (deleted/unsubscribed server-side). Their
+    /// events, sync state, and outbox rows cascade away. No-op when `keep` is
+    /// empty, to avoid wiping everything on a transient empty listing.
+    pub fn remove_calendars_not_in(&self, account_id: &AccountId, keep: &[CalendarId]) -> Result<()> {
+        if keep.is_empty() {
+            return Ok(());
+        }
+        let placeholders = keep.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+        let sql =
+            format!("DELETE FROM calendars WHERE account_id = ? AND id NOT IN ({placeholders})");
+        let mut args: Vec<&dyn rusqlite::ToSql> = Vec::with_capacity(keep.len() + 1);
+        args.push(&account_id.0);
+        for k in keep {
+            args.push(&k.0);
+        }
+        self.lock().execute(&sql, args.as_slice())?;
+        Ok(())
+    }
+
     // --- events ----------------------------------------------------------
 
     pub fn upsert_event(&self, e: &EventRecord) -> Result<()> {

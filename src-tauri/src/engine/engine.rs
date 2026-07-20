@@ -129,9 +129,11 @@ impl Engine {
             return Ok(());
         }
         let client = GoogleClient::new(self.access_token(&account.id).await?);
+        let mut kept: Vec<CalendarId> = Vec::new();
         for rc in client.list_calendars().await? {
+            let id = CalendarId(format!("{}::{}", account.id.0, rc.remote_id));
             self.store.upsert_calendar(&Calendar {
-                id: CalendarId(format!("{}::{}", account.id.0, rc.remote_id)),
+                id: id.clone(),
                 account_id: account.id.clone(),
                 remote_id: rc.remote_id,
                 name: rc.name,
@@ -140,7 +142,11 @@ impl Engine {
                 selected: true,
                 default_reminders: rc.default_reminders,
             })?;
+            kept.push(id);
         }
+        // Drop calendars the account no longer has (deleted/unsubscribed on
+        // Google); their events cascade away.
+        self.store.remove_calendars_not_in(&account.id, &kept)?;
         Ok(())
     }
 
