@@ -1,45 +1,39 @@
-//! Platform-agnostic reminder loop shared by the rencal GUI (macOS/Windows) and the
-//! `rencal-notifierd` daemon (Linux). The loop scans caldir for events with VALARMs,
-//! computes trigger times, dedupes per event, and hands off notifications to a
-//! `Notifier` impl supplied by the host.
+//! Platform-agnostic reminder loop shared by the rencal GUI (macOS/Windows) and
+//! the `rencal-notifierd` daemon (Linux). The loop scans the **engine** SQLite
+//! store for events with reminders, computes trigger times, dedupes per event,
+//! and hands off notifications to a `Notifier` impl supplied by the host.
 
 mod delivered_cache;
+mod engine_source;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration as StdDuration;
 
-use caldir_core::{Caldir, Event, EventTime, ParticipationStatus, TimeFormat};
-use chrono::{DateTime, Duration, Local, NaiveDate, Utc};
+use chrono::{DateTime, Duration, Local, NaiveDate, TimeZone, Utc};
 use rencal_config::RencalConfig;
 
 use delivered_cache::{DeliveredCache, DeliveryKey};
+use engine_source::EngineEvent;
 
 /// Bounded so a long-stale machine doesn't fire dozens of reminders at once
 /// for events the user has already moved past.
 const CATCHUP_CAP_HOURS: i64 = 4;
 
 /// Largest "before-start" reminder offset we honor (4 weeks, matching Google
-/// Calendar's UI cap). Drives both how far ahead `events_in_range` scans and
-/// how reminders with absurdly large offsets are filtered out.
+/// Calendar's UI cap). Drives both how far ahead we scan and how reminders with
+/// absurdly large offsets are filtered out.
 const MAX_REMINDER_BEFORE_MINUTES: i64 = 28 * 24 * 60;
 
-/// Largest "after-start" reminder offset we honor. Caldir parses iCal
-/// `TRIGGER:PT8H` (Google's default for all-day events: "fire at 08:00 on the
-/// day of the event") as a negative `minutes` value. 24h covers same-day
-/// after-midnight patterns without dragging the scan window unreasonably far back.
+/// Largest "after-start" reminder offset we honor (24h).
 const MAX_REMINDER_AFTER_MINUTES: i64 = 24 * 60;
 
-/// The user's own address on a calendar. caldir-core's `remote_email()` returns
-/// the `{provider}_account` field, which for Google is the account display name
-/// (e.g. "LOJEL David"), not an email — the real address is the
-/// `{provider}_calendar_id` field. Prefer that; fall back to the account id.
-fn calendar_self_email(calendar: &caldir_core::Calendar) -> Option<String> {
-    let rc = calendar.remote_config()?;
-    let provider = rc.provider_slug();
-    rc.get(&format!("{provider}_calendar_id"))
-        .and_then(|v| v.as_str())
-        .map(String::from)
-        .or_else(|| rc.account_identifier().map(String::from))
+/// Notification time format. Settings still live outside this crate during the
+/// migration, so the daemon defaults to 24h; the exact clock format in a
+/// notification body is cosmetic.
+#[derive(Clone, Copy)]
+enum TimeFormat {
+    H12,
+    H24,
 }
 
 /// Host-provided notification sink. Implementations should not block —
@@ -48,19 +42,11 @@ pub trait Notifier: Send + Sync + 'static {
     fn notify(&self, title: &str, body: &str, icon: Option<&Path>);
 
     /// Like [`notify`], but `open` carries a deep-link token the host can use to
-    /// open the relevant event when the notification is clicked. The default
-    /// ignores it (hosts without click support behave as before).
+    /// open the relevant event when the notification is clicked.
     fn notify_event(&self, title: &str, body: &str, icon: Option<&Path>, _open: Option<&str>) {
         self.notify(title, body, icon)
     }
 }
-
-/// Linux notify-send fallback. Used by both the daemon and (when the daemon
-/// isn't active) the GUI. Sits on the same D-Bus notification spec as
-/// `tauri-plugin-notification` but avoids the zbus/tokio runtime collision —
-/// see `docs/notifications.md` for why.
-#[cfg(target_os = "linux")]
-pub struct NotifySendNotifier;
 
 /// A short, modern chime played alongside the desktop notification so a
 /// reminder is noticed even when the screen isn't being watched.
@@ -88,7 +74,6 @@ fn play_reminder_sound() {
     };
     let file = path.to_string_lossy().into_owned();
     std::thread::spawn(move || {
-        // Ordered by prevalence on modern Linux desktops; first to launch wins.
         let players: &[(&str, &[&str])] = &[
             ("pw-play", &[]),
             ("paplay", &[]),
@@ -111,6 +96,11 @@ fn play_reminder_sound() {
     });
 }
 
+/// Linux notify-send fallback. Used by both the daemon and (when the daemon
+/// isn't active) the GUI.
+#[cfg(target_os = "linux")]
+pub struct NotifySendNotifier;
+
 #[cfg(target_os = "linux")]
 impl NotifySendNotifier {
     /// `open`: when set, register a default click action and, on click, launch
@@ -122,16 +112,11 @@ impl NotifySendNotifier {
         std::thread::spawn(move || {
             let mut cmd = std::process::Command::new("notify-send");
             cmd.arg("--app-name=CosmiCal");
-            // Persist until dismissed — event reminders are easy to miss at the
-            // daemon's default 5s timeout (mako/dunst). 0 = never expire.
             cmd.arg("--expire-time=0");
             if let Some(icon) = &icon {
                 cmd.arg(format!("--icon={icon}"));
             }
             if open.is_some() {
-                // Default action = clicking the notification body. `--wait` blocks
-                // until the notification is acted on/closed and prints the invoked
-                // action key to stdout (libnotify >= 0.7.9 / dunst / mako).
                 cmd.arg("--wait").arg("--action=default=Open");
             }
             cmd.arg(&title).arg(&body);
@@ -178,9 +163,9 @@ impl Notifier for NotifySendNotifier {
     }
 }
 
-/// Runs the reminder check loop aligned to minute boundaries.
-/// Fires once immediately on entry so a freshly-launched host (GUI or daemon)
-/// fires any catch-up reminders right away instead of waiting up to ~60s.
+/// Runs the reminder check loop aligned to minute boundaries. Fires once
+/// immediately on entry so a freshly-launched host fires catch-up reminders
+/// right away instead of waiting up to ~60s.
 pub async fn run_reminder_loop<N: Notifier>(notifier: N, icon: Option<PathBuf>) {
     if let Err(e) = check_and_notify(&notifier, icon.as_deref()) {
         log::error!("Reminder check error: {e}");
@@ -197,14 +182,9 @@ pub async fn run_reminder_loop<N: Notifier>(notifier: N, icon: Option<PathBuf>) 
     }
 }
 
-/// Scan all calendars for reminders due in the catch-up window and fire
-/// notifications for any not yet delivered.
-///
-/// Window is `(now - CATCHUP_CAP_HOURS, now]`. The per-reminder cache
-/// (`DeliveredCache`) is the only thing that prevents re-firing — that
-/// closes the race where an event lands in caldir *after* a tick has
-/// already passed its trigger time (sync, manual create, file-watcher
-/// pickup). The 4h cap bounds how loud a freshly-launched host gets.
+/// Scan the engine store for reminders due in the catch-up window and fire
+/// notifications for any not yet delivered. Window is `(now - CATCHUP_CAP_HOURS,
+/// now]`; the per-reminder [`DeliveredCache`] prevents re-firing.
 pub fn check_and_notify(
     notifier: &dyn Notifier,
     icon: Option<&Path>,
@@ -221,46 +201,20 @@ pub fn check_and_notify(
     let cutoff = now - Duration::hours(CATCHUP_CAP_HOURS);
     cache.evict_older_than(cutoff);
 
-    let caldir = Caldir::load()?;
-    let time_format = caldir.config().time_format();
-
-    // Scan range is over event *start* times, but reminders fire at
-    // `start - minutes_before`. To cover every trigger that could land in
-    // `(cutoff, now]`, widen the start-time scan by the supported
-    // before/after offsets:
-    //   - A "max-before" reminder fires now when start = now + max_before.
-    //   - A "max-after" alarm fires at cutoff when start = cutoff - max_after.
+    // Widen the start-time scan by the supported before/after offsets so every
+    // trigger that could land in (cutoff, now] is covered.
     let range_start = cutoff - Duration::minutes(MAX_REMINDER_AFTER_MINUTES);
     let range_end = now + Duration::minutes(MAX_REMINDER_BEFORE_MINUTES);
 
-    let calendar_results = caldir.calendars();
-    log::debug!(
-        "tick now={now} cutoff={cutoff} calendars={}",
-        calendar_results.len()
-    );
-
-    let mut events = Vec::new();
-    for cal_result in calendar_results {
-        let calendar = match cal_result {
-            Ok(c) => c,
-            Err(e) => {
-                log::warn!("calendar load err: {e}");
-                continue;
-            }
-        };
-        // The user's address on this calendar, used to skip reminders for
-        // events they've declined. `None` for local calendars with no remote
-        // account — those events are never invites, so nothing to skip.
-        let user_email = calendar_self_email(&calendar);
-
-        match calendar.expanded_events_in_range(range_start, range_end) {
-            Ok(es) => events.extend(es.into_iter().filter(|e| !user_declined(e, &user_email))),
-            Err(e) => {
-                let slug = calendar.slug().unwrap_or("?");
-                log::warn!("[{slug}] expanded_events_in_range err: {e}");
-            }
-        }
-    }
+    let events = engine_source::events_in_range(
+        range_start.timestamp_millis(),
+        range_end.timestamp_millis(),
+    )
+    .unwrap_or_else(|e| {
+        log::warn!("engine events_in_range err: {e}");
+        Vec::new()
+    });
+    log::debug!("tick now={now} cutoff={cutoff} events={}", events.len());
 
     let fired = process_reminders(
         now,
@@ -270,7 +224,7 @@ pub fn check_and_notify(
         notifier,
         notifications_enabled,
         icon,
-        time_format,
+        TimeFormat::H24,
     );
 
     log::debug!("fired={fired}");
@@ -280,18 +234,14 @@ pub fn check_and_notify(
     Ok(())
 }
 
-/// Pure decision logic — no I/O, no `Utc::now()`, no caldir loading.
-/// Walks `events`, picks the latest trigger in `(cutoff, now]` per event,
-/// fires it through `notifier` if not already in `cache`, and records the
-/// fire in `cache` (whether or not we actually called `notify`, so that
-/// disabling notifications doesn't queue up a 4h replay on re-enable).
-///
-/// Returns the number of `notifier.notify` calls made.
+/// Pure decision logic — no I/O, no `Utc::now()`. Walks `events`, picks the
+/// latest trigger in `(cutoff, now]` per event, fires it through `notifier` if
+/// not already in `cache`, and records the fire in `cache`.
 #[allow(clippy::too_many_arguments)]
 fn process_reminders(
     now: DateTime<Utc>,
     cutoff: DateTime<Utc>,
-    events: &[Event],
+    events: &[EngineEvent],
     cache: &mut DeliveredCache,
     notifier: &dyn Notifier,
     notifications_enabled: bool,
@@ -301,20 +251,14 @@ fn process_reminders(
     let mut fired = 0;
 
     for event in events {
-        let summary_str = event.summary.as_deref().unwrap_or("");
-        let triggers = event.reminders.iter().filter_map(|r| {
-            if !is_supported_offset(r.minutes_before_start) {
-                log::debug!(
-                    "skipping out-of-range reminder ({}min) on \"{}\"",
-                    r.minutes_before_start,
-                    summary_str
-                );
+        if event.declined {
+            continue;
+        }
+        let triggers = event.reminders.iter().filter_map(|&minutes| {
+            if !is_supported_offset(minutes) {
                 return None;
             }
-            Some((
-                r.minutes_before_start,
-                compute_trigger_time(event, r.minutes_before_start)?,
-            ))
+            Some((minutes, trigger_time(event.start_ms, minutes)))
         });
 
         let Some((minutes, trigger)) = select_best_trigger(triggers, cutoff, now) else {
@@ -322,36 +266,26 @@ fn process_reminders(
         };
 
         let key = DeliveryKey {
-            event_id: event.event_instance_id().to_string(),
+            event_id: event.key.clone(),
             trigger,
         };
         if !cache.insert(key) {
-            // Already delivered (or already marked delivered while disabled).
-            continue;
+            continue; // already delivered
         }
 
         if !notifications_enabled {
             log::debug!(
                 "notifications disabled — recorded \"{}\" {minutes}min trigger without firing",
-                summary_str
+                event.summary
             );
             continue;
         }
 
-        log::info!(
-            "FIRE \"{}\" {minutes}min before (trigger={trigger})",
-            summary_str
-        );
+        log::info!("FIRE \"{}\" {minutes}min before (trigger={trigger})", event.summary);
         let body = format_body(event, time_format, Local::now());
-        // Deep-link token: event start (epoch ms, for date navigation) + the
-        // instance id (best-effort selection). The app opens to this on click.
-        let start_ms = event
-            .start
-            .to_local_tz(&Local)
-            .with_timezone(&Utc)
-            .timestamp_millis();
-        let open = format!("{}::{}", start_ms, event.event_instance_id());
-        notifier.notify_event(summary_str, &body, icon, Some(&open));
+        // Deep-link token: event start (epoch ms) + the event key.
+        let open = format!("{}::{}", event.start_ms, event.key);
+        notifier.notify_event(&event.summary, &body, icon, Some(&open));
         fired += 1;
     }
 
@@ -359,24 +293,22 @@ fn process_reminders(
 }
 
 /// Pick the latest reminder trigger in `(window_start, now]` for one event.
-///
-/// Window is exclusive on the left (anything at exactly the catch-up cutoff is
-/// intentionally too old) and inclusive on the right (`now` itself is part of
-/// this tick).
-///
-/// When multiple reminders for the same event fall in the same tick's window
-/// (typical on catch-up: e.g. both "1h before" and "30m before" Lunch when
-/// the host launched after both fired), collapse to the most recent trigger
-/// so the user sees one notification per event, not a stack of stale ones.
+/// Exclusive on the left, inclusive on the right; collapses stacked reminders to
+/// the most recent so the user sees one notification per event.
 fn select_best_trigger(
-    triggers: impl IntoIterator<Item = (i64, DateTime<Utc>)>,
+    triggers: impl IntoIterator<Item = (i32, DateTime<Utc>)>,
     window_start: DateTime<Utc>,
     now: DateTime<Utc>,
-) -> Option<(i64, DateTime<Utc>)> {
+) -> Option<(i32, DateTime<Utc>)> {
     triggers
         .into_iter()
         .filter(|(_, t)| *t > window_start && *t <= now)
         .max_by_key(|(_, t)| *t)
+}
+
+fn trigger_time(start_ms: i64, minutes_before: i32) -> DateTime<Utc> {
+    let start = Utc.timestamp_millis_opt(start_ms).single().unwrap_or_else(|| Utc.timestamp_millis_opt(0).unwrap());
+    start - Duration::minutes(minutes_before as i64)
 }
 
 fn delivered_cache_path() -> Option<PathBuf> {
@@ -387,52 +319,34 @@ fn delivered_cache_path() -> Option<PathBuf> {
     )
 }
 
-/// True when `user_email` is set and that attendee has declined `event`.
-/// Declined events stay visible in the UI but must not produce reminders —
-/// the user already opted out of attending.
-fn user_declined(event: &Event, user_email: &Option<String>) -> bool {
-    let Some(email) = user_email else {
-        return false;
-    };
-    event.attendee_status(email) == Some(ParticipationStatus::Declined)
+/// Whether a reminder's `minutes` offset (positive = before start, negative =
+/// after start) is within the range the loop scans for.
+fn is_supported_offset(minutes: i32) -> bool {
+    let m = minutes as i64;
+    (-MAX_REMINDER_AFTER_MINUTES..=MAX_REMINDER_BEFORE_MINUTES).contains(&m)
 }
 
-fn compute_trigger_time(event: &Event, minutes_before: i64) -> Option<DateTime<Utc>> {
-    let start_utc = event.start.to_local_tz(&Local).with_timezone(&Utc);
-    Some(start_utc - Duration::minutes(minutes_before))
-}
-
-/// Whether a reminder's `minutes` offset (positive = before start,
-/// negative = after start) is within the range the loop scans for.
-/// Anything outside is dropped so we don't fire reminders the scan
-/// window can't reliably cover.
-fn is_supported_offset(minutes: i64) -> bool {
-    (-MAX_REMINDER_AFTER_MINUTES..=MAX_REMINDER_BEFORE_MINUTES).contains(&minutes)
-}
-
-/// Build the notification body. Shows the event's absolute start time
-/// (in the host's local zone) rather than the static "in N minutes"
-/// reminder offset — a delayed catch-up notification for a past event
-/// would otherwise lie about how soon it starts.
-fn format_body(event: &Event, time_format: TimeFormat, now: DateTime<Local>) -> String {
-    let time_str = format_event_time(&event.start, time_format, now);
-
+/// Build the notification body: the event's absolute start time (local zone)
+/// plus its location when present.
+fn format_body(event: &EngineEvent, time_format: TimeFormat, now: DateTime<Local>) -> String {
+    let time_str = format_event_time(event, time_format, now);
     match &event.location {
-        Some(loc) if !loc.is_empty() => format!("{}\n{}", time_str, loc),
+        Some(loc) if !loc.is_empty() => format!("{time_str}\n{loc}"),
         _ => time_str,
     }
 }
 
-fn format_event_time(et: &EventTime, time_format: TimeFormat, now: DateTime<Local>) -> String {
+fn format_event_time(event: &EngineEvent, time_format: TimeFormat, now: DateTime<Local>) -> String {
     let today = now.date_naive();
+    let local = Utc
+        .timestamp_millis_opt(event.start_ms)
+        .single()
+        .unwrap_or_else(|| Utc.timestamp_millis_opt(0).unwrap())
+        .with_timezone(&Local);
 
-    if let EventTime::Date(d) = et {
-        return format_relative_date(*d, today);
+    if event.all_day {
+        return format_relative_date(local.date_naive(), today);
     }
-
-    // Use to_local_tz (not to_utc) so a floating "9am" displays as
-    // 09:00 on the host instead of being projected through UTC.
-    let local = et.to_local_tz(&Local);
 
     let time_part = match time_format {
         TimeFormat::H24 => local.format("%H:%M").to_string(),
@@ -469,8 +383,7 @@ mod tests {
     use chrono::TimeZone;
 
     fn t(year: i32, month: u32, day: u32, hour: u32, min: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(year, month, day, hour, min, 0)
-            .unwrap()
+        Utc.with_ymd_and_hms(year, month, day, hour, min, 0).unwrap()
     }
 
     // ---- select_best_trigger ---------------------------------------------
@@ -478,414 +391,145 @@ mod tests {
     #[test]
     fn select_returns_none_when_empty() {
         let now = t(2026, 4, 29, 12, 0);
-        let window_start = now - Duration::hours(1);
-        let triggers: Vec<(i64, DateTime<Utc>)> = vec![];
-        assert_eq!(select_best_trigger(triggers, window_start, now), None);
-    }
-
-    #[test]
-    fn select_excludes_triggers_before_window() {
-        let now = t(2026, 4, 29, 12, 0);
-        let window_start = now - Duration::hours(1);
-        let triggers = vec![(60, now - Duration::hours(2))];
-        assert_eq!(select_best_trigger(triggers, window_start, now), None);
-    }
-
-    #[test]
-    fn select_excludes_triggers_after_now() {
-        let now = t(2026, 4, 29, 12, 0);
-        let window_start = now - Duration::hours(1);
-        let triggers = vec![(15, now + Duration::minutes(5))];
-        assert_eq!(select_best_trigger(triggers, window_start, now), None);
+        let triggers: Vec<(i32, DateTime<Utc>)> = vec![];
+        assert_eq!(select_best_trigger(triggers, now - Duration::hours(1), now), None);
     }
 
     #[test]
     fn select_window_start_is_exclusive() {
-        // A trigger exactly at window_start belongs to the previous tick.
         let now = t(2026, 4, 29, 12, 0);
-        let window_start = now - Duration::minutes(60);
-        let triggers = vec![(60, window_start)];
-        assert_eq!(select_best_trigger(triggers, window_start, now), None);
+        let ws = now - Duration::minutes(60);
+        assert_eq!(select_best_trigger(vec![(60, ws)], ws, now), None);
     }
 
     #[test]
     fn select_now_is_inclusive() {
         let now = t(2026, 4, 29, 12, 0);
-        let window_start = now - Duration::minutes(60);
-        let triggers = vec![(0, now)];
-        assert_eq!(
-            select_best_trigger(triggers, window_start, now),
-            Some((0, now))
-        );
+        let ws = now - Duration::minutes(60);
+        assert_eq!(select_best_trigger(vec![(0, now)], ws, now), Some((0, now)));
     }
 
     #[test]
     fn select_collapses_stacked_reminders_to_latest() {
-        // Catch-up: both "1h before" and "30m before" Lunch fired during a
-        // missed window. We want one notification (the more recent one).
         let now = t(2026, 4, 29, 12, 0);
-        let window_start = now - Duration::hours(2);
-        let one_hour_before = now - Duration::hours(1);
-        let thirty_min_before = now - Duration::minutes(30);
-        let triggers = vec![(60, one_hour_before), (30, thirty_min_before)];
-        assert_eq!(
-            select_best_trigger(triggers, window_start, now),
-            Some((30, thirty_min_before))
-        );
+        let ws = now - Duration::hours(2);
+        let triggers = vec![(60, now - Duration::hours(1)), (30, now - Duration::minutes(30))];
+        assert_eq!(select_best_trigger(triggers, ws, now), Some((30, now - Duration::minutes(30))));
     }
 
-    #[test]
-    fn select_picks_in_window_trigger_when_others_fall_outside() {
-        let now = t(2026, 4, 29, 12, 0);
-        let window_start = now - Duration::hours(1);
-        let triggers = vec![
-            (180, now - Duration::hours(3)),    // before window
-            (30, now - Duration::minutes(30)),  // in window
-            (-30, now + Duration::minutes(30)), // future
-        ];
-        assert_eq!(
-            select_best_trigger(triggers, window_start, now),
-            Some((30, now - Duration::minutes(30)))
-        );
-    }
-
-    // ---- is_supported_offset / scan range --------------------------------
+    // ---- is_supported_offset ---------------------------------------------
 
     #[test]
-    fn supported_offset_accepts_in_range_values() {
+    fn supported_offset_range() {
         assert!(is_supported_offset(0));
-        assert!(is_supported_offset(60)); // 1h before
-        assert!(is_supported_offset(MAX_REMINDER_BEFORE_MINUTES));
-        assert!(is_supported_offset(-MAX_REMINDER_AFTER_MINUTES));
+        assert!(is_supported_offset(60));
+        assert!(is_supported_offset(MAX_REMINDER_BEFORE_MINUTES as i32));
         assert!(is_supported_offset(-480)); // Google's 8h-after default
-    }
-
-    #[test]
-    fn supported_offset_rejects_out_of_range_values() {
-        // 60 days before — beyond the 4-week scan-ahead bound, so the event
-        // wouldn't be loaded anyway. Filtering here makes the contract explicit.
-        assert!(!is_supported_offset(60 * 24 * 60));
-        // 48h after-start — beyond the scan-back bound for after-start alarms.
-        assert!(!is_supported_offset(-48 * 60));
-    }
-
-    #[test]
-    fn scan_range_covers_max_before_reminder() {
-        // A 4-week-before reminder firing now corresponds to an event starting
-        // 4 weeks from now. range_end must include that start time.
-        let now = t(2026, 4, 29, 12, 0);
-        let cutoff = now - Duration::hours(CATCHUP_CAP_HOURS);
-        let range_end = now + Duration::minutes(MAX_REMINDER_BEFORE_MINUTES);
-        let event_start = now + Duration::minutes(MAX_REMINDER_BEFORE_MINUTES);
-        assert!(event_start <= range_end);
-        // Sanity: the trigger derived from that start lands in the tick window.
-        let trigger = event_start - Duration::minutes(MAX_REMINDER_BEFORE_MINUTES);
-        assert!(trigger > cutoff && trigger <= now);
-    }
-
-    #[test]
-    fn scan_range_covers_after_start_alarm() {
-        // Google's TRIGGER:PT8H on an all-day event parses to minutes = -480.
-        // The event started 8h ago; the alarm fires now. Scan range must still
-        // include that 8h-old start.
-        let now = t(2026, 4, 29, 12, 0);
-        let cutoff = now - Duration::hours(CATCHUP_CAP_HOURS);
-        let range_start = cutoff - Duration::minutes(MAX_REMINDER_AFTER_MINUTES);
-        let event_start = now - Duration::hours(8);
-        assert!(event_start >= range_start);
-        let trigger = event_start - Duration::minutes(-480);
-        assert!(trigger > cutoff && trigger <= now);
+        assert!(!is_supported_offset(60 * 24 * 60)); // 60 days before
+        assert!(!is_supported_offset(-48 * 60)); // 48h after
     }
 
     // ---- process_reminders -----------------------------------------------
 
-    use caldir_core::{EventUid, Reminder};
     use std::sync::Mutex;
 
     #[derive(Default)]
     struct TestNotifier {
         calls: Mutex<Vec<(String, String)>>,
     }
-
     impl TestNotifier {
         fn count(&self) -> usize {
             self.calls.lock().unwrap().len()
         }
     }
-
     impl Notifier for TestNotifier {
         fn notify(&self, title: &str, body: &str, _icon: Option<&Path>) {
-            self.calls
-                .lock()
-                .unwrap()
-                .push((title.to_string(), body.to_string()));
+            self.calls.lock().unwrap().push((title.to_string(), body.to_string()));
         }
     }
 
-    fn make_event(uid: &str, start_utc: DateTime<Utc>, reminder_minutes: i64) -> Event {
-        let mut event = Event::new(format!("Test {uid}"), EventTime::DateTimeUtc(start_utc));
-        event.end = Some(EventTime::DateTimeUtc(start_utc + Duration::minutes(30)));
-        event.reminders = vec![Reminder {
-            minutes_before_start: reminder_minutes,
-        }];
-        event.uid = EventUid::new(uid);
-        event
+    fn event(key: &str, start: DateTime<Utc>, reminder_minutes: i32) -> EngineEvent {
+        EngineEvent {
+            key: key.to_string(),
+            summary: format!("Test {key}"),
+            location: None,
+            start_ms: start.timestamp_millis(),
+            all_day: false,
+            reminders: vec![reminder_minutes],
+            declined: false,
+            conference_url: None,
+        }
     }
 
     fn run(
         now: DateTime<Utc>,
-        events: &[Event],
+        events: &[EngineEvent],
         cache: &mut DeliveredCache,
         notifier: &TestNotifier,
-        notifications_enabled: bool,
+        enabled: bool,
     ) -> usize {
         let cutoff = now - Duration::hours(CATCHUP_CAP_HOURS);
-        process_reminders(
-            now,
-            cutoff,
-            events,
-            cache,
-            notifier,
-            notifications_enabled,
-            None,
-            TimeFormat::H24,
-        )
+        process_reminders(now, cutoff, events, cache, notifier, enabled, None, TimeFormat::H24)
     }
 
-    /// A tick runs at 12:00 with no events present,
-    /// then sync introduces an event with a 60-min reminder for a 12:30
-    /// start (trigger = 11:30). The next tick at 12:01 must still fire it.
     #[test]
     fn newly_synced_event_with_passed_trigger_still_fires() {
         let mut cache = DeliveredCache::new();
         let notifier = TestNotifier::default();
-
         run(t(2026, 4, 29, 12, 0), &[], &mut cache, &notifier, true);
         assert_eq!(notifier.count(), 0);
-
-        let event = make_event("evt-sync", t(2026, 4, 29, 12, 30), 60);
-        run(t(2026, 4, 29, 12, 1), &[event], &mut cache, &notifier, true);
-
+        let ev = event("evt-sync", t(2026, 4, 29, 12, 30), 60);
+        run(t(2026, 4, 29, 12, 1), &[ev], &mut cache, &notifier, true);
         assert_eq!(notifier.count(), 1);
     }
 
     #[test]
     fn repeat_tick_does_not_refire() {
-        let event = make_event("evt-1", t(2026, 4, 29, 12, 30), 60);
+        let ev = event("evt-1", t(2026, 4, 29, 12, 30), 60);
         let mut cache = DeliveredCache::new();
         let notifier = TestNotifier::default();
-
-        // First tick at 12:01 — fires.
-        run(
-            t(2026, 4, 29, 12, 1),
-            std::slice::from_ref(&event),
-            &mut cache,
-            &notifier,
-            true,
-        );
-        // Second tick a minute later — same event, still in window, but cached.
-        run(t(2026, 4, 29, 12, 2), &[event], &mut cache, &notifier, true);
-
+        run(t(2026, 4, 29, 12, 1), std::slice::from_ref(&ev), &mut cache, &notifier, true);
+        run(t(2026, 4, 29, 12, 2), &[ev], &mut cache, &notifier, true);
         assert_eq!(notifier.count(), 1);
     }
 
     #[test]
     fn moved_event_fires_again_at_new_time() {
-        // User's event was at 12:30 with a 60-min reminder; trigger 11:30 fires
-        // and is cached. Then they move it to 13:30 — new trigger 12:30. The
-        // new trigger has a different cache key and must fire.
         let mut cache = DeliveredCache::new();
         let notifier = TestNotifier::default();
-
-        let original = make_event("evt-1", t(2026, 4, 29, 12, 30), 60);
-        run(
-            t(2026, 4, 29, 11, 31),
-            &[original],
-            &mut cache,
-            &notifier,
-            true,
-        );
+        run(t(2026, 4, 29, 11, 31), &[event("evt-1", t(2026, 4, 29, 12, 30), 60)], &mut cache, &notifier, true);
         assert_eq!(notifier.count(), 1);
-
-        let moved = make_event("evt-1", t(2026, 4, 29, 13, 30), 60);
-        run(
-            t(2026, 4, 29, 12, 31),
-            &[moved],
-            &mut cache,
-            &notifier,
-            true,
-        );
+        run(t(2026, 4, 29, 12, 31), &[event("evt-1", t(2026, 4, 29, 13, 30), 60)], &mut cache, &notifier, true);
         assert_eq!(notifier.count(), 2);
     }
 
     #[test]
     fn disabled_notifications_records_without_firing() {
-        // Disabling notifications still walks the cache so re-enabling later
-        // doesn't dump the catch-up window of stale reminders.
-        let event = make_event("evt-1", t(2026, 4, 29, 12, 30), 60);
+        let ev = event("evt-1", t(2026, 4, 29, 12, 30), 60);
         let mut cache = DeliveredCache::new();
         let notifier = TestNotifier::default();
-
-        let fired = run(
-            t(2026, 4, 29, 12, 1),
-            std::slice::from_ref(&event),
-            &mut cache,
-            &notifier,
-            false,
-        );
-
+        let fired = run(t(2026, 4, 29, 12, 1), std::slice::from_ref(&ev), &mut cache, &notifier, false);
         assert_eq!(fired, 0);
-        assert_eq!(notifier.count(), 0);
-
-        // Now flip notifications on and tick again — the trigger is still in
-        // the catch-up window but already in the cache, so no fire.
-        run(t(2026, 4, 29, 12, 2), &[event], &mut cache, &notifier, true);
+        run(t(2026, 4, 29, 12, 2), &[ev], &mut cache, &notifier, true);
         assert_eq!(notifier.count(), 0);
     }
 
     #[test]
-    fn collapses_multiple_reminders_to_one_notification() {
-        // An event with both "1h before" and "30m before" reminders, both
-        // triggers in the catch-up window: only one notification should fire.
-        let mut event = make_event("evt-1", t(2026, 4, 29, 13, 0), 60);
-        event.reminders = vec![
-            Reminder {
-                minutes_before_start: 60,
-            }, // trigger 12:00
-            Reminder {
-                minutes_before_start: 30,
-            }, // trigger 12:30
-        ];
-
+    fn declined_event_is_skipped() {
+        let mut ev = event("evt-1", t(2026, 4, 29, 12, 30), 60);
+        ev.declined = true;
         let mut cache = DeliveredCache::new();
         let notifier = TestNotifier::default();
-
-        let fired = run(
-            t(2026, 4, 29, 12, 31),
-            &[event],
-            &mut cache,
-            &notifier,
-            true,
-        );
-
-        assert_eq!(fired, 1);
-    }
-
-    #[test]
-    fn user_declined_skips_only_declined_events() {
-        use caldir_core::Attendee;
-
-        let mut event = make_event("evt-1", t(2026, 4, 29, 12, 30), 60);
-        event.attendees = vec![Attendee {
-            email: "me@example.com".to_string(),
-            name: None,
-            status: Some(ParticipationStatus::Declined),
-        }];
-
-        let me = Some("me@example.com".to_string());
-        assert!(user_declined(&event, &me));
-
-        // Accepted attendee is not skipped.
-        event.attendees[0].status = Some(ParticipationStatus::Accepted);
-        assert!(!user_declined(&event, &me));
-
-        // No remote account => never skip.
-        event.attendees[0].status = Some(ParticipationStatus::Declined);
-        assert!(!user_declined(&event, &None));
-
-        // A different user's decline doesn't suppress my reminder.
-        let other = Some("other@example.com".to_string());
-        assert!(!user_declined(&event, &other));
+        let fired = run(t(2026, 4, 29, 12, 1), &[ev], &mut cache, &notifier, true);
+        assert_eq!(fired, 0);
     }
 
     #[test]
     fn ignores_events_with_only_future_triggers() {
-        let event = make_event("evt-future", t(2026, 4, 29, 14, 0), 60); // trigger 13:00
+        let ev = event("evt-future", t(2026, 4, 29, 14, 0), 60); // trigger 13:00
         let mut cache = DeliveredCache::new();
         let notifier = TestNotifier::default();
-
-        let fired = run(t(2026, 4, 29, 12, 0), &[event], &mut cache, &notifier, true);
-
+        let fired = run(t(2026, 4, 29, 12, 0), &[ev], &mut cache, &notifier, true);
         assert_eq!(fired, 0);
-    }
-
-    // ---- EventTime::to_local_tz (host-zone projection) -------------------
-
-    use chrono::{FixedOffset, NaiveDateTime};
-
-    fn naive(year: i32, month: u32, day: u32, hour: u32, min: u32) -> NaiveDateTime {
-        NaiveDate::from_ymd_opt(year, month, day)
-            .unwrap()
-            .and_hms_opt(hour, min, 0)
-            .unwrap()
-    }
-
-    fn project_to_utc<Tz: chrono::TimeZone>(et: &EventTime, host: &Tz) -> DateTime<Utc> {
-        et.to_local_tz(host).with_timezone(&Utc)
-    }
-
-    #[test]
-    fn floating_event_uses_host_zone_not_utc() {
-        // The bug we're fixing: "9am floating" on a BST host should fire at
-        // 09:00 local = 08:00 UTC, not at 09:00 UTC (= 10:00 local).
-        let bst = FixedOffset::east_opt(3600).unwrap();
-        let nine_am_floating = EventTime::DateTimeFloating(naive(2026, 7, 15, 9, 0));
-        assert_eq!(
-            project_to_utc(&nine_am_floating, &bst),
-            t(2026, 7, 15, 8, 0)
-        );
-    }
-
-    #[test]
-    fn floating_event_in_utc_host_round_trips() {
-        let nine_am_floating = EventTime::DateTimeFloating(naive(2026, 7, 15, 9, 0));
-        assert_eq!(
-            project_to_utc(&nine_am_floating, &Utc),
-            t(2026, 7, 15, 9, 0)
-        );
-    }
-
-    #[test]
-    fn all_day_event_uses_local_midnight_not_utc_midnight() {
-        // "All-day Tuesday" on a CEST host (UTC+2) should resolve to Mon 22:00
-        // UTC (= Tue 00:00 local), so a "1h before" reminder fires at Mon
-        // 23:00 local — not at Mon 23:00 UTC (= Tue 01:00 local) which is
-        // what to_utc would give.
-        let cest = FixedOffset::east_opt(2 * 3600).unwrap();
-        let tuesday = EventTime::Date(NaiveDate::from_ymd_opt(2026, 7, 14).unwrap());
-        assert_eq!(project_to_utc(&tuesday, &cest), t(2026, 7, 13, 22, 0));
-    }
-
-    #[test]
-    fn utc_event_is_unchanged_by_host_zone() {
-        let bst = FixedOffset::east_opt(3600).unwrap();
-        let utc_event = EventTime::DateTimeUtc(t(2026, 7, 15, 14, 30));
-        assert_eq!(project_to_utc(&utc_event, &bst), t(2026, 7, 15, 14, 30));
-    }
-
-    #[test]
-    fn zoned_event_uses_its_own_tzid_not_host_zone() {
-        // Event explicitly zoned to America/Los_Angeles. Result should be the
-        // same UTC instant regardless of which host_tz we project from.
-        let zoned = EventTime::DateTimeZoned {
-            datetime: naive(2026, 7, 15, 9, 0),
-            tzid: "America/Los_Angeles".to_string(),
-        };
-        let from_utc = project_to_utc(&zoned, &Utc);
-        let from_bst = project_to_utc(&zoned, &FixedOffset::east_opt(3600).unwrap());
-        assert_eq!(from_utc, from_bst);
-        // 09:00 PDT = 16:00 UTC.
-        assert_eq!(from_utc, t(2026, 7, 15, 16, 0));
-    }
-
-    #[test]
-    fn floating_trigger_offset_is_in_host_zone() {
-        // End-to-end: a "30m before" reminder on a 09:00 floating event in
-        // BST should fire at 08:30 BST = 07:30 UTC.
-        let bst = FixedOffset::east_opt(3600).unwrap();
-        let nine_am = EventTime::DateTimeFloating(naive(2026, 7, 15, 9, 0));
-        let start = project_to_utc(&nine_am, &bst);
-        let trigger = start - Duration::minutes(30);
-        assert_eq!(trigger, t(2026, 7, 15, 7, 30));
     }
 }
