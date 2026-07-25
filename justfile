@@ -64,6 +64,25 @@ build:
   fi
   NO_STRIP=true pnpm tauri build
 
+# Build the deb and publish it to the local APT repo (~/.local/share/solstice-apt),
+# so updating is just `sudo apt update && sudo apt install solstice`. Used while
+# the GitHub repo is private and the in-app updater can't reach releases.
+# One-time setup (registers the repo with apt):
+#   echo 'deb [trusted=yes] file:/home/davidboulay/.local/share/solstice-apt ./' \
+#     | sudo tee /etc/apt/sources.list.d/solstice-local.list
+publish: build
+  #!/usr/bin/env bash
+  set -euo pipefail
+  repo="$HOME/.local/share/solstice-apt"
+  mkdir -p "$repo"
+  cp src-tauri/target/release/bundle/deb/Solstice_*_amd64.deb "$repo"/
+  cd "$repo"
+  dpkg-scanpackages --multiversion . > Packages
+  gzip -kf Packages
+  apt-ftparchive release . > Release
+  chmod -R o+rX "$repo"
+  echo "Published: $(basename "$(ls -t "$repo"/*.deb | head -1)")"
+
 # Build, sign, and notarize the app for distribution (requires .env with Apple credentials)
 notarize:
   #!/usr/bin/env bash
