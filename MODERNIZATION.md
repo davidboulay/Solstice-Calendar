@@ -1,4 +1,4 @@
-# CosmiCal sync-engine modernization
+# Solstice sync-engine modernization
 
 Replacing the `caldir-core` subprocess/pull engine with a native, incremental,
 per-account engine for **Google** (Calendar API) and **Apple iCloud** (CalDAV).

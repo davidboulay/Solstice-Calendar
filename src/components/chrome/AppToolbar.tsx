@@ -20,6 +20,7 @@ import { useCalendarNavigation } from "@/contexts/CalendarStateContext"
 import { useCreateEventGate } from "@/contexts/CreateEventGateContext"
 import { useEventDraft } from "@/contexts/EventDraftContext"
 
+import { NOW_PULSE_EVENT } from "@/hooks/useNowPulse"
 import { useTheme } from "@/hooks/useTheme"
 import { CalendarView } from "@/lib/calendar-view"
 import { cn } from "@/lib/utils"
@@ -119,7 +120,7 @@ export function AppToolbar({
               void navigateToDate(target)
               scrollToNow()
               // …and the now-dot answers with a 2s ripple (see NowDot).
-              window.dispatchEvent(new CustomEvent("solstice:now-pulse"))
+              window.dispatchEvent(new CustomEvent(NOW_PULSE_EVENT))
             }}
             className={cn(
               "px-3 gap-1.5 text-xs font-semibold tracking-[0.04em]",

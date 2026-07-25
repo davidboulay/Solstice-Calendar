@@ -19,6 +19,7 @@ import type { WeekTimedEventLayout } from "@/hooks/cal-events/useDayRangeLayout"
 import type { AllDayLaneItem } from "@/hooks/cal-events/useMonthEventLayout"
 import type { MonthDay } from "@/hooks/cal-events/useMonthGrid"
 import { useMiddleClickPan } from "@/hooks/useMiddleClickPan"
+import { useNowPulse } from "@/hooks/useNowPulse"
 import { useWeather } from "@/hooks/useWeather"
 import { eventKey, withDates, type CalendarEvent } from "@/lib/cal-events"
 import { setDraftAnchor } from "@/lib/draft-anchor"
@@ -1140,20 +1141,7 @@ function NowDot({ hourHeight }: { hourHeight: number }) {
     return () => clearInterval(id)
   }, [])
   // Ripple for ~2s when the toolbar's "Now" recenters the view.
-  const [pulse, setPulse] = useState(0)
-  useEffect(() => {
-    let timeout: ReturnType<typeof setTimeout> | undefined
-    const onPulse = () => {
-      setPulse((n) => n + 1)
-      clearTimeout(timeout)
-      timeout = setTimeout(() => setPulse(0), 2100)
-    }
-    window.addEventListener("solstice:now-pulse", onPulse)
-    return () => {
-      window.removeEventListener("solstice:now-pulse", onPulse)
-      clearTimeout(timeout)
-    }
-  }, [])
+  const pulse = useNowPulse()
   const lineTop = (minutes / 60) * hourHeight
   const box = {
     top: lineTop - (D - 1) / 2,

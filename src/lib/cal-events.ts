@@ -11,6 +11,8 @@
  */
 import type { CalendarEvent as RpcCalendarEvent, RpcRecurrence } from "@/rpc/bindings"
 
+import { DEMO_MODE, demoEventTitle } from "@/lib/demo"
+
 import { computeEventDateInfo, type EventDateInfo, type EventTime } from "./event-time"
 import { fromRpcEventTime, toRpcEventTime } from "./event-time/rpc"
 
@@ -53,6 +55,7 @@ export function rpcToCalendarEvent(w: RpcCalendarEvent): CalendarEvent {
   const end = fromRpcEventTime(w.end)
   return {
     ...w,
+    summary: DEMO_MODE ? demoEventTitle(w.summary) : w.summary,
     start,
     end,
     dateInfo: computeEventDateInfo(start, end),

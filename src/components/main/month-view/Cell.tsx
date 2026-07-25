@@ -16,6 +16,7 @@ import { useEventDraft } from "@/contexts/EventDraftContext"
 
 import type { TimedEventItem } from "@/hooks/cal-events/useMonthEventLayout"
 import type { MonthDay } from "@/hooks/cal-events/useMonthGrid"
+import { useNowPulse } from "@/hooks/useNowPulse"
 import { eventKey, type CalendarEvent } from "@/lib/cal-events"
 import { setDraftAnchor } from "@/lib/draft-anchor"
 import { fromDate, getLocalTzid, toViewerZonedDateTime } from "@/lib/event-time"
@@ -56,6 +57,8 @@ export function MonthDayCell({
   const { setDraftEvent, setDraftPopoverOpen, setIsDrafting } = useEventDraft()
   const { canCreate, promptToConnect } = useCreateEventGate()
   const contextTargetRef = useRef<HTMLElement | null>(null)
+  // "Today" feedback: tilt this cell with a red tint (twice) when it's today.
+  const nowPulse = useNowPulse(day.isToday)
 
   const visibleTimed = timedEvents.slice(0, MAX_TIMED_VISIBLE)
   const hiddenTimedCount = timedEvents.length - visibleTimed.length
@@ -105,6 +108,8 @@ export function MonthDayCell({
             day.isWeekend && "bg-weekend",
             isActiveDay && "bg-accent",
           )}
+          key={nowPulse > 0 ? nowPulse : undefined}
+          style={nowPulse > 0 ? { animation: "today-tilt 650ms ease-in-out 2" } : undefined}
           onClick={onClick}
           onContextMenu={(e) => {
             contextTargetRef.current = e.currentTarget

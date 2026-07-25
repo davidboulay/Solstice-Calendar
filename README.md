@@ -11,6 +11,11 @@
 
 ---
 
+<p align="center">
+  <img src="docs/media/screenshot-day.png" width="49%" alt="Solstice Day — week view" />
+  <img src="docs/media/screenshot-night.png" width="49%" alt="Solstice Night — week view" />
+</p>
+
 Solstice is a desktop calendar built with Tauri v2 (Rust) and React. Sync runs on a native engine — per-account OAuth for Google, CalDAV for iCloud, incremental updates into a local SQLite store — so the app is instant offline and every account signs in on its own.
 
 ## Design

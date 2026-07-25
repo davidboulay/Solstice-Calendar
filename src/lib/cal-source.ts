@@ -7,6 +7,8 @@ import type {
   UpdateEventInput,
 } from "@/rpc/bindings"
 
+import { DEMO_MODE, demoAccountName, demoCalendarName, demoEmail } from "@/lib/demo"
+
 /** The calendar shape the UI consumes, derived from the engine's calendar
  * list. `account` is the engine account id; `account_name` its user-chosen
  * label (defaults to the account address). */
@@ -26,12 +28,14 @@ export async function loadCalendars(): Promise<Calendar[]> {
   const cals = await rpc.engine.list_calendars()
   return cals.map((c) => ({
     slug: c.slug,
-    name: c.name,
+    name: DEMO_MODE ? demoCalendarName(c.name) : c.name,
     color: c.color,
     provider: c.provider,
     account: c.account_id,
-    account_name: c.account_name || null,
-    email: c.email,
+    account_name: DEMO_MODE
+      ? demoAccountName(c.account_name || c.email || c.account_id)
+      : c.account_name || null,
+    email: DEMO_MODE ? demoEmail(c.email) : c.email,
     read_only: c.read_only,
   }))
 }
