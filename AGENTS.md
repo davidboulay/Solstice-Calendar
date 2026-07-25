@@ -1,15 +1,17 @@
-# renCal Agent Guide
+# Solstice Agent Guide
 
-renCal is a Tauri v2 calendar app for Omarchy.
+Solstice Calendar is a Tauri v2 calendar app for Linux, with a native sync
+engine (Google + iCloud + local calendars) backed by SQLite.
 
 ## Commands
 
 - `just typecheck`: check frontend TypeScript
-- `just check`: check Rust/Tauri build
+- `just check`: check Rust/Tauri build (includes clippy -D warnings)
 - `just gen-types`: regenerate TypeScript taurpc bindings
 
 Run `just typecheck` after frontend changes.
 Run `just check` after Rust / `src-tauri` changes.
+Never run cargo while `pnpm tauri dev` is running — they fight over the build lock.
 
 ## Architecture
 
@@ -21,9 +23,10 @@ Run `just check` after Rust / `src-tauri` changes.
 Important backend paths:
 
 - `src-tauri/src/lib.rs`: taurpc router setup
-- `src-tauri/src/routes/caldir/`: caldir API procedures
-- `src-tauri/src/routes/caldir/types.rs`: shared RPC types
-- `src-tauri/src/routes/caldir/helpers.rs`: conversion helpers
+- `src-tauri/src/engine/`: the sync engine (store, Google, iCloud CalDAV, ICS editing)
+- `src-tauri/src/routes/engine.rs`: engine RPC procedures
+- `src-tauri/src/routes/types.rs`: shared RPC types
+- `src-tauri/src/routes/config.rs`: settings (backed by `solstice-config` → `~/.config/solstice/config.toml`)
 - `src-tauri/src/oauth/`: OAuth primitives
 - `src-tauri/src/notifications.rs`: notification setup
 
@@ -31,14 +34,27 @@ Important frontend paths:
 
 - `src/main.tsx`: entry point
 - `src/windows/`: app/settings windows
+- `src/components/chrome/`: title bar + toolbar (the Solstice window chrome)
+- `src/lib/cal-source.ts`: the engine RPC facade the UI calls
 - `src/lib/cal-events.ts`: RPC ↔ frontend event conversion
 - `src/lib/event-time.ts`: event date/time helpers
+
+## Engine rules
+
+- The store holds **expanded occurrences only** — never upsert a recurring
+  master (it duplicates the first occurrence). Google create/update detects an
+  RRULE, skips the store write, and resyncs the account.
+- Google rows are keyed by **iCalUID**; the frontend `event.id` is the Google
+  event id. iCloud/local occurrences use composite `"<uid>#<recurrence-id>"`
+  ids that `engine::split_occurrence_id` unpacks.
+- Pull-side deletions above the mass-delete threshold are held back and
+  surfaced via `engine.sync`'s return value; the UI confirms and re-syncs with
+  an allow list.
 
 ## Frontend rules
 
 - Use pnpm for dependencies.
 - Use Tailwind v4 and shadcn components.
-- Use `react-icons` for icons.
 - Use `cn` for conditional classes.
 - Prefer padding and flex gaps over margins.
 - Use absolute imports with `@/`.
@@ -52,12 +68,6 @@ Important frontend paths:
 - Use `i32` / `u32` instead.
 - For fixed string sets, use Rust enums with `#[serde(rename = "...")]` variants.
 - Regenerate bindings with `just gen-types` when route types change.
-
-## caldir/provider rules
-
-renCal reads calendars/events from the local caldir directory via `caldir-core`.
-
-Provider credential field IDs come from the caldir provider binaries.
 
 ## Event date/time rules
 
@@ -80,8 +90,7 @@ Before changing infinite scroll behavior, read:
 
 Before modifying these areas, read the relevant source/docs first:
 
-- Themes: `src/themes/README.md`, `src/themes/manifest.ts`, `src/global.css`
-- Omarchy theme: `src/hooks/useOmarchyTheme.ts`, `src/themes/omarchy.css`
+- Appearance (Solstice Day/Night, system follow): `src/themes/README.md`,
+  `src/themes/manifest.ts`, `src/hooks/useTheme.ts`, `src/global.css`, `index.html`
 - Natural language input: `src/lib/magic-parser.ts`
-- Agenda keyboard nav: `src/components/sidebar/agenda/`
 - Notifications: `docs/notifications.md`, `src-tauri/reminder-core/`

@@ -44,7 +44,7 @@ const StartAtLoginSection = () => {
         </Label>
       </div>
       <p className="text-xs text-muted-foreground pl-7">
-        Launch CosmiCal automatically when you log in, so reminders and the tray icon are ready in
+        Launch Solstice automatically when you log in, so reminders and the tray icon are ready in
         the background.
       </p>
       {startAtLogin && (
@@ -136,8 +136,8 @@ const AutoSyncSection = () => {
         </Label>
       </div>
       <p className="text-xs text-muted-foreground pl-7">
-        When off, renCal only checks for changes and shows a counter — click the sync icon to apply
-        them.
+        When off, Solstice only checks for changes and shows a counter — click the sync icon to
+        apply them.
       </p>
 
       <div className="flex flex-col gap-2 pl-7 mt-2">
@@ -158,7 +158,7 @@ const AutoSyncSection = () => {
           </SelectContent>
         </Select>
         <p className="text-xs text-muted-foreground">
-          How often CosmiCal polls your accounts for changes made elsewhere. There's no instant push
+          How often Solstice polls your accounts for changes made elsewhere. There's no instant push
           from the server, so this sets how fresh your calendars stay. Your own edits sync
           immediately regardless.
         </p>

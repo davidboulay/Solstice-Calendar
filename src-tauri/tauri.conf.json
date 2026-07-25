@@ -1,9 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "CosmiCal",
-  "version": "0.4.0",
-  "identifier": "org.ren.rencal",
-  "mainBinaryName": "rencal",
+  "productName": "Solstice",
+  "version": "1.0.0",
+  "identifier": "org.solstice.calendar",
+  "mainBinaryName": "solstice",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
   "app": {
     "windows": [
       {
-        "title": "CosmiCal",
+        "title": "Solstice",
         "width": 1200,
         "height": 800,
         "minWidth": 800,
@@ -48,19 +48,19 @@
     "linux": {
       "deb": {
         "depends": ["libnotify-bin"],
-        "conflicts": ["ren-cal"],
-        "replaces": ["ren-cal"],
+        "conflicts": ["ren-cal", "cosmi-cal"],
+        "replaces": ["ren-cal", "cosmi-cal"],
         "files": {
-          "/usr/bin/rencal-notifierd": "target/release/rencal-notifierd",
-          "/usr/lib/systemd/user/rencal-notifierd.service": "notifierd/rencal-notifierd.service"
+          "/usr/bin/solstice-notifierd": "target/release/solstice-notifierd",
+          "/usr/lib/systemd/user/solstice-notifierd.service": "notifierd/solstice-notifierd.service"
         }
       },
       "rpm": {
         "depends": ["libnotify"],
-        "conflicts": ["ren-cal"],
+        "conflicts": ["ren-cal", "cosmi-cal"],
         "files": {
-          "/usr/bin/rencal-notifierd": "target/release/rencal-notifierd",
-          "/usr/lib/systemd/user/rencal-notifierd.service": "notifierd/rencal-notifierd.service"
+          "/usr/bin/solstice-notifierd": "target/release/solstice-notifierd",
+          "/usr/lib/systemd/user/solstice-notifierd.service": "notifierd/solstice-notifierd.service"
         }
       }
     }

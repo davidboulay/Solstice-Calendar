@@ -1,12 +1,12 @@
-// Update checking against the public GitHub releases API. CosmiCal is
+// Update checking against the public GitHub releases API. Solstice is
 // distributed as a .deb; the backend installs a newer release via PolicyKit
 // (`pkexec apt-get install`), so we can both detect and apply updates.
 import { getVersion } from "@tauri-apps/api/app"
 
 import { rpc } from "@/rpc"
 
-const RELEASES_API = "https://api.github.com/repos/davidboulay/CosmiCal/releases/latest"
-const RELEASES_PAGE = "https://github.com/davidboulay/CosmiCal/releases/latest"
+const RELEASES_API = "https://api.github.com/repos/davidboulay/Solstice/releases/latest"
+const RELEASES_PAGE = "https://github.com/davidboulay/Solstice/releases/latest"
 
 export type UpdateInfo = {
   /** Current running app version (from Tauri / package.json). */

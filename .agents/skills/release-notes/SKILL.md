@@ -5,7 +5,7 @@ description: Draft short project release notes from git tag diffs. Use when aske
 
 # Release Notes
 
-Use this skill to draft concise release notes for renCal from git history.
+Use this skill to draft concise release notes for Solstice from git history.
 
 ## Workflow
 

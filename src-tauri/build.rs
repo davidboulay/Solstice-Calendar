@@ -5,7 +5,7 @@ fn main() {
     // that holds the confidential client_secret server-side. If unset, the
     // compiled-in defaults are used. No client secret is ever baked into the
     // binary — that lives only on the proxy.
-    for key in ["COSMICAL_GOOGLE_CLIENT_ID", "COSMICAL_OAUTH_PROXY_URL"] {
+    for key in ["SOLSTICE_GOOGLE_CLIENT_ID", "SOLSTICE_OAUTH_PROXY_URL"] {
         println!("cargo:rerun-if-env-changed={key}");
         if let Ok(val) = std::env::var(key)
             && !val.is_empty()

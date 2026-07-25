@@ -1,14 +1,14 @@
 //! Linux reminder host policy.
 //!
-//! Linux package installs ship `rencal-notifierd` as a systemd user service so
+//! Linux package installs ship `solstice-notifierd` as a systemd user service so
 //! reminders can fire when the GUI is closed. This module owns the systemd
 //! checks needed by the GUI: enable the daemon when a packaged unit is visible,
 //! and decide whether the GUI should run the in-process fallback loop.
 
-const NOTIFIERD_SERVICE: &str = "rencal-notifierd.service";
+const NOTIFIERD_SERVICE: &str = "solstice-notifierd.service";
 
 /// Package installs (deb/rpm/AUR) drop the daemon's unit file at
-/// `/usr/lib/systemd/user/rencal-notifierd.service` but each user still has to
+/// `/usr/lib/systemd/user/solstice-notifierd.service` but each user still has to
 /// enable it once. Detect that state on launch and enable+start automatically.
 ///
 /// Skipped if the unit isn't visible to systemctl at all (dev builds, manual

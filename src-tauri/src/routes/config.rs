@@ -1,4 +1,4 @@
-use rencal_config::RencalConfig;
+use solstice_config::SolsticeConfig;
 use tauri::{AppHandle, Runtime};
 use tauri_plugin_autostart::ManagerExt;
 
@@ -35,27 +35,27 @@ pub struct ConfigApiImpl;
 #[taurpc::resolvers]
 impl ConfigApi for ConfigApiImpl {
     async fn get_appearance(self) -> TauResult<String> {
-        Ok(RencalConfig::load().appearance)
+        Ok(SolsticeConfig::load().appearance)
     }
 
     async fn set_appearance(self, appearance: String) -> TauResult<()> {
         if !matches!(appearance.as_str(), "light" | "dark" | "system") {
             return Err(format!("invalid appearance: {appearance}"));
         }
-        let mut config = RencalConfig::load();
+        let mut config = SolsticeConfig::load();
         config.appearance = appearance;
         config.save()
     }
 
     async fn get_time_format(self) -> TauResult<TimeFormat> {
-        Ok(match RencalConfig::load().time_format.as_str() {
+        Ok(match SolsticeConfig::load().time_format.as_str() {
             "12h" => TimeFormat::H12,
             _ => TimeFormat::H24,
         })
     }
 
     async fn set_time_format(self, format: TimeFormat) -> TauResult<()> {
-        let mut config = RencalConfig::load();
+        let mut config = SolsticeConfig::load();
         config.time_format = match format {
             TimeFormat::H12 => "12h",
             TimeFormat::H24 => "24h",
@@ -65,41 +65,41 @@ impl ConfigApi for ConfigApiImpl {
     }
 
     async fn get_default_reminders(self) -> TauResult<Vec<i32>> {
-        Ok(RencalConfig::load().default_reminders)
+        Ok(SolsticeConfig::load().default_reminders)
     }
 
     async fn set_default_reminders(self, minutes: Vec<i32>) -> TauResult<()> {
-        let mut config = RencalConfig::load();
+        let mut config = SolsticeConfig::load();
         config.default_reminders = minutes;
         config.save()
     }
 
     async fn get_default_calendar(self) -> TauResult<Option<String>> {
-        Ok(RencalConfig::load().default_calendar_slug)
+        Ok(SolsticeConfig::load().default_calendar_slug)
     }
 
     async fn set_default_calendar(self, calendar_slug: Option<String>) -> TauResult<()> {
-        let mut config = RencalConfig::load();
+        let mut config = SolsticeConfig::load();
         config.default_calendar_slug = calendar_slug.filter(|s| !s.trim().is_empty());
         config.save()
     }
 
     async fn get_notifications_enabled(self) -> TauResult<bool> {
-        Ok(RencalConfig::load().notifications_enabled)
+        Ok(SolsticeConfig::load().notifications_enabled)
     }
 
     async fn set_notifications_enabled(self, enabled: bool) -> TauResult<()> {
-        let mut config = RencalConfig::load();
+        let mut config = SolsticeConfig::load();
         config.notifications_enabled = enabled;
         config.save()
     }
 
     async fn get_auto_sync_enabled(self) -> TauResult<bool> {
-        Ok(RencalConfig::load().auto_sync_enabled)
+        Ok(SolsticeConfig::load().auto_sync_enabled)
     }
 
     async fn set_auto_sync_enabled(self, enabled: bool) -> TauResult<()> {
-        let mut config = RencalConfig::load();
+        let mut config = SolsticeConfig::load();
         config.auto_sync_enabled = enabled;
         config.save()
     }
@@ -128,11 +128,11 @@ impl ConfigApi for ConfigApiImpl {
     }
 
     async fn get_start_minimized(self) -> TauResult<bool> {
-        Ok(RencalConfig::load().start_minimized)
+        Ok(SolsticeConfig::load().start_minimized)
     }
 
     async fn set_start_minimized(self, enabled: bool) -> TauResult<()> {
-        let mut config = RencalConfig::load();
+        let mut config = SolsticeConfig::load();
         config.start_minimized = enabled;
         config.save()
     }

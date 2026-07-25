@@ -1,7 +1,7 @@
 //! Binary to generate TypeScript bindings without running the full Tauri app.
 //! Run with: cargo run --bin gen_types
 
-use rencal_lib::create_router;
+use solstice_lib::create_router;
 
 #[tokio::main]
 async fn main() {

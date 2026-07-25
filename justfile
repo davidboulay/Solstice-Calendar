@@ -25,7 +25,7 @@ gen-types:
 
 # Test production version of app (needs build first)
 start:
-  src-tauri/target/release/bundle/appimage/renCal_0.0.1_amd64.AppImage
+  src-tauri/target/release/bundle/appimage/Solstice_0.0.1_amd64.AppImage
 
 # Check Rust and TypeScript types
 check:
@@ -60,7 +60,7 @@ build:
   # Linux deb/rpm bundles ship the reminder daemon — build it first so
   # tauri-bundler can pick it up via bundle.linux.{deb,rpm}.files.
   if [[ "$(uname -s)" == "Linux" ]]; then
-    cargo build --release --manifest-path src-tauri/Cargo.toml -p rencal-notifierd
+    cargo build --release --manifest-path src-tauri/Cargo.toml -p solstice-notifierd
   fi
   NO_STRIP=true pnpm tauri build
 
@@ -74,37 +74,37 @@ notarize:
 # ---- NOTIFICATIONS
 
 clear-notification-cache:
-  rm -f ~/.cache/rencal/delivered-reminders.json ~/.cache/rencal/last-reminder-check
+  rm -f ~/.cache/solstice/delivered-reminders.json ~/.cache/solstice/last-reminder-check
 
 # Build the standalone reminder daemon (Linux)
 build-notifierd:
-  cargo build --release --manifest-path src-tauri/Cargo.toml -p rencal-notifierd
+  cargo build --release --manifest-path src-tauri/Cargo.toml -p solstice-notifierd
 
 # Install the reminder daemon binary + systemd user unit, then enable + start it.
-# Also drops the rencal icon at the XDG user path so daemon notifications get
+# Also drops the solstice icon at the XDG user path so daemon notifications get
 # the app icon (deb/rpm/AUR installs put it at /usr/share/icons/... instead).
 # Idempotent — safe to re-run after rebuilds.
 install-notifierd: build-notifierd
-  install -Dm755 src-tauri/target/release/rencal-notifierd ~/.local/bin/rencal-notifierd
+  install -Dm755 src-tauri/target/release/solstice-notifierd ~/.local/bin/solstice-notifierd
   install -d ~/.config/systemd/user
-  sed 's|/usr/bin/rencal-notifierd|%h/.local/bin/rencal-notifierd|' \
-    src-tauri/notifierd/rencal-notifierd.service \
-    > ~/.config/systemd/user/rencal-notifierd.service
-  install -Dm644 src-tauri/icons/128x128.png ~/.local/share/icons/hicolor/128x128/apps/rencal.png
+  sed 's|/usr/bin/solstice-notifierd|%h/.local/bin/solstice-notifierd|' \
+    src-tauri/notifierd/solstice-notifierd.service \
+    > ~/.config/systemd/user/solstice-notifierd.service
+  install -Dm644 src-tauri/icons/128x128.png ~/.local/share/icons/hicolor/128x128/apps/solstice.png
   systemctl --user daemon-reload
-  systemctl --user enable --now rencal-notifierd.service
-  -systemctl --user restart rencal-notifierd.service
+  systemctl --user enable --now solstice-notifierd.service
+  -systemctl --user restart solstice-notifierd.service
   @echo
-  systemctl --user status rencal-notifierd.service --no-pager --lines=0
+  systemctl --user status solstice-notifierd.service --no-pager --lines=0
 
 # Remove the reminder daemon and its systemd unit
 uninstall-notifierd:
-  -systemctl --user disable --now rencal-notifierd.service
-  rm -f ~/.local/bin/rencal-notifierd
-  rm -f ~/.config/systemd/user/rencal-notifierd.service
-  rm -f ~/.local/share/icons/hicolor/128x128/apps/rencal.png
+  -systemctl --user disable --now solstice-notifierd.service
+  rm -f ~/.local/bin/solstice-notifierd
+  rm -f ~/.config/systemd/user/solstice-notifierd.service
+  rm -f ~/.local/share/icons/hicolor/128x128/apps/solstice.png
   systemctl --user daemon-reload
 
 # Tail the reminder daemon's logs
 notifierd-logs:
-  journalctl --user -u rencal-notifierd.service -f
+  journalctl --user -u solstice-notifierd.service -f

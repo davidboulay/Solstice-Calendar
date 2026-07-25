@@ -1,4 +1,4 @@
-//! App-specific user preferences at ~/.config/rencal/config.toml.
+//! App-specific user preferences at ~/.config/solstice/config.toml.
 //!
 //! Lives in its own workspace crate so both the Tauri app and the standalone
 //! notifier daemon (via `reminder-core`) can read/write the same file without
@@ -29,7 +29,7 @@ fn default_true() -> bool {
 }
 
 #[derive(Serialize, Deserialize, Clone)]
-pub struct RencalConfig {
+pub struct SolsticeConfig {
     /// "light" | "dark" | "system" — which Solstice appearance the UI uses.
     /// "system" follows the OS dark-mode setting live.
     #[serde(default = "default_appearance")]
@@ -64,7 +64,7 @@ pub struct RencalConfig {
     pub google_contacts_enabled: bool,
 }
 
-impl Default for RencalConfig {
+impl Default for SolsticeConfig {
     fn default() -> Self {
         Self {
             appearance: default_appearance(),
@@ -81,16 +81,22 @@ impl Default for RencalConfig {
     }
 }
 
-impl RencalConfig {
+impl SolsticeConfig {
     pub fn config_path() -> Result<PathBuf, String> {
         let dir = dirs::config_dir()
             .ok_or_else(|| "Could not resolve user config directory".to_string())?
-            .join("rencal");
+            .join("solstice");
         Ok(dir.join("config.toml"))
     }
 
     pub fn exists() -> bool {
         Self::config_path().map(|p| p.exists()).unwrap_or(false)
+    }
+
+    /// Pre-rename location (~/.config/rencal/config.toml), read as a fallback
+    /// until the first save lands on the new path.
+    fn legacy_config_path() -> Option<PathBuf> {
+        Some(dirs::config_dir()?.join("rencal").join("config.toml"))
     }
 
     /// Infallible by design: missing or malformed file falls back to defaults
@@ -100,7 +106,10 @@ impl RencalConfig {
         let Ok(path) = Self::config_path() else {
             return Self::default();
         };
-        let Ok(contents) = std::fs::read_to_string(&path) else {
+        let contents = std::fs::read_to_string(&path)
+            .ok()
+            .or_else(|| std::fs::read_to_string(Self::legacy_config_path()?).ok());
+        let Some(contents) = contents else {
             return Self::default();
         };
         toml::from_str(&contents).unwrap_or_default()

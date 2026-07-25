@@ -1,6 +1,6 @@
 //! In-process reminder loop.
 //!
-//! On Linux this only runs as a fallback when `rencal-notifierd` is not the
+//! On Linux this only runs as a fallback when `solstice-notifierd` is not the
 //! active reminder source — `lib.rs::setup` decides whether to spawn it.
 //! macOS/Windows always run in-process via tauri-plugin-notification.
 //! See `docs/notifications.md` for the design.

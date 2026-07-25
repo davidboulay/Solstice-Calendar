@@ -6,7 +6,7 @@
 use crate::google_meet;
 use crate::routes::types::{GoogleContact, GoogleMeetStatus};
 use crate::routes::TauResult;
-use rencal_config::RencalConfig;
+use solstice_config::SolsticeConfig;
 use tauri::{AppHandle, Runtime};
 use tauri_plugin_opener::OpenerExt;
 
@@ -24,7 +24,7 @@ pub struct GoogleApiImpl;
 #[taurpc::resolvers]
 impl GoogleApi for GoogleApiImpl {
     async fn meet_status(self) -> TauResult<GoogleMeetStatus> {
-        let cfg = RencalConfig::load();
+        let cfg = SolsticeConfig::load();
         // "Connected" when either the dedicated token or any engine Google
         // account can serve the features.
         let engine_google = crate::engine::engine()
@@ -42,7 +42,7 @@ impl GoogleApi for GoogleApiImpl {
 
     /// Enable/disable individual Google features.
     async fn set_features(self, meet_enabled: bool, contacts_enabled: bool) -> TauResult<()> {
-        let mut cfg = RencalConfig::load();
+        let mut cfg = SolsticeConfig::load();
         cfg.google_meet_enabled = meet_enabled;
         cfg.google_contacts_enabled = contacts_enabled;
         cfg.save()
@@ -83,7 +83,7 @@ impl GoogleApi for GoogleApiImpl {
             .await
             .map_err(|e| e.to_string())?;
 
-        let mut cfg = RencalConfig::load();
+        let mut cfg = SolsticeConfig::load();
         cfg.google_meet_refresh_token = Some(refresh.clone());
         cfg.save()?;
 
@@ -96,7 +96,7 @@ impl GoogleApi for GoogleApiImpl {
     }
 
     async fn disconnect(self) -> TauResult<()> {
-        let mut cfg = RencalConfig::load();
+        let mut cfg = SolsticeConfig::load();
         cfg.google_meet_refresh_token = None;
         cfg.save()
     }
@@ -112,7 +112,7 @@ pub(crate) async fn search_contacts(query: String) -> TauResult<Vec<GoogleContac
     if query.is_empty() {
         return Ok(Vec::new());
     }
-    let cfg = RencalConfig::load();
+    let cfg = SolsticeConfig::load();
     if !cfg.google_contacts_enabled {
         return Ok(Vec::new());
     }

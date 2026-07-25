@@ -1,12 +1,12 @@
 [Unit]
-Description=renCal calendar reminder notifier
-Documentation=https://github.com/t4t5/rencal/blob/main/docs/notifications.md
+Description=Solstice calendar reminder notifier
+Documentation=https://github.com/t4t5/solstice/blob/main/docs/notifications.md
 PartOf=graphical-session.target
 After=graphical-session.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/rencal-notifierd
+ExecStart=/usr/bin/solstice-notifierd
 Restart=on-failure
 RestartSec=10s
 

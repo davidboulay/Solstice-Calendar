@@ -47,7 +47,7 @@ pub fn create_router() -> Router<tauri::Wry> {
 fn spawn_reminder_loop_if_needed(app: &tauri::App) {
     #[cfg(target_os = "linux")]
     if !linux_reminders::should_run_in_process_reminders() {
-        log::info!("rencal-notifierd is active — skipping in-process reminder loop");
+        log::info!("solstice-notifierd is active — skipping in-process reminder loop");
         return;
     }
 
@@ -183,7 +183,7 @@ pub async fn run() {
 
                 // AppIndicator (Linux) only shows an icon that has a menu, so we
                 // always attach one (Open / Quit).
-                let open_item = MenuItem::with_id(app, "tray_open", "Open CosmiCal", true, None::<&str>)?;
+                let open_item = MenuItem::with_id(app, "tray_open", "Open Solstice", true, None::<&str>)?;
                 let settings_item =
                     MenuItem::with_id(app, "tray_settings", "Settings", true, None::<&str>)?;
                 let quit_item = MenuItem::with_id(app, "tray_quit", "Quit", true, None::<&str>)?;
@@ -193,7 +193,7 @@ pub async fn run() {
                 match tauri::tray::TrayIconBuilder::with_id(tray::TRAY_ID)
                     .icon(initial)
                     .icon_as_template(false)
-                    .tooltip("CosmiCal")
+                    .tooltip("Solstice")
                     .menu(&menu)
                     .show_menu_on_left_click(false)
                     .on_menu_event(move |app, event| match event.id().as_ref() {
@@ -242,7 +242,7 @@ pub async fn run() {
             // window. The window is created hidden (visible:false) to avoid a
             // flash before we decide.
             let minimized_start = std::env::args().any(|a| a == "--minimized")
-                && rencal_config::RencalConfig::load().start_minimized;
+                && solstice_config::SolsticeConfig::load().start_minimized;
 
             if let Some(window) = app.get_webview_window("main") {
                 if needs_native_decorations() {

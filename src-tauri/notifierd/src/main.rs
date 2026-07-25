@@ -1,18 +1,18 @@
 //! Standalone reminder daemon.
 //!
-//! Runs the same reminder loop as the rencal GUI, but as a long-lived
+//! Runs the same reminder loop as the solstice GUI, but as a long-lived
 //! systemd-managed user service. Reminders fire even when the GUI is closed
 //! (or never launched), and on stacking WMs (GNOME/KDE) where closing the
-//! rencal window quits the process. The GUI on Linux skips its in-process
+//! solstice window quits the process. The GUI on Linux skips its in-process
 //! loop when this daemon is active to avoid duplicate notifications.
 //!
 //! Logs go to stderr; systemd captures them to journald
-//! (`journalctl --user -u rencal-notifierd`).
+//! (`journalctl --user -u solstice-notifierd`).
 
 #[cfg(not(target_os = "linux"))]
 fn main() {
     eprintln!(
-        "rencal-notifierd is Linux-only; macOS and Windows run the reminder loop in-process."
+        "solstice-notifierd is Linux-only; macOS and Windows run the reminder loop in-process."
     );
     std::process::exit(1);
 }
@@ -20,25 +20,25 @@ fn main() {
 #[cfg(target_os = "linux")]
 use std::path::PathBuf;
 
-/// Resolve the icon path notify-send should use. Tries `RENCAL_NOTIFIER_ICON`
+/// Resolve the icon path notify-send should use. Tries `SOLSTICE_NOTIFIER_ICON`
 /// first (dev override), then standard XDG locations populated by the deb/rpm
 /// bundle and `just install-notifierd`. Returns `None` if nothing's there;
 /// notifications then fire iconless rather than failing.
 #[cfg(target_os = "linux")]
 fn icon_path() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("RENCAL_NOTIFIER_ICON") {
+    if let Some(p) = std::env::var_os("SOLSTICE_NOTIFIER_ICON") {
         return Some(p.into());
     }
 
     let mut candidates: Vec<PathBuf> = vec![
-        PathBuf::from("/usr/share/icons/hicolor/128x128/apps/CosmiCal.png"),
+        PathBuf::from("/usr/share/icons/hicolor/128x128/apps/Solstice.png"),
         PathBuf::from("/usr/share/icons/hicolor/128x128/apps/cosmical.png"),
-        PathBuf::from("/usr/share/icons/hicolor/128x128/apps/rencal.png"),
-        PathBuf::from("/usr/share/icons/hicolor/128x128/apps/org.ren.rencal.png"),
+        PathBuf::from("/usr/share/icons/hicolor/128x128/apps/solstice.png"),
+        PathBuf::from("/usr/share/icons/hicolor/128x128/apps/org.solstice.calendar.png"),
     ];
     if let Some(data) = dirs::data_dir() {
-        candidates.push(data.join("icons/hicolor/128x128/apps/CosmiCal.png"));
-        candidates.push(data.join("icons/hicolor/128x128/apps/rencal.png"));
+        candidates.push(data.join("icons/hicolor/128x128/apps/Solstice.png"));
+        candidates.push(data.join("icons/hicolor/128x128/apps/solstice.png"));
     }
 
     candidates.into_iter().find(|p| p.exists())
@@ -51,12 +51,12 @@ async fn main() {
         .format_timestamp_secs()
         .init();
 
-    log::info!("rencal-notifierd starting");
+    log::info!("solstice-notifierd starting");
     let icon = icon_path();
     if let Some(p) = &icon {
         log::info!("icon: {}", p.display());
     } else {
-        log::info!("icon: <none found> (set RENCAL_NOTIFIER_ICON to override)");
+        log::info!("icon: <none found> (set SOLSTICE_NOTIFIER_ICON to override)");
     }
     reminder_core::run_reminder_loop(reminder_core::NotifySendNotifier, icon).await;
 }

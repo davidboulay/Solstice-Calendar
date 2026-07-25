@@ -30,7 +30,7 @@ pub(crate) async fn search(query: String) -> TauResult<Vec<String>> {
         .get(url)
         .header(
             "User-Agent",
-            "CosmiCal/0.1 (https://github.com/davidboulay/cosmic-calendar)",
+            "Solstice/0.1 (https://github.com/davidboulay/cosmic-calendar)",
         )
         .header("Accept-Language", "en")
         .send()

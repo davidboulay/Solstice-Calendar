@@ -26,15 +26,23 @@ use std::sync::OnceLock;
 static ENGINE: OnceLock<Engine> = OnceLock::new();
 
 /// The process-wide engine, opened lazily under the app data dir
-/// (`<data>/CosmiCal/engine/`). Shared by every taurpc handler.
+/// (`<data>/Solstice/engine/`). Shared by every taurpc handler.
 pub fn engine() -> anyhow::Result<&'static Engine> {
     if let Some(e) = ENGINE.get() {
         return Ok(e);
     }
-    let dir = dirs::data_dir()
-        .ok_or_else(|| anyhow::anyhow!("no data dir"))?
-        .join("CosmiCal")
-        .join("engine");
+    let data = dirs::data_dir().ok_or_else(|| anyhow::anyhow!("no data dir"))?;
+    let dir = data.join("Solstice").join("engine");
+    // Rename migration: pre-1.0 builds kept the engine under CosmiCal/.
+    let old = data.join("CosmiCal").join("engine");
+    if old.exists() && !dir.exists() {
+        let _ = std::fs::create_dir_all(data.join("Solstice"));
+        if let Err(e) = std::fs::rename(&old, &dir) {
+            log::warn!("engine dir migration failed ({e}); staying on the old path");
+            let opened = Engine::open(&old)?;
+            return Ok(ENGINE.get_or_init(|| opened));
+        }
+    }
     let opened = Engine::open(&dir)?;
     Ok(ENGINE.get_or_init(|| opened))
 }

@@ -646,7 +646,7 @@ impl Engine {
                     .get(&account.id)?
                     .ok_or_else(|| anyhow!("no stored password for {}", account.email))?;
                 let client = CalDavClient::icloud(icloud_login(&account), &password);
-                let uid = format!("{:016x}-cosmical", rand::random::<u64>());
+                let uid = format!("{:016x}-solstice", rand::random::<u64>());
                 let dtstamp = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
                 let ics = write::build_ics(&uid, &input, &dtstamp, Some(&account.email));
                 let etag = client.put_ics(&cal.remote_id, &uid, &ics).await?;

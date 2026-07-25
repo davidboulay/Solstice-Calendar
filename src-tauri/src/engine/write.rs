@@ -120,7 +120,7 @@ pub fn build_ics(
     let mut lines = vec![
         "BEGIN:VCALENDAR".to_string(),
         "VERSION:2.0".to_string(),
-        "PRODID:-//CosmiCal//EN".to_string(),
+        "PRODID:-//Solstice//EN".to_string(),
     ];
     lines.extend(build_vevent_lines(uid, input, dtstamp, organizer, None));
     lines.push("END:VCALENDAR".to_string());

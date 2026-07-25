@@ -29,14 +29,19 @@ pub struct EngineEvent {
     pub conference_url: Option<String>,
 }
 
-/// `<data>/CosmiCal/engine/engine.db`.
+/// `<data>/Solstice/engine/engine.db` (pre-1.0: `<data>/CosmiCal/…`). The app
+/// migrates by renaming on startup; the daemon just reads whichever exists.
 pub fn engine_db_path() -> Option<PathBuf> {
-    Some(
-        dirs::data_dir()?
-            .join("CosmiCal")
-            .join("engine")
-            .join("engine.db"),
-    )
+    let data = dirs::data_dir()?;
+    let new = data.join("Solstice").join("engine").join("engine.db");
+    if new.exists() {
+        return Some(new);
+    }
+    let old = data.join("CosmiCal").join("engine").join("engine.db");
+    if old.exists() {
+        return Some(old);
+    }
+    Some(new)
 }
 
 /// Events whose start falls in `[from_ms, to_ms)`. Returns empty (not an error)

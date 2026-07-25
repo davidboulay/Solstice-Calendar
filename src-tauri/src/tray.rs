@@ -11,7 +11,7 @@ use tauri::image::Image;
 use tauri::AppHandle;
 use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Transform};
 
-pub const TRAY_ID: &str = "cosmical-tray";
+pub const TRAY_ID: &str = "solstice-tray";
 const FONT: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/resources/tray-font.ttf"));
 const SIZE: u32 = 64;
 

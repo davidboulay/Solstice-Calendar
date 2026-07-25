@@ -19,7 +19,7 @@ Connection: close
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Connected to CosmiCal</title>
+  <title>Connected to Solstice</title>
   <style>
     :root {
       --accent: #d33a30;
@@ -88,8 +88,8 @@ Connection: close
       </svg>
     </div>
     <h1>You're connected</h1>
-    <p>Your calendar is linked. You can close this tab and head back to CosmiCal &mdash; it's already syncing.</p>
-    <div class="brand"><span class="dot"></span> CosmiCal</div>
+    <p>Your calendar is linked. You can close this tab and head back to Solstice &mdash; it's already syncing.</p>
+    <div class="brand"><span class="dot"></span> Solstice</div>
   </main>
   <script>
     // Best-effort auto-close once the account is linked (browsers may block it

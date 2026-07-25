@@ -7,7 +7,7 @@ edition = "2024"
 chrono = { version = "0.4.43", features = ["serde"] }
 dirs = "5"
 log = "0.4.29"
-rencal-config = { path = "../rencal-config" }
+solstice-config = { path = "../solstice-config" }
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

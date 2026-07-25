@@ -5,7 +5,7 @@
 
 use serde::Serialize;
 
-const REPO: &str = "davidboulay/CosmiCal";
+const REPO: &str = "davidboulay/solstice-calendar";
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Debug, Clone, Serialize, specta::Type)]
@@ -80,7 +80,7 @@ async fn latest_tag_via_web() -> Result<String, String> {
     let url = format!("https://github.com/{REPO}/releases/latest");
     let resp = client
         .get(&url)
-        .header("User-Agent", format!("CosmiCal/{CURRENT}"))
+        .header("User-Agent", format!("Solstice/{CURRENT}"))
         .send()
         .await
         .map_err(|_| "No network connection".to_string())?;
@@ -106,11 +106,11 @@ async fn latest_tag_via_web() -> Result<String, String> {
 }
 
 /// Build an `UpdateInfo` from a release tag, constructing the `.deb` URL from
-/// our deterministic asset naming (`CosmiCal_<version>_amd64.deb`).
+/// our deterministic asset naming (`Solstice_<version>_amd64.deb`).
 fn build_info(tag: &str) -> UpdateInfo {
     let latest = tag.trim_start_matches(['v', 'V']).to_string();
     let deb_url =
-        format!("https://github.com/{REPO}/releases/download/{tag}/CosmiCal_{latest}_amd64.deb");
+        format!("https://github.com/{REPO}/releases/download/{tag}/Solstice_{latest}_amd64.deb");
     UpdateInfo {
         current: CURRENT.to_string(),
         update_available: is_newer(&latest, CURRENT),
@@ -127,7 +127,7 @@ async fn check_via_api() -> UpdateInfo {
     let res = reqwest::Client::new()
         .get(&api)
         .header("Accept", "application/vnd.github+json")
-        .header("User-Agent", format!("CosmiCal/{CURRENT}"))
+        .header("User-Agent", format!("Solstice/{CURRENT}"))
         .send()
         .await;
 
@@ -215,7 +215,7 @@ pub fn relaunch_for_update() {
     // apt replaced the binary file, so /proc/self/exe (what current_exe reads)
     // now points at the old, unlinked inode and the path comes back with a
     // literal " (deleted)" suffix. Exec'ing that fails. Strip it — the new
-    // binary lives at the same path (e.g. /usr/bin/rencal).
+    // binary lives at the same path (e.g. /usr/bin/solstice).
     let exe_str = exe.to_string_lossy();
     let exe_path = exe_str.strip_suffix(" (deleted)").unwrap_or(&exe_str).to_string();
     let mut cmd = std::process::Command::new("sh");
@@ -238,7 +238,7 @@ pub fn relaunch_for_update() {
 pub async fn download_and_install(deb_url: String) -> Result<(), String> {
     let bytes = reqwest::Client::new()
         .get(&deb_url)
-        .header("User-Agent", format!("CosmiCal/{CURRENT}"))
+        .header("User-Agent", format!("Solstice/{CURRENT}"))
         .send()
         .await
         .map_err(|e| e.to_string())?
@@ -248,7 +248,7 @@ pub async fn download_and_install(deb_url: String) -> Result<(), String> {
         .await
         .map_err(|e| e.to_string())?;
 
-    let path = std::env::temp_dir().join("cosmical-update.deb");
+    let path = std::env::temp_dir().join("solstice-update.deb");
     std::fs::write(&path, &bytes).map_err(|e| format!("Could not save update: {e}"))?;
     log::info!("update: downloaded {} bytes to {}", bytes.len(), path.display());
 

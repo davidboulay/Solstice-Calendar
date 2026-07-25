@@ -13,7 +13,7 @@ import { installUpdate, restartApp, type UpdateInfo } from "@/lib/updates"
 
 import { BugIcon } from "@/icons/bug"
 
-const ISSUES_URL = "https://github.com/davidboulay/CosmiCal/issues/new"
+const ISSUES_URL = "https://github.com/davidboulay/Solstice/issues/new"
 
 export function AboutPage() {
   return (
@@ -45,7 +45,7 @@ const UpdatesSection = () => {
         </Label>
       </div>
       <p className="text-xs text-muted-foreground pl-7">
-        When on, CosmiCal checks GitHub for a newer release on launch and once a day.
+        When on, Solstice checks GitHub for a newer release on launch and once a day.
       </p>
 
       <div className="flex items-center gap-2">
@@ -125,7 +125,7 @@ const UpdateAvailable = ({ info }: { info: UpdateInfo }) => {
       </div>
       <p className="text-xs text-muted-foreground">
         Installing needs administrator rights — a password prompt will appear. After it finishes,
-        restart CosmiCal to run the new version.
+        restart Solstice to run the new version.
       </p>
     </div>
   )

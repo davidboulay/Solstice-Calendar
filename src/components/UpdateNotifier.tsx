@@ -22,7 +22,7 @@ export function UpdateNotifier() {
         const info = await checkForUpdate()
         if (!info.hasUpdate) return
 
-        toast(`CosmiCal ${info.latestVersion} is available`, {
+        toast(`Solstice ${info.latestVersion} is available`, {
           description: `You have ${info.currentVersion}.`,
           duration: Infinity,
           action: info.debUrl

@@ -146,7 +146,7 @@ mod tests {
     #[test]
     fn round_trips_through_disk() {
         let path = std::env::temp_dir().join(format!(
-            "rencal-cache-roundtrip-{}-{}.json",
+            "solstice-cache-roundtrip-{}-{}.json",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -170,7 +170,7 @@ mod tests {
     #[test]
     fn load_returns_empty_for_missing_file() {
         let path = std::env::temp_dir().join(format!(
-            "rencal-cache-missing-{}-{}.json",
+            "solstice-cache-missing-{}-{}.json",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -183,7 +183,7 @@ mod tests {
     #[test]
     fn load_returns_empty_for_corrupt_file() {
         let path = std::env::temp_dir().join(format!(
-            "rencal-cache-corrupt-{}-{}.json",
+            "solstice-cache-corrupt-{}-{}.json",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

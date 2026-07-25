@@ -9,9 +9,9 @@
 //! The OAuth client is a *public* "Desktop" client: the `client_id` is baked in
 //! (it isn't a secret) and the flow is PKCE loopback, so no `client_secret` ever
 //! ships in the downloaded binary. The authorization code is never exchanged
-//! with Google directly — it's POSTed to the CosmiCal OAuth proxy (an n8n
+//! with Google directly — it's POSTed to the Solstice OAuth proxy (an n8n
 //! webhook) which adds the confidential `client_secret` server-side and performs
-//! the exchange. Any user who installs CosmiCal can therefore sign in with a
+//! the exchange. Any user who installs Solstice can therefore sign in with a
 //! single "Connect" click and no credential entry.
 
 use anyhow::{Result, anyhow};
@@ -20,21 +20,21 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
-/// Combined scope for the single CosmiCal Google sign-in: creating Meet
+/// Combined scope for the single Solstice Google sign-in: creating Meet
 /// conferences (calendar.events) plus reading contacts for invitee
 /// autocomplete (saved contacts + auto-saved "other" contacts).
 pub const SCOPE: &str = "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/contacts.readonly https://www.googleapis.com/auth/contacts.other.readonly";
 
 /// Public OAuth client id (Google "Desktop app" type). Not a secret — it's part
-/// of every auth URL. Overridable at build time via `COSMICAL_GOOGLE_CLIENT_ID`.
-pub const CLIENT_ID: &str = match option_env!("COSMICAL_GOOGLE_CLIENT_ID") {
+/// of every auth URL. Overridable at build time via `SOLSTICE_GOOGLE_CLIENT_ID`.
+pub const CLIENT_ID: &str = match option_env!("SOLSTICE_GOOGLE_CLIENT_ID") {
     Some(v) => v,
     None => "179257707161-f7akrpe0gkud5r42b2dvd6bk1tfvsd3q.apps.googleusercontent.com",
 };
 
-/// CosmiCal OAuth proxy webhook (n8n) holding the client secret server-side.
-/// Overridable at build time via `COSMICAL_OAUTH_PROXY_URL`.
-pub const PROXY_URL: &str = match option_env!("COSMICAL_OAUTH_PROXY_URL") {
+/// Solstice OAuth proxy webhook (n8n) holding the client secret server-side.
+/// Overridable at build time via `SOLSTICE_OAUTH_PROXY_URL`.
+pub const PROXY_URL: &str = match option_env!("SOLSTICE_OAUTH_PROXY_URL") {
     Some(v) => v,
     None => "https://n8n.lojel.com/webhook/cosmical/google/oauth/token",
 };
@@ -120,7 +120,7 @@ pub async fn exchange_code(
     body["refresh_token"]
         .as_str()
         .map(String::from)
-        .ok_or_else(|| anyhow!("Google did not return a refresh token. Remove CosmiCal from your Google account's connected apps and reconnect."))
+        .ok_or_else(|| anyhow!("Google did not return a refresh token. Remove Solstice from your Google account's connected apps and reconnect."))
 }
 
 /// Mint a short-lived access token from the stored refresh token, via the proxy.

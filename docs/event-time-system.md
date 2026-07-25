@@ -1,6 +1,6 @@
-# renCal event time system
+# Solstice event time system
 
-renCal stores calendar event times in the shape calendar formats actually use, instead of forcing everything into UTC.
+Solstice stores calendar event times in the shape calendar formats actually use, instead of forcing everything into UTC.
 
 ## Model
 

@@ -7,7 +7,7 @@ hosts:
 
 - **macOS / Windows**: in-process tokio task spawned from `src-tauri/src/lib.rs::setup()`, using
   `tauri-plugin-notification`.
-- **Linux**: a separate `rencal-notifierd` binary autostarted as a systemd user service. The GUI
+- **Linux**: a separate `solstice-notifierd` binary autostarted as a systemd user service. The GUI
   detects the daemon via `systemctl --user is-active` and skips its own loop when active. If the
   daemon isn't installed, the GUI falls back to running the loop in-process and shelling out to
   `notify-send`.
@@ -18,35 +18,35 @@ Test with `just test-notification`.
 
 The FreeDesktop Notifications spec only does immediate delivery — there's no OS-level scheduled
 notification API like `UNUserNotificationCenter` (macOS) or `ScheduledToastNotification` (Windows).
-So if rencal isn't running when a reminder is due, the reminder is lost. The catch-up window
-(below) papers over short outages, but for "rencal was never launched today" or "user actually
-quit the app on GNOME", you need a long-lived process. That's `rencal-notifierd`.
+So if solstice isn't running when a reminder is due, the reminder is lost. The catch-up window
+(below) papers over short outages, but for "solstice was never launched today" or "user actually
+quit the app on GNOME", you need a long-lived process. That's `solstice-notifierd`.
 
 The daemon is a systemd user service tied to `graphical-session.target` — it starts when the user
 logs into their graphical session and stops when they log out. Logs go to journald
-(`journalctl --user -u rencal-notifierd -f`).
+(`journalctl --user -u solstice-notifierd -f`).
 
 ### Install paths
 
-Package installs (`deb`, `rpm`, AUR `rencal-bin`) ship the daemon at
-`/usr/bin/rencal-notifierd` and its unit file at
-`/usr/lib/systemd/user/rencal-notifierd.service` (configured in
+Package installs (`deb`, `rpm`, AUR `solstice-bin`) ship the daemon at
+`/usr/bin/solstice-notifierd` and its unit file at
+`/usr/lib/systemd/user/solstice-notifierd.service` (configured in
 `tauri.conf.json` → `bundle.linux.{deb,rpm}.files`; CI builds the daemon in
 `release.yml` before tauri-action so the file exists when the bundler runs).
 
 Self-installs from a checkout use `just install-notifierd`, which writes to
-`~/.local/bin/rencal-notifierd` and `~/.config/systemd/user/...` instead. The
-single `rencal-notifierd.service` template ships in deb/rpm as-is (with
-`ExecStart=/usr/bin/rencal-notifierd`); the `just` recipe sed-substitutes
-the path to `%h/.local/bin/rencal-notifierd` when installing for development.
+`~/.local/bin/solstice-notifierd` and `~/.config/systemd/user/...` instead. The
+single `solstice-notifierd.service` template ships in deb/rpm as-is (with
+`ExecStart=/usr/bin/solstice-notifierd`); the `just` recipe sed-substitutes
+the path to `%h/.local/bin/solstice-notifierd` when installing for development.
 
 ### First-run enablement
 
 systemd user units in `/usr/lib/systemd/user/` are _available_ but each user
-still has to enable them. The rencal GUI's `setup` calls
+still has to enable them. The solstice GUI's `setup` calls
 `enable_notifierd_if_needed()` on Linux — if the unit is visible but disabled,
-it runs `systemctl --user enable --now rencal-notifierd.service`. So a fresh
-package install + first launch of rencal is enough; users never need to touch
+it runs `systemctl --user enable --now solstice-notifierd.service`. So a fresh
+package install + first launch of solstice is enough; users never need to touch
 `systemctl` themselves. Already-enabled and not-found cases are no-ops.
 
 Uninstall with `just uninstall-notifierd` (self-install) or your package
@@ -55,7 +55,7 @@ manager (system install).
 ## Catch-up window and per-reminder dedup
 
 Each tick scans triggers in `(now - 4h, now]` and fires any not yet recorded in
-`~/.cache/rencal/delivered-reminders.json`. The cache key is
+`~/.cache/solstice/delivered-reminders.json`. The cache key is
 `(event.unique_id(), trigger_time_utc)` — fine-grained enough that:
 
 - Repeated ticks within the catch-up window don't refire the same reminder (steady state).
@@ -127,7 +127,7 @@ per event. The collapsed (latest) trigger is what gets recorded in the cache.
 
 ## Single-instance guard (GUI)
 
-Only one rencal GUI process runs at a time. A second launch focuses the existing window instead of
+Only one solstice GUI process runs at a time. A second launch focuses the existing window instead of
 spawning a duplicate. Two GUI processes would each run their own in-process reminder loop (in the
 daemon-not-installed fallback path) and race over the same `delivered-reminders.json` cache. The
 per-reminder cache suppresses repeats after a successful write, but single-instance still matters:
@@ -141,7 +141,7 @@ tokio-based executor that panics from inside `#[tokio::main]` ("Cannot start a r
 a runtime") — the same shape as the notification panic below, different culprit.
 
 So on Linux we use a tiny stand-in in `src-tauri/src/single_instance.rs`: a Unix domain socket at
-`$XDG_RUNTIME_DIR/rencal.sock` (or `/tmp/rencal-<uid>.sock` when `XDG_RUNTIME_DIR` is unset —
+`$XDG_RUNTIME_DIR/solstice.sock` (or `/tmp/solstice-<uid>.sock` when `XDG_RUNTIME_DIR` is unset —
 UID-namespaced so two users on the same host don't collide on a shared `/tmp` path). On startup
 we try to connect — if it succeeds, another instance is alive and we send `focus\n` then exit.
 Otherwise we bind the socket and a background thread accepts connections, calling a handler that
@@ -166,5 +166,5 @@ the same D-Bus notification daemon (mako, dunst, etc.) with no async runtime inv
 
 ## Logs for bug reports
 
-- **GUI**: `~/.local/share/org.ren.rencal/logs/renCal.log` (rotating, 5 × 1 MB).
-- **Daemon**: `journalctl --user -u rencal-notifierd.service` (or `just notifierd-logs`).
+- **GUI**: `~/.local/share/org.ren.solstice/logs/Solstice.log` (rotating, 5 × 1 MB).
+- **Daemon**: `journalctl --user -u solstice-notifierd.service` (or `just notifierd-logs`).

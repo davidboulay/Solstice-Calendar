@@ -1,5 +1,5 @@
 /*
- * Event time primitives for rencal.
+ * Event time primitives for solstice.
  *
  * Calendar data is not one kind of time. EventTime keeps the four shapes that
  * calendar formats actually use:

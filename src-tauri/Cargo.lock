@@ -3815,70 +3815,10 @@ dependencies = [
  "chrono",
  "dirs 5.0.1",
  "log",
- "rencal-config",
  "rusqlite",
  "serde",
  "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "rencal"
-version = "0.4.0"
-dependencies = [
- "ab_glyph",
- "anyhow",
- "base64 0.22.1",
- "chrono",
- "chrono-tz 0.10.4",
- "dirs 5.0.1",
- "futures",
- "libc",
- "log",
- "rand 0.8.6",
- "reminder-core",
- "rencal-config",
- "reqwest",
- "roxmltree",
- "rrule",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2",
- "socket2 0.5.10",
- "specta",
- "tauri",
- "tauri-build",
- "tauri-plugin-autostart",
- "tauri-plugin-dialog",
- "tauri-plugin-log",
- "tauri-plugin-notification",
- "tauri-plugin-opener",
- "tauri-plugin-single-instance",
- "taurpc",
- "tiny-skia",
- "tokio",
- "toml 0.8.2",
- "url",
-]
-
-[[package]]
-name = "rencal-config"
-version = "0.1.0"
-dependencies = [
- "dirs 5.0.1",
- "serde",
- "toml 0.8.2",
-]
-
-[[package]]
-name = "rencal-notifierd"
-version = "0.1.0"
-dependencies = [
- "dirs 5.0.1",
- "env_logger",
- "log",
- "reminder-core",
+ "solstice-config",
  "tokio",
 ]
 
@@ -4614,6 +4554,66 @@ dependencies = [
  "wasm-bindgen",
  "web-sys",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "solstice"
+version = "1.0.0"
+dependencies = [
+ "ab_glyph",
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "chrono-tz 0.10.4",
+ "dirs 5.0.1",
+ "futures",
+ "libc",
+ "log",
+ "rand 0.8.6",
+ "reminder-core",
+ "reqwest",
+ "roxmltree",
+ "rrule",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "socket2 0.5.10",
+ "solstice-config",
+ "specta",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-autostart",
+ "tauri-plugin-dialog",
+ "tauri-plugin-log",
+ "tauri-plugin-notification",
+ "tauri-plugin-opener",
+ "tauri-plugin-single-instance",
+ "taurpc",
+ "tiny-skia",
+ "tokio",
+ "toml 0.8.2",
+ "url",
+]
+
+[[package]]
+name = "solstice-config"
+version = "0.1.0"
+dependencies = [
+ "dirs 5.0.1",
+ "serde",
+ "toml 0.8.2",
+]
+
+[[package]]
+name = "solstice-notifierd"
+version = "0.1.0"
+dependencies = [
+ "dirs 5.0.1",
+ "env_logger",
+ "log",
+ "reminder-core",
+ "tokio",
 ]
 
 [[package]]

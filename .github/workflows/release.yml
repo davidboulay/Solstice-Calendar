@@ -44,10 +44,10 @@ jobs:
             tauri-args: ""
     runs-on: ${{ matrix.runner }}
     steps:
-      - name: Checkout rencal
+      - name: Checkout solstice
         uses: actions/checkout@v4
         with:
-          path: rencal
+          path: solstice
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
@@ -59,7 +59,7 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-          cache-dependency-path: rencal/pnpm-lock.yaml
+          cache-dependency-path: solstice/pnpm-lock.yaml
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -69,7 +69,7 @@ jobs:
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: rencal/src-tauri -> target
+          workspaces: solstice/src-tauri -> target
 
       - name: Install Linux system dependencies
         if: matrix.runner == 'ubuntu-22.04'
@@ -82,11 +82,11 @@ jobs:
             patchelf
 
       - name: Install frontend dependencies
-        working-directory: rencal
+        working-directory: solstice
         run: pnpm install --frozen-lockfile
 
       - name: Sync version into tauri.conf.json and Cargo.toml
-        working-directory: rencal
+        working-directory: solstice
         env:
           VERSION: ${{ needs.check-version.outputs.version }}
         run: |
@@ -99,10 +99,10 @@ jobs:
       # Build the standalone reminder daemon so tauri-action can pick it up
       # via bundle.linux.{deb,rpm}.files. Linux only — macOS/Windows run the
       # reminder loop in-process via tauri-plugin-notification.
-      - name: Build rencal-notifierd
+      - name: Build solstice-notifierd
         if: matrix.runner == 'ubuntu-22.04'
-        working-directory: rencal/src-tauri
-        run: cargo build --release -p rencal-notifierd
+        working-directory: solstice/src-tauri
+        run: cargo build --release -p solstice-notifierd
 
       - name: Build and upload release
         uses: tauri-apps/tauri-action@v0
@@ -110,7 +110,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NO_STRIP: "true"
         with:
-          projectPath: rencal
+          projectPath: solstice
           tagName: v${{ needs.check-version.outputs.version }}
           releaseName: v${{ needs.check-version.outputs.version }}
           releaseDraft: false

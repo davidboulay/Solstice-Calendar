@@ -1,5 +1,5 @@
-//! Platform-agnostic reminder loop shared by the rencal GUI (macOS/Windows) and
-//! the `rencal-notifierd` daemon (Linux). The loop scans the **engine** SQLite
+//! Platform-agnostic reminder loop shared by the solstice GUI (macOS/Windows) and
+//! the `solstice-notifierd` daemon (Linux). The loop scans the **engine** SQLite
 //! store for events with reminders, computes trigger times, dedupes per event,
 //! and hands off notifications to a `Notifier` impl supplied by the host.
 
@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration as StdDuration;
 
 use chrono::{DateTime, Duration, Local, NaiveDate, TimeZone, Utc};
-use rencal_config::RencalConfig;
+use solstice_config::SolsticeConfig;
 
 use delivered_cache::{DeliveredCache, DeliveryKey};
 use engine_source::EngineEvent;
@@ -56,7 +56,7 @@ static REMINDER_SOUND: &[u8] = include_bytes!("../assets/notify.wav");
 /// Materialize the embedded chime into the cache dir once, returning its path.
 #[cfg(target_os = "linux")]
 fn reminder_sound_path() -> Option<PathBuf> {
-    let dir = dirs::cache_dir()?.join("rencal");
+    let dir = dirs::cache_dir()?.join("solstice");
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join("notify.wav");
     if !path.exists() && std::fs::write(&path, REMINDER_SOUND).is_err() {
@@ -111,7 +111,7 @@ impl NotifySendNotifier {
         let body = body.to_string();
         std::thread::spawn(move || {
             let mut cmd = std::process::Command::new("notify-send");
-            cmd.arg("--app-name=CosmiCal");
+            cmd.arg("--app-name=Solstice");
             cmd.arg("--expire-time=0");
             if let Some(icon) = &icon {
                 cmd.arg(format!("--icon={icon}"));
@@ -126,7 +126,7 @@ impl NotifySendNotifier {
                     Ok(out) => {
                         if String::from_utf8_lossy(&out.stdout).trim() == "default" {
                             let bin =
-                                std::env::var("RENCAL_BIN").unwrap_or_else(|_| "rencal".into());
+                                std::env::var("SOLSTICE_BIN").unwrap_or_else(|_| "solstice".into());
                             if let Err(e) = std::process::Command::new(bin)
                                 .arg(format!("--open-event={token}"))
                                 .spawn()
@@ -190,7 +190,7 @@ pub fn check_and_notify(
     icon: Option<&Path>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let now = Utc::now();
-    let config = RencalConfig::load();
+    let config = SolsticeConfig::load();
     let notifications_enabled = config.notifications_enabled;
     let time_format = match config.time_format.as_str() {
         "12h" => TimeFormat::H12,
@@ -317,11 +317,15 @@ fn trigger_time(start_ms: i64, minutes_before: i32) -> DateTime<Utc> {
 }
 
 fn delivered_cache_path() -> Option<PathBuf> {
-    Some(
-        dirs::cache_dir()?
-            .join("rencal")
-            .join("delivered-reminders.json"),
-    )
+    let cache = dirs::cache_dir()?;
+    let dir = cache.join("solstice");
+    // Rename migration from the pre-1.0 cache dir, so already-delivered
+    // reminders aren't re-fired after the app rename.
+    let old = cache.join("rencal");
+    if old.exists() && !dir.exists() {
+        let _ = std::fs::rename(&old, &dir);
+    }
+    Some(dir.join("delivered-reminders.json"))
 }
 
 /// Whether a reminder's `minutes` offset (positive = before start, negative =

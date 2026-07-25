@@ -33,7 +33,7 @@ fn instance_addr() -> std::io::Result<SocketAddr> {
     // an installed release instance (which would make the dev build think an
     // instance is already running, signal it, and exit). Release stays plain.
     let suffix = if cfg!(debug_assertions) { "-dev" } else { "" };
-    SocketAddr::from_abstract_name(format!("rencal{suffix}-{uid}").as_bytes())
+    SocketAddr::from_abstract_name(format!("solstice{suffix}-{uid}").as_bytes())
 }
 
 /// Either acquire the single-instance role (returning a guard holding the

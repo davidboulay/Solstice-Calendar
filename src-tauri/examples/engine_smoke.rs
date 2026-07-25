@@ -7,16 +7,16 @@
 //!   cargo run --example engine_smoke                  # connect + sync + dump
 //!   cargo run --example engine_smoke -- rsvp <id> accepted   # accept an invite
 //!
-//! Data lives in /tmp/cosmical-engine-smoke — never your real CosmiCal data.
+//! Data lives in /tmp/solstice-engine-smoke — never your real Solstice data.
 
 use chrono::{Duration, Utc};
-use rencal_lib::engine::google::oauth;
-use rencal_lib::engine::model::{CalendarId, Provider};
-use rencal_lib::engine::Engine;
+use solstice_lib::engine::google::oauth;
+use solstice_lib::engine::model::{CalendarId, Provider};
+use solstice_lib::engine::Engine;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let dir = std::env::temp_dir().join("cosmical-engine-smoke");
+    let dir = std::env::temp_dir().join("solstice-engine-smoke");
     let engine = Engine::open(&dir)?;
     let args: Vec<String> = std::env::args().collect();
 
