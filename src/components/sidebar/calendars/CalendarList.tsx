@@ -1,5 +1,7 @@
 import { useState } from "react"
 
+import { AddAccountModal } from "@/components/settings/accounts/AddAccountModal"
+import { Button } from "@/components/ui/button"
 import {
   ContextMenu,
   ContextMenuContent,
@@ -8,12 +10,21 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 
 import { useCalendars } from "@/contexts/CalendarStateContext"
 
 import { useCalendarReorder } from "@/hooks/useCalendarReorder"
 import type { Calendar } from "@/lib/cal-source"
-import { getCalendarColor } from "@/lib/calendar-styles"
+import { getCalendarColor, solsticeCalendarColor } from "@/lib/calendar-styles"
+import { SOLSTICE_CALENDAR_HUES } from "@/lib/calendar-styles"
 import { cn } from "@/lib/utils"
 
 import { CheckIcon } from "@/icons/check"
@@ -21,24 +32,12 @@ import { ChevronDownIcon } from "@/icons/chevron-down"
 import { CloseIcon } from "@/icons/close"
 import { EyeIcon } from "@/icons/eye"
 import { EyeClosedIcon } from "@/icons/eye-closed"
+import { PlusIcon } from "@/icons/plus"
 
 const COLLAPSED_KEY = "collapsedCalendarGroups"
 
-// Swatches offered in the calendar right-click menu (Google/Fantastical-like).
-const COLOR_PALETTE = [
-  "#4285f4",
-  "#7986cb",
-  "#33b679",
-  "#0b8043",
-  "#f4511e",
-  "#e67c73",
-  "#d50000",
-  "#f6bf26",
-  "#f09300",
-  "#8e24aa",
-  "#616161",
-  "#3f51b5",
-]
+// Swatches offered in the calendar right-click menu: the Solstice palette.
+const COLOR_PALETTE = [...SOLSTICE_CALENDAR_HUES]
 
 export function CalendarList() {
   const {
@@ -60,6 +59,10 @@ export function CalendarList() {
     calendars,
     reorderCalendars,
   )
+
+  // Calendar pending "remove from sidebar" confirmation.
+  const [removeTarget, setRemoveTarget] = useState<Calendar | null>(null)
+  const [showAdd, setShowAdd] = useState(false)
 
   // Which account groups are collapsed (persisted across sessions).
   const [collapsed, setCollapsed] = useState<Set<string>>(() => {
@@ -108,20 +111,47 @@ export function CalendarList() {
   }
 
   return (
-    <div className="grow overflow-auto select-none px-3 py-2 flex flex-col gap-4">
+    <div className="grow overflow-auto select-none px-4 py-2 flex flex-col gap-4">
+      <Dialog open={removeTarget != null} onOpenChange={(o) => !o && setRemoveTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              Remove "{removeTarget?.name ?? removeTarget?.slug}" from the sidebar?
+            </DialogTitle>
+            <DialogDescription>
+              The calendar keeps syncing — it just leaves this list and the views. You can bring it
+              back anytime from Settings → Calendars.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="flex gap-2">
+            <Button variant="secondary" autoFocus onClick={() => setRemoveTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => {
+                if (removeTarget) removeFromSidebar(removeTarget.slug)
+                setRemoveTarget(null)
+              }}
+            >
+              Remove
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {[...groups.entries()].map(([account, cals]) => {
         // Render in the user's persisted order (drag-reorderable); visibility
         // no longer moves rows, so a hidden calendar stays in place and a
         // restored one returns to exactly where it was.
         const isCollapsed = !!account && collapsed.has(account)
         return (
-          <div key={account || "__local"} className="flex flex-col gap-0.5">
+          <div key={account || "__local"} className="flex flex-col">
             {account && (
               <button
                 type="button"
                 onClick={() => toggleCollapsed(account)}
                 aria-expanded={!isCollapsed}
-                className="flex items-center gap-1 px-1 pb-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+                className="flex items-center gap-1 px-1 pb-1 text-[11px] font-normal text-muted-foreground hover:text-foreground transition-colors"
               >
                 <ChevronDownIcon
                   className={cn(
@@ -130,8 +160,10 @@ export function CalendarList() {
                   )}
                 />
                 <span className="truncate">
+                  {cals[0]?.provider ? `${cals[0].provider} · ` : ""}
                   {cals[0]?.account_name || cals[0]?.email || account}
                 </span>
+                <span className="ml-auto pl-2 shrink-0 numerical text-[11px]">{cals.length}</span>
               </button>
             )}
             {!isCollapsed &&
@@ -147,7 +179,7 @@ export function CalendarList() {
                       <div
                         {...rowProps(calendar.slug, account, cals)}
                         className={cn(
-                          "group relative flex items-center gap-2.5 rounded-md px-1 py-1.5 transition-colors cursor-grab active:cursor-grabbing hover:bg-hover",
+                          "group relative flex items-center gap-2.5 rounded-md px-1 py-[3px] transition-colors cursor-grab active:cursor-grabbing hover:bg-hover",
                           isDragging && "opacity-40",
                         )}
                       >
@@ -169,21 +201,21 @@ export function CalendarList() {
                           aria-pressed={!isHidden}
                           className="shrink-0"
                         >
+                          {/* 12px color chip, 2px radius (design §3): solid when
+                              visible, outline-only when hidden. */}
                           <span
-                            className={cn(
-                              "size-4 grid place-content-center rounded-xs border transition-colors",
-                              isHidden ? "border-input" : "border-transparent",
-                            )}
-                            style={
-                              isHidden ? undefined : { backgroundColor: color, borderColor: color }
-                            }
-                          >
-                            {!isHidden && <CheckIcon className="size-3.5 text-white" />}
-                          </span>
+                            className="block size-3.5 rounded-[3px] border transition-colors"
+                            style={{
+                              borderColor: solsticeCalendarColor(color),
+                              backgroundColor: isHidden
+                                ? "transparent"
+                                : solsticeCalendarColor(color),
+                            }}
+                          />
                         </button>
                         <span
                           className={cn(
-                            "min-w-0 grow text-sm font-medium truncate transition-colors",
+                            "min-w-0 grow text-[12px] leading-normal font-normal tracking-normal truncate transition-colors",
                             isHidden ? "text-muted-foreground" : "text-foreground",
                           )}
                         >
@@ -210,7 +242,7 @@ export function CalendarList() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => removeFromSidebar(calendar.slug)}
+                          onClick={() => setRemoveTarget(calendar)}
                           title="Remove from sidebar (restore in Settings → Calendars)"
                           aria-label="Remove from sidebar"
                           className="shrink-0 grid place-content-center rounded-xs p-0.5 text-muted-foreground opacity-0 transition-colors group-hover:opacity-100 hover:text-foreground"
@@ -259,7 +291,7 @@ export function CalendarList() {
                       <ContextMenuSeparator />
                       <ContextMenuItem
                         variant="destructive"
-                        onSelect={() => removeFromSidebar(calendar.slug)}
+                        onSelect={() => setRemoveTarget(calendar)}
                       >
                         Remove from sidebar
                       </ContextMenuItem>
@@ -270,6 +302,17 @@ export function CalendarList() {
           </div>
         )
       })}
+
+      <button
+        type="button"
+        onClick={() => setShowAdd(true)}
+        className="flex items-center gap-2.5 rounded-md px-1 py-[5px] text-[11px] font-normal text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+      >
+        <PlusIcon className="size-3.5 shrink-0" />
+        Add calendar
+      </button>
+
+      {showAdd && <AddAccountModal showLocalOnlyOption onClose={() => setShowAdd(false)} />}
     </div>
   )
 }

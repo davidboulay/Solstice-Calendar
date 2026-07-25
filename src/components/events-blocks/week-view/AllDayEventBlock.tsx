@@ -5,7 +5,7 @@ import { UntitledEventText } from "@/components/ui/untitled-event-text"
 
 import type { AllDayLaneItem } from "@/hooks/cal-events/useMonthEventLayout"
 import { pointAnchorFromClick, setEventAnchor } from "@/lib/event-anchor"
-import { getEventBlockClasses, getEventBlockStyle } from "@/lib/event-styles"
+import { getEventBlockClasses, getEventBlockColors, getEventBlockStyle } from "@/lib/event-styles"
 import { cn } from "@/lib/utils"
 
 export function WeekAllDayBar({
@@ -56,7 +56,7 @@ export function WeekAllDayBar({
         data-event-clickable={!isDraft || undefined}
         className={cn(
           getEventBlockClasses(highlighted, isDeclined),
-          "flex items-center px-1 py-px leading-4 rounded",
+          "relative flex items-center pl-2 pr-1 py-px leading-4 rounded-[4px]",
           !isDraft && dimmed && "opacity-50",
           isDraft && "font-medium",
         )}
@@ -78,11 +78,25 @@ export function WeekAllDayBar({
               }
         }
       >
-        {/* Make title in multi-day event sticky so it stays visible when user scrolls.
-            font-semibold matches the timed event tiles. */}
+        {/* 3px accent bar in the calendar color (design §4 all-day banners). */}
+        {!isDraft && (
+          <span
+            className="absolute left-0 top-0 bottom-0 w-[3px] rounded-l-[4px]"
+            style={{
+              backgroundColor: getEventBlockColors({
+                calendarColor: item.calendarColor,
+                eventColor: item.event.color,
+              }).borderColor,
+            }}
+          />
+        )}
+        {/* Sticky so a multi-day banner's title stays visible while panning. */}
         <span
-          className={cn("sticky truncate min-w-0 font-semibold", declinedByGuest && "line-through")}
-          style={{ left: gutterWidth + 4 }}
+          className={cn(
+            "sticky truncate min-w-0 text-[11px] font-medium",
+            declinedByGuest && "line-through",
+          )}
+          style={{ left: gutterWidth + 6 }}
         >
           {item.event.summary || <UntitledEventText />}
         </span>

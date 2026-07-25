@@ -18,14 +18,16 @@ import { UserCheckIcon } from "@/icons/user-check"
 import { UserQuestionIcon } from "@/icons/user-question"
 import { VideoIcon } from "@/icons/video"
 
-// Single, constant font for every timed block — we adapt the *layout* (one line
-// vs. time + multi-line title) to the available height rather than scaling type.
-const LINE_PX = 16 // text-xs line height (leading-tight)
+// The time always sits on its own line under the title (never inline). When a
+// block is too short for title + time at the normal size we first drop to a
+// smaller font, and only when even that doesn't fit do we hide the time and
+// show the title alone (design feedback on cramped tiles).
+const LINE_PX = 13.75 // title line height: 11px × 1.25
+const SMALL_LINE_PX = 12.5 // compact title line height: 10px × 1.25
 const PAD_PX = 4 // vertical padding inside the block
 const MIN_BLOCK_PX = 16
-// Below this height there's no room for a separate time line, so the start time
-// shares one line with the (truncated) title.
 const TWO_LINE_MIN_PX = 2 * LINE_PX + PAD_PX
+const TWO_LINE_SMALL_MIN_PX = 2 * SMALL_LINE_PX + PAD_PX
 
 const DAY_MIN = 24 * 60
 const SNAP_MIN = 15
@@ -252,10 +254,12 @@ function WeekTimedEventImpl({
 
   // Decide the layout from the block's actual rendered height (duration × the
   // current hour height), not just its duration — so a short block at any zoom
-  // never clips text mid-line. Font size stays constant in all cases.
+  // never clips text mid-line. Ladder: normal type → smaller type → title only.
   const blockPx = Math.max(MIN_BLOCK_PX, (layout.durationMinutes / 60) * hourHeight)
-  const oneLine = blockPx < TWO_LINE_MIN_PX
-  const titleLines = Math.max(1, Math.floor((blockPx - PAD_PX - LINE_PX) / LINE_PX))
+  const sizeMode: "normal" | "small" | "titleOnly" =
+    blockPx >= TWO_LINE_MIN_PX ? "normal" : blockPx >= TWO_LINE_SMALL_MIN_PX ? "small" : "titleOnly"
+  const linePx = sizeMode === "normal" ? LINE_PX : SMALL_LINE_PX
+  const titleLines = Math.max(1, Math.floor((blockPx - PAD_PX - linePx) / linePx))
 
   const draggable = !!onTimeChange
   const hasConference = !!layout.event.conference_url
@@ -264,7 +268,7 @@ function WeekTimedEventImpl({
   // shows none.
   const showConferenceIcon = hasConference && widthPercent >= 35
   // The RSVP person badge only fits on a near-full-width tile.
-  const showBadge = acceptance !== "none" && widthPercent >= 85
+  const showBadge = acceptance !== "none" && widthPercent >= 85 && sizeMode === "normal"
   const effStartMin = baseStartMin + (dragDelta?.start ?? 0)
   const effEndMin = baseEndMin + (dragDelta?.end ?? 0)
   const topPct = (effStartMin / DAY_MIN) * 100
@@ -356,28 +360,28 @@ function WeekTimedEventImpl({
         </span>
       )}
 
-      {oneLine ? (
-        // Not enough height for two lines: title first, then the start time —
-        // title-first everywhere (design handoff §4).
-        <div className="flex items-baseline gap-1 overflow-hidden text-[11px] leading-4">
-          <span
-            className={cn(
-              "truncate font-semibold",
-              declinedByGuest && "line-through",
-              showBadge && "pr-4",
-            )}
-          >
+      {sizeMode === "titleOnly" ? (
+        // No room for a time line even at the small size: title alone — no
+        // icons, the title gets every pixel.
+        <div className="flex items-center overflow-hidden text-[10px] leading-[1.25] h-full">
+          <span className={cn("truncate font-semibold", declinedByGuest && "line-through")}>
             {organizerDeclined && "⚠️ "}
             {summary}
           </span>
-          {showConferenceIcon && <VideoIcon className="size-3.5 shrink-0 self-center opacity-90" />}
-          <span className="shrink-0 text-[10px] font-normal opacity-75 numerical">{startTime}</span>
         </div>
       ) : (
         // Title first — bold, filling as many lines as fit (breaking mid-word),
         // ellipsised at the last line — then the time on the line beneath,
         // sharing the title's exact left edge (padding lives on the tile).
-        <div className="py-0.5 text-[11px] leading-4 overflow-hidden">
+        // The "small" mode is the same layout one font step down.
+        <div
+          className={cn(
+            "py-0.5 overflow-hidden",
+            sizeMode === "normal" ? "text-[11px] leading-[1.25]" : "text-[10px] leading-[1.25]",
+            // The absolute badge reserves its corner so text never runs under it.
+            showBadge && "pr-4",
+          )}
+        >
           <div
             className={cn("font-semibold overflow-hidden", declinedByGuest && "line-through")}
             style={{
@@ -390,7 +394,12 @@ function WeekTimedEventImpl({
             {organizerDeclined && "⚠️ "}
             {summary}
           </div>
-          <div className="flex items-center gap-1 text-[10px] font-normal opacity-75">
+          <div
+            className={cn(
+              "flex items-center gap-1 font-normal opacity-75",
+              sizeMode === "normal" ? "text-[10px]" : "text-[9px] leading-[12px]",
+            )}
+          >
             <span className="numerical">{startTime}</span>
             {showConferenceIcon && <VideoIcon className="size-3.5 shrink-0 opacity-90" />}
           </div>

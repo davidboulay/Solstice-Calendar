@@ -63,7 +63,7 @@ export function InvitesBadge({ persistent = false }: { persistent?: boolean }) {
         <button
           title="Invitations"
           className={cn(
-            "flex size-[26px] items-center justify-center rounded-circle text-xs font-medium cursor-pointer transition-colors numerical",
+            "flex size-[26px] items-center justify-center rounded-circle text-[11px] font-semibold cursor-pointer transition-colors numerical",
             hasInvites
               ? "bg-today text-white hover:bg-today/90"
               : "bg-border-button text-muted-foreground hover:bg-secondary-hover",

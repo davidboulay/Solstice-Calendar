@@ -43,7 +43,7 @@ export function PopoverEditEvent() {
       />
       <PopoverContent
         ref={contentRef}
-        className="flex w-[350px] max-h-[85vh] flex-col overflow-y-auto p-0 shadow-2xl"
+        className="flex w-[420px] max-h-[85vh] flex-col overflow-hidden p-0 rounded-xl border-border-button shadow-xl"
         side="right"
         align="center"
         sideOffset={8}

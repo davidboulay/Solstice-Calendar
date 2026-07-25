@@ -37,6 +37,7 @@ import {
 import {
   guestAcceptance,
   hasDeclinedGuest,
+  isSelfOrganized,
   isDeclinedEvent,
   organizerDeclined,
   roomsDeclined,
@@ -748,7 +749,7 @@ export function WeekTimeGrid({
             {/* Local zone label, aligned to the bottom of the day-header strip. */}
             <div className="absolute bottom-1 inset-x-0 flex">
               <span
-                className="text-[10px] text-muted-foreground text-right pr-1.5 truncate"
+                className="text-[9px] tracking-[0.08em] uppercase text-muted-foreground text-right pr-1.5 truncate"
                 style={{ width: GUTTER_WIDTH }}
                 title={leftZone}
               >
@@ -771,7 +772,7 @@ export function WeekTimeGrid({
                 {rightZones.map((tz) => (
                   <span
                     key={tz}
-                    className="text-[10px] text-muted-foreground text-left pl-1.5 truncate"
+                    className="text-[9px] tracking-[0.08em] uppercase text-muted-foreground text-left pl-1.5 truncate"
                     style={{ width: GUTTER_WIDTH }}
                     title={tz}
                   >
@@ -836,7 +837,7 @@ export function WeekTimeGrid({
                     type="button"
                     onClick={() => setAllDayExpanded(true)}
                     className={cn(
-                      "flex items-center px-1.5 text-[11px] text-muted-foreground numerical",
+                      "flex items-center px-1.5 text-[10px] text-muted-foreground numerical",
                       "truncate text-left rounded cursor-default hover:bg-secondary-hover",
                     )}
                     style={{ gridColumn: i + 2, gridRow: eventLaneCutoff + 2 }}
@@ -856,7 +857,7 @@ export function WeekTimeGrid({
                     onClick={() => setAllDayExpanded(false)}
                     title="Show less"
                     className={cn(
-                      "flex items-center gap-1 px-1.5 text-[11px] text-muted-foreground",
+                      "flex items-center gap-1 px-1.5 text-[10px] text-muted-foreground",
                       "text-left rounded cursor-default hover:bg-secondary-hover",
                     )}
                     style={{ gridColumn: i + 2, gridRow: visibleAllDayLaneCount + 2 }}
@@ -943,7 +944,11 @@ export function WeekTimeGrid({
                         hasDeclinedGuest(layout.event) || roomsDeclined(layout.event)
                       }
                       organizerDeclined={organizerDeclined(layout.event)}
-                      acceptance={guestAcceptance(layout.event)}
+                      acceptance={
+                        isSelfOrganized(layout.event, calendars)
+                          ? guestAcceptance(layout.event)
+                          : "none"
+                      }
                       isDraft={layout.event === draftEvent}
                       dimmed={dimmed}
                       dayWidth={dayWidth}
@@ -1057,7 +1062,9 @@ function NowLine({
       minute: "2-digit",
       hourCycle: timeFormat === "12h" ? "h12" : "h23",
       timeZone: tz,
-    }).format(now)
+    })
+      .format(now)
+      .replace(/^0(\d)/, "$1")
 
   return (
     <>
@@ -1231,7 +1238,7 @@ const DayHeaders = ({
           </span>
           <span
             className={cn(
-              "text-[22px] leading-6",
+              "text-[22px] leading-6 tracking-[-0.02em]",
               day.isToday ? "text-today font-semibold" : "font-medium",
               dimmed && "opacity-50",
             )}

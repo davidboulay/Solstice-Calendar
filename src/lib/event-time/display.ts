@@ -36,9 +36,22 @@ function getTimeFormatter(timeFormat: TimeFormat): Intl.DateTimeFormat {
   return f
 }
 
+/** Compact a formatted time to save tile space: drop a leading zero hour, and
+ * in 12h mode drop ":00" on the hour and tighten "AM"/"PM" to "am"/"pm" —
+ * "09:30" → "9:30", "11:00 AM" → "11am", "03:30 PM" → "3:30pm". */
+function compactTime(time: string): string {
+  return time
+    .replace(/^0(\d)/, "$1")
+    .replace(/:00(\s?[AP]M)/, "$1")
+    .replace(/\s?AM/, "am")
+    .replace(/\s?PM/, "pm")
+}
+
 export function formatTime(et: EventTime, timeFormat: TimeFormat): string {
   if (isAllDay(et)) return ""
-  return getTimeFormatter(timeFormat).format(toViewerZonedDateTime(et).epochMilliseconds)
+  return compactTime(
+    getTimeFormatter(timeFormat).format(toViewerZonedDateTime(et).epochMilliseconds),
+  )
 }
 
 const zonedTimeFormatters: Record<string, Intl.DateTimeFormat> = {}
@@ -61,7 +74,9 @@ function getZonedTimeFormatter(timeFormat: TimeFormat, tzid: string): Intl.DateT
 /** Like {@link formatTime}, but renders the instant in an explicit IANA zone. */
 export function formatTimeInZone(et: EventTime, timeFormat: TimeFormat, tzid: string): string {
   if (isAllDay(et)) return ""
-  return getZonedTimeFormatter(timeFormat, tzid).format(instantForOrdering(et).epochMilliseconds)
+  return compactTime(
+    getZonedTimeFormatter(timeFormat, tzid).format(instantForOrdering(et).epochMilliseconds),
+  )
 }
 
 /** City portion of an IANA zone id, e.g. "America/New_York" → "New York". */
@@ -98,10 +113,10 @@ export function getZoneAbbr(tzid: string, at: Date = new Date()): string {
  */
 export function formatWallclockTime(hour: number, minute: number, timeFormat: TimeFormat): string {
   const mm = String(minute).padStart(2, "0")
-  if (timeFormat === "24h") return `${String(hour).padStart(2, "0")}:${mm}`
-  const period = hour < 12 ? "AM" : "PM"
+  if (timeFormat === "24h") return `${hour}:${mm}`
+  const period = hour < 12 ? "am" : "pm"
   const h12 = hour % 12 === 0 ? 12 : hour % 12
-  return `${h12}:${mm} ${period}`
+  return minute === 0 ? `${h12}${period}` : `${h12}:${mm}${period}`
 }
 
 /** "Mon, 28 Apr" or "Mon, 28 Apr 2027" if not the current year. */

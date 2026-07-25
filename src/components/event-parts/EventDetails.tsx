@@ -1,0 +1,387 @@
+import { format } from "date-fns"
+import { toast } from "sonner"
+
+import { Button } from "@/components/ui/button"
+
+import type { EventAttendee, ResponseStatus } from "@/rpc/bindings"
+
+import { useSettings } from "@/contexts/SettingsContext"
+
+import type { CalendarEvent } from "@/lib/cal-events"
+import type { Calendar } from "@/lib/cal-source"
+import { getCalendarColor, solsticeCalendarColor } from "@/lib/calendar-styles"
+import {
+  formatTime,
+  formatTimeInZone,
+  getZoneAbbr,
+  isAllDay,
+  toInteropDate,
+} from "@/lib/event-time"
+import { eventGuests } from "@/lib/event-utils"
+import { recurrenceToRRuleSet } from "@/lib/rrule-utils"
+import { cn } from "@/lib/utils"
+
+import { BellIcon } from "@/icons/bell"
+import { CalendarIcon } from "@/icons/calendar"
+import { CloseIcon } from "@/icons/close"
+import { CopyIcon } from "@/icons/copy"
+import { PencilIcon } from "@/icons/pencil"
+import { RoomIcon } from "@/icons/room"
+import { TrashIcon } from "@/icons/trash"
+import { UserIcon } from "@/icons/user"
+import { VideoIcon } from "@/icons/video"
+
+import { RsvpBar } from "./inputs/RsvpBar"
+
+/**
+ * The composed read view of an event (design handoff §5): an action row, an
+ * identity block led by the calendar color, then icon-rail rows — every row's
+ * icon sits at the same x, which is what makes the panel scannable. Editing
+ * happens behind the pencil.
+ */
+export function EventDetails({
+  event,
+  calendar,
+  onEdit,
+  onDelete,
+  onClose,
+  onRsvp,
+  userResponseStatus,
+  isPendingInvite,
+}: {
+  event: CalendarEvent
+  calendar?: Calendar
+  onEdit?: () => void
+  onDelete?: () => void
+  onClose: () => void
+  onRsvp?: (response: ResponseStatus) => void
+  userResponseStatus: ResponseStatus | null
+  isPendingInvite: boolean
+}) {
+  const { timeFormat, extraTimezones, timezoneLabels } = useSettings()
+
+  const allDay = isAllDay(event.start)
+  const startDate = toInteropDate(event.start)
+  const dateLine = allDay
+    ? format(startDate, "EEEE, d MMMM")
+    : `${format(startDate, "EEEE, d MMMM")} · ${formatTime(event.start, timeFormat)} – ${formatTime(
+        event.end,
+        timeFormat,
+      )}`
+
+  // "Weekly on Friday · HKT 15:30 · PST 00:30" — recurrence + secondary zones.
+  const metaParts: string[] = []
+  const recurrence = event.recurrence ?? event.master_recurrence
+  if (recurrence) {
+    const rule = recurrenceToRRuleSet(recurrence)?.rrules()[0]
+    const text = rule?.toText()
+    if (text) metaParts.push(text.charAt(0).toUpperCase() + text.slice(1))
+  }
+  if (!allDay) {
+    for (const tz of extraTimezones) {
+      metaParts.push(
+        `${timezoneLabels[tz] || getZoneAbbr(tz)} ${formatTimeInZone(event.start, timeFormat, tz)}`,
+      )
+    }
+  }
+
+  const RSVP_ORDER: Record<string, number> = {
+    accepted: 0,
+    tentative: 1,
+    "needs-action": 2,
+    declined: 3,
+  }
+  const organizerEmail = event.organizer?.email.toLowerCase()
+  const guests = [...eventGuests(event)].sort((a: EventAttendee, b: EventAttendee) => {
+    const aOrg = a.email.toLowerCase() === organizerEmail ? -1 : 0
+    const bOrg = b.email.toLowerCase() === organizerEmail ? -1 : 0
+    if (aOrg !== bOrg) return aOrg - bOrg
+    return (
+      (RSVP_ORDER[a.response_status ?? "needs-action"] ?? 2) -
+      (RSVP_ORDER[b.response_status ?? "needs-action"] ?? 2)
+    )
+  })
+  const yes = guests.filter((a: EventAttendee) => a.response_status === "accepted").length
+  const no = guests.filter((a: EventAttendee) => a.response_status === "declined").length
+  const awaiting = guests.filter((a: EventAttendee) => a.response_status === "needs-action").length
+  const guestSummary = [
+    yes > 0 && `${yes} yes`,
+    no > 0 && `${no} no`,
+    awaiting > 0 && `${awaiting} awaiting`,
+  ]
+    .filter(Boolean)
+    .join(" · ")
+
+  const chipColor = solsticeCalendarColor(getCalendarColor(calendar))
+
+  return (
+    <div className="flex flex-col grow min-h-0">
+      <div className="overflow-y-auto px-4 pb-3">
+        {/* Action row */}
+        <div className="flex justify-end gap-1 pt-2 pb-1 -mr-2">
+          {onEdit && (
+            <ActionButton label="Edit" onClick={onEdit}>
+              <PencilIcon className="size-4" />
+            </ActionButton>
+          )}
+          {onDelete && (
+            <ActionButton label="Delete" onClick={onDelete}>
+              <TrashIcon className="size-4" />
+            </ActionButton>
+          )}
+          <ActionButton label="Close" onClick={onClose}>
+            <CloseIcon className="size-4" />
+          </ActionButton>
+        </div>
+
+        {/* Identity block: calendar color square in the icon rail, then title */}
+        <Row
+          icon={
+            <span
+              className="size-3 rounded-[2px] mt-[7px]"
+              style={{ backgroundColor: chipColor }}
+            />
+          }
+        >
+          <h2 className="text-[21px] leading-7 font-semibold tracking-[-0.015em] break-words">
+            {event.summary || "(untitled)"}
+          </h2>
+          <div className="text-[13px] mt-0.5 numerical">{dateLine}</div>
+          {metaParts.length > 0 && (
+            <div className="text-xs text-muted-foreground mt-0.5 numerical">
+              {metaParts.join(" · ")}
+            </div>
+          )}
+        </Row>
+
+        {event.location && (
+          <Row icon={<RoomIcon className="size-4 text-muted-foreground" />} className="mt-4">
+            <div className="text-[13px] break-words">{event.location}</div>
+          </Row>
+        )}
+
+        {event.conference_url && (
+          <Row icon={<VideoIcon className="size-4 text-muted-foreground" />} className="mt-4">
+            <div className="flex items-center gap-1.5">
+              <Button
+                className="grow uppercase tracking-[0.06em] text-xs font-semibold"
+                onClick={() =>
+                  void import("@tauri-apps/plugin-opener").then((m) =>
+                    m.openUrl(event.conference_url!),
+                  )
+                }
+              >
+                {meetLabel(event.conference_url)}
+              </Button>
+              <ActionButton
+                label="Copy link"
+                onClick={() => {
+                  void navigator.clipboard.writeText(event.conference_url!)
+                  toast.success("Link copied")
+                }}
+              >
+                <CopyIcon className="size-4" />
+              </ActionButton>
+            </div>
+            <div className="text-[11px] text-muted-foreground truncate mt-1">
+              {event.conference_url.replace(/^https?:\/\//, "")}
+            </div>
+          </Row>
+        )}
+
+        {guests.length > 0 && (
+          <Row icon={<UserIcon className="size-4 text-muted-foreground" />} className="mt-4">
+            <div className="flex items-baseline gap-2">
+              <span className="text-[13px] font-semibold">
+                {guests.length} guest{guests.length === 1 ? "" : "s"}
+              </span>
+              {guestSummary && (
+                <span className="text-xs text-muted-foreground">{guestSummary}</span>
+              )}
+            </div>
+            <div className="flex flex-col gap-1.5 mt-2">
+              {guests.map((guest: EventAttendee) => (
+                <GuestRow
+                  key={guest.email}
+                  guest={guest}
+                  isOrganizer={
+                    !!event.organizer &&
+                    guest.email.toLowerCase() === event.organizer.email.toLowerCase()
+                  }
+                />
+              ))}
+            </div>
+            {onEdit && (
+              <button
+                type="button"
+                onClick={onEdit}
+                className="mt-2 text-[13px] text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                Add participant
+              </button>
+            )}
+          </Row>
+        )}
+
+        {event.description && (
+          <Row icon={null} className="mt-4">
+            <div className="text-[13px] text-muted-foreground whitespace-pre-wrap break-words">
+              {event.description}
+            </div>
+          </Row>
+        )}
+
+        {event.reminders.length > 0 && (
+          <Row icon={<BellIcon className="size-4 text-muted-foreground" />} className="mt-4">
+            <div className="flex flex-col gap-0.5 text-[13px]">
+              {event.reminders.map((m) => (
+                <span key={m}>{reminderLabel(m)}</span>
+              ))}
+            </div>
+          </Row>
+        )}
+
+        <Row icon={<CalendarIcon className="size-4 text-muted-foreground" />} className="mt-4">
+          <div className="text-[13px] text-muted-foreground truncate">
+            {[calendar?.name ?? event.calendar_slug, event.organizer?.name]
+              .filter(Boolean)
+              .join(" · ")}
+          </div>
+        </Row>
+      </div>
+
+      {/* RSVP footer, pinned */}
+      {onRsvp && (
+        <div className="shrink-0 flex items-center justify-between border-t border-divider bg-surface-toolbar px-4">
+          <span className="text-[13px] text-muted-foreground">
+            {isPendingInvite ? "Going?" : "My response"}
+          </span>
+          <RsvpBar status={userResponseStatus} onRsvp={onRsvp} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Icon-rail row: a 16px icon column, content beside it at a shared x. */
+function Row({
+  icon,
+  className,
+  children,
+}: {
+  icon: React.ReactNode
+  className?: string
+  children: React.ReactNode
+}) {
+  return (
+    <div className={cn("grid grid-cols-[16px_1fr] gap-x-2.5", className)}>
+      {/* Fixed 16px rail, glyphs centered on its axis so every row's icon sits
+          at exactly the same x (design §5). */}
+      <div className="flex items-start justify-center pt-0.5">{icon}</div>
+      <div className="min-w-0">{children}</div>
+    </div>
+  )
+}
+
+function ActionButton({
+  label,
+  onClick,
+  children,
+}: {
+  label: string
+  onClick: () => void
+  children: React.ReactNode
+}) {
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="size-7 text-muted-foreground hover:text-foreground"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+    >
+      {children}
+    </Button>
+  )
+}
+
+/** 26px initials avatar with a status notch (green check / red cross). */
+function GuestRow({ guest, isOrganizer }: { guest: EventAttendee; isOrganizer: boolean }) {
+  const display = guest.name?.trim() || nameFromEmail(guest.email)
+  const status =
+    guest.response_status === "needs-action"
+      ? "awaiting"
+      : guest.response_status === "declined"
+        ? "declined"
+        : guest.response_status === "tentative"
+          ? "maybe"
+          : null
+  const sub = [isOrganizer && "Organizer", status].filter(Boolean).join(" · ") || guest.email
+
+  return (
+    <div className="flex items-center gap-2.5 min-w-0">
+      <span className="relative shrink-0">
+        <span className="flex size-[26px] items-center justify-center rounded-md bg-secondary-hover text-[9px] font-bold uppercase">
+          {initials(display)}
+        </span>
+        {guest.response_status === "accepted" && <StatusNotch kind="yes" />}
+        {guest.response_status === "declined" && <StatusNotch kind="no" />}
+      </span>
+      <div className="min-w-0 leading-tight">
+        <div className="text-[13px] truncate">{display}</div>
+        {sub && <div className="text-[11px] text-muted-foreground truncate">{sub}</div>}
+      </div>
+    </div>
+  )
+}
+
+function StatusNotch({ kind }: { kind: "yes" | "no" }) {
+  return (
+    <span
+      className={cn(
+        "absolute -bottom-0.5 -left-0.5 flex size-3 items-center justify-center rounded-[3px] text-[8px] leading-none text-white",
+        kind === "yes" ? "bg-success" : "bg-error",
+      )}
+    >
+      {kind === "yes" ? "✓" : "✕"}
+    </span>
+  )
+}
+
+/** "julia.evers@…" → "Julia Evers" — a readable name when the provider sent none. */
+function nameFromEmail(email: string): string {
+  const local = email.split("@")[0]
+  const words = local.split(/[._-]+/).filter(Boolean)
+  if (words.length === 0) return email
+  return words.map((w) => (/\d/.test(w) ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(" ")
+}
+
+function initials(nameOrEmail: string): string {
+  const base = nameOrEmail.includes("@") ? nameOrEmail.split("@")[0] : nameOrEmail
+  const parts = base.split(/[\s._-]+/).filter(Boolean)
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase()
+  return base.slice(0, 2).toUpperCase()
+}
+
+function meetLabel(url: string): string {
+  try {
+    if (new URL(url).hostname.includes("meet.google.com")) return "Join with Google Meet"
+  } catch {
+    // fall through
+  }
+  return "Join meeting"
+}
+
+function reminderLabel(minutes: number): string {
+  const abs = Math.abs(minutes)
+  const unit =
+    abs % 1440 === 0 && abs >= 1440
+      ? { n: abs / 1440, word: "day" }
+      : abs % 60 === 0 && abs >= 60
+        ? { n: abs / 60, word: "hour" }
+        : { n: abs, word: "minute" }
+  const qty = `${unit.n} ${unit.word}${unit.n === 1 ? "" : "s"}`
+  if (minutes === 0) return "At start"
+  return minutes > 0 ? `${qty} before` : `${qty} after`
+}

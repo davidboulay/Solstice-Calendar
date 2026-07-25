@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react"
 
+import { solsticeCalendarColor } from "@/lib/calendar-styles"
 import { cn } from "@/lib/utils"
 
 export function getEventBlockClasses(highlighted: boolean, isDeclined: boolean) {
@@ -29,31 +30,33 @@ export function getEventBlockColors({
   isDashed?: boolean
   isDraft?: boolean
 }): EventBlockColors {
-  const borderColor = eventColor ?? calendarColor ?? "var(--primary)"
-
-  const boostedColor = `oklch(from ${borderColor} l calc(c * 1.4) h)`
+  // One hue per calendar (the Solstice palette); the fill and text pairs are
+  // generated from it — hue mixed ~18% into --background for the fill, ~40%
+  // into --foreground for the text — so light and dark both derive correctly.
+  const hue = solsticeCalendarColor(eventColor ?? calendarColor ?? "var(--primary)")
+  const borderColor = hue
 
   if (isDraft) {
     return {
       borderColor,
-      textColor: `color-mix(in srgb, ${boostedColor} 60%, var(--foreground))`,
-      backgroundColor: `color-mix(in srgb, ${boostedColor} 15%, var(--background))`,
+      textColor: `color-mix(in srgb, ${hue} 60%, var(--foreground))`,
+      backgroundColor: `color-mix(in srgb, ${hue} 14%, var(--background))`,
     }
   }
 
   if (isDashed) {
     return {
       borderColor,
-      textColor: `color-mix(in srgb, ${boostedColor} 50%, var(--foreground))`,
+      textColor: `color-mix(in srgb, ${hue} 50%, var(--foreground))`,
       backgroundColor: "transparent",
     }
   }
 
-  const base = `color-mix(in srgb, ${boostedColor} 20%, var(--background))`
+  const base = `color-mix(in srgb, ${hue} 18%, var(--background))`
 
   return {
     borderColor,
-    textColor: `color-mix(in srgb, ${boostedColor} 40%, var(--foreground))`,
+    textColor: `color-mix(in srgb, ${hue} 40%, var(--foreground))`,
     backgroundColor: highlighted ? `color-mix(in srgb, ${base} 80%, var(--foreground))` : base,
   }
 }

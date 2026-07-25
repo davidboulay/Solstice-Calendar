@@ -20,12 +20,15 @@ import { useCalendarNavigation } from "@/contexts/CalendarStateContext"
 import { useCreateEventGate } from "@/contexts/CreateEventGateContext"
 import { useEventDraft } from "@/contexts/EventDraftContext"
 
+import { useTheme } from "@/hooks/useTheme"
 import { CalendarView } from "@/lib/calendar-view"
 import { cn } from "@/lib/utils"
 
 import { ChevronLeftIcon } from "@/icons/chevron-left"
 import { ChevronRightIcon } from "@/icons/chevron-right"
+import { MoonIcon } from "@/icons/moon"
 import { PlusIcon } from "@/icons/plus"
+import { SunIcon } from "@/icons/sun"
 
 import { SolsticeMark } from "./SolsticeMark"
 
@@ -69,9 +72,9 @@ export function AppToolbar({
       {/* Left block — exactly the sidebar width (300px). */}
       <div className="w-[300px] shrink-0 flex items-center gap-2 pl-4 pr-3 border-r border-divider">
         <SolsticeMark className="size-7" />
-        <h1 className="text-[19px] font-semibold leading-none whitespace-nowrap heading">
+        <h1 className="text-[19px] font-semibold tracking-[-0.01em] leading-none whitespace-nowrap heading">
           {format(activeDate, "MMMM")}{" "}
-          <span className="text-muted-foreground">{format(activeDate, "yyyy")}</span>
+          <span className="text-muted-foreground font-medium">{format(activeDate, "yyyy")}</span>
         </h1>
         <DragRegion className="grow h-full" />
         <InvitesBadge persistent />
@@ -107,7 +110,7 @@ export function AppToolbar({
               scrollToNow()
             }}
             className={cn(
-              "px-3",
+              "px-3 text-xs font-semibold tracking-[0.04em]",
               focused
                 ? "bg-background text-muted-foreground shadow-button-border hover:bg-secondary"
                 : "bg-today text-white hover:bg-today/90",
@@ -117,7 +120,7 @@ export function AppToolbar({
           </Button>
         </ShortcutTooltip>
 
-        <span className="text-[13px] text-muted-foreground numerical whitespace-nowrap px-1">
+        <span className="text-xs font-normal text-muted-foreground numerical whitespace-nowrap px-1">
           {periodLabel(activeDate, calendarView)}
         </span>
 
@@ -126,6 +129,7 @@ export function AppToolbar({
         <ViewSwitcher value={calendarView} onChange={onChangeCalendarView} />
 
         <SearchBar className="w-[230px] starting:w-[230px]" eventPopoverSide="left" />
+        <AppearanceToggle />
         <SettingsButton />
         <NewEventButton />
       </div>
@@ -177,8 +181,8 @@ function ViewSwitcher({
             className={cn(
               "px-3 rounded-[5px] text-xs transition-colors cursor-pointer",
               value === view
-                ? "bg-background text-foreground font-medium"
-                : "text-muted-foreground hover:text-foreground",
+                ? "bg-background text-foreground font-semibold tracking-[0.04em]"
+                : "text-muted-foreground font-normal hover:text-foreground",
             )}
           >
             {name}
@@ -186,6 +190,26 @@ function ViewSwitcher({
         </ShortcutTooltip>
       ))}
     </div>
+  )
+}
+
+/** Day/Night flip, shown only when the appearance is an explicit choice —
+ * in System mode the OS drives it, so there's nothing to toggle. */
+function AppearanceToggle() {
+  const { appearance, resolved, toggleTheme } = useTheme()
+  if (appearance === "system") return null
+  const toNight = resolved === "light"
+  return (
+    <Button
+      tabIndex={-1}
+      variant="ghost"
+      size="icon"
+      aria-label={toNight ? "Switch to Solstice Night" : "Switch to Solstice Day"}
+      title={toNight ? "Switch to Solstice Night" : "Switch to Solstice Day"}
+      onClick={toggleTheme}
+    >
+      {toNight ? <MoonIcon className="size-4" /> : <SunIcon className="size-4" />}
+    </Button>
   )
 }
 
@@ -197,7 +221,7 @@ function NewEventButton() {
   return (
     <Button
       tabIndex={-1}
-      className="gap-1.5 shrink-0"
+      className="gap-1.5 shrink-0 text-xs font-semibold tracking-[0.04em]"
       onClick={() => {
         if (!canCreate) {
           promptToConnect()

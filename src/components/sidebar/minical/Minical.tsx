@@ -29,9 +29,9 @@ export function Minical() {
   )
 
   return (
-    <div data-slot="minical" className="pt-2 select-none">
+    <div data-slot="minical" className="pt-1 px-5 select-none">
       {/* No month heading here — the toolbar owns it (design handoff §3). */}
-      <div className="flex items-center justify-end px-3 pb-1">
+      <div className="flex items-center justify-end">
         <ArrowKeys />
       </div>
 

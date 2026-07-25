@@ -30,7 +30,7 @@ export function RsvpBar({
             size="sm"
             variant={isActive ? "default" : "secondary"}
             aria-pressed={isActive}
-            className="uppercase tracking-[0.04em] text-xs min-w-16"
+            className="uppercase tracking-[0.06em] text-xs font-semibold min-w-16"
             onClick={() => onRsvp(opt.value)}
           >
             {opt.label}

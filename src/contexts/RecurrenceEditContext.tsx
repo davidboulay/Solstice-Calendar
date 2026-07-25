@@ -24,10 +24,12 @@ type ConfirmEdit = {
 interface RecurrenceEditContextValue {
   // Non-recurring events save directly.
   // Recurring events show a dialog ("Only this event", "All future events"...)
+  // `skipConfirm` marks a deliberate save (the editor's Save button) that
+  // shouldn't re-ask via the accidental-edit dialog.
   requestSave: (
     current: CalendarEvent,
     original: CalendarEvent,
-    opts?: { createGoogleMeet?: boolean },
+    opts?: { createGoogleMeet?: boolean; skipConfirm?: boolean },
   ) => void
 }
 
@@ -48,7 +50,7 @@ export function RecurrenceEditProvider({ children }: { children: ReactNode }) {
   const requestSave = (
     current: CalendarEvent,
     original: CalendarEvent,
-    opts?: { createGoogleMeet?: boolean },
+    opts?: { createGoogleMeet?: boolean; skipConfirm?: boolean },
   ) => {
     const calendarMoved = current.calendar_slug !== original.calendar_slug
 
@@ -61,6 +63,11 @@ export function RecurrenceEditProvider({ children }: { children: ReactNode }) {
         return
       }
       setPendingEdit({ current, original })
+      return
+    }
+    // Deliberate saves (the editor's Save button) commit straight away.
+    if (opts?.skipConfirm) {
+      void commitSimpleEdit({ current, original, opts, calendarMoved })
       return
     }
     // Non-recurring: confirm before committing so an accidental edit (or a

@@ -20,10 +20,12 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
+import type { TimeFormat } from "@/rpc/bindings"
+
 import type { WeatherUnit } from "@/contexts/SettingsContext"
 import { MAX_EXTRA_TIMEZONES, useSettings } from "@/contexts/SettingsContext"
 
-import { getZoneAbbr, getZoneCity } from "@/lib/event-time"
+import { getLocalTzid, getZoneAbbr, getZoneCity } from "@/lib/event-time"
 import { clearWeatherCache, resolveWeatherLocation } from "@/lib/weather"
 
 import { CloseIcon } from "@/icons/close"
@@ -32,8 +34,28 @@ import { PlusIcon } from "@/icons/plus"
 export function DateTimePage() {
   return (
     <div className="flex flex-col gap-6">
+      <TimeFormatSection />
       <TimeZonesSection />
       <WeatherSection />
+    </div>
+  )
+}
+
+const TimeFormatSection = () => {
+  const { timeFormat, setTimeFormat } = useSettings()
+
+  return (
+    <div className="flex flex-col gap-2 w-[300px]">
+      <label className="text-sm">Time format</label>
+      <Select value={timeFormat} onValueChange={(v) => setTimeFormat(v as TimeFormat)}>
+        <SelectTrigger className="w-full" ghost={false}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="24h">24h</SelectItem>
+          <SelectItem value="12h">12h</SelectItem>
+        </SelectContent>
+      </Select>
     </div>
   )
 }
@@ -215,13 +237,15 @@ const TimeZonesSection = () => {
 
   return (
     <div className="flex flex-col gap-2 w-[400px]">
-      <label className="text-sm">Additional time zones</label>
+      <label className="text-sm">Time zones</label>
       <p className="text-xs text-muted-foreground">
-        Show up to {MAX_EXTRA_TIMEZONES} extra zones in the week view and event details. Give each a
-        custom label if you like.
+        Label your own zone, and show up to {MAX_EXTRA_TIMEZONES} extra zones in the week view and
+        event details — each with a custom label if you like.
       </p>
 
       <div className="flex flex-col gap-1.5 mt-1">
+        {/* The automatic local zone — always shown, labelable, not removable. */}
+        <TimezoneRow tz={getLocalTzid()} local />
         {extraTimezones.map((tz) => (
           <TimezoneRow
             key={tz}
@@ -273,7 +297,16 @@ const TimeZonesSection = () => {
   )
 }
 
-const TimezoneRow = ({ tz, onRemove }: { tz: string; onRemove: () => void }) => {
+const TimezoneRow = ({
+  tz,
+  local = false,
+  onRemove,
+}: {
+  tz: string
+  /** The automatic local zone: labelable like the others, but not removable. */
+  local?: boolean
+  onRemove?: () => void
+}) => {
   // A short custom label (max 5 chars) overrides the default acronym everywhere
   // the zone is shown; empty falls back to the acronym (shown as the placeholder).
   const { timezoneLabels, setTimezoneLabel } = useSettings()
@@ -288,6 +321,7 @@ const TimezoneRow = ({ tz, onRemove }: { tz: string; onRemove: () => void }) => 
     <div className="flex items-center gap-2 rounded-md px-2 py-1.5 shadow-input-border">
       <span className="flex-1 truncate text-sm" title={tz}>
         {getZoneCity(tz)}
+        {local && <span className="text-muted-foreground text-xs"> · automatic</span>}
       </span>
       <Input
         value={label}
@@ -301,14 +335,18 @@ const TimezoneRow = ({ tz, onRemove }: { tz: string; onRemove: () => void }) => 
         className="w-16 shrink-0 text-center text-xs"
         ghost={false}
       />
-      <button
-        type="button"
-        className="text-muted-foreground hover:text-foreground cursor-default shrink-0"
-        title="Remove"
-        onClick={onRemove}
-      >
-        <CloseIcon className="size-4" />
-      </button>
+      {onRemove ? (
+        <button
+          type="button"
+          className="text-muted-foreground hover:text-foreground cursor-default shrink-0"
+          title="Remove"
+          onClick={onRemove}
+        >
+          <CloseIcon className="size-4" />
+        </button>
+      ) : (
+        <span className="w-4 shrink-0" />
+      )}
     </div>
   )
 }

@@ -1,5 +1,5 @@
 import { format, getWeek } from "date-fns"
-import { ComponentProps, createContext, memo, useContext, useEffect, useRef } from "react"
+import { ComponentProps, createContext, memo, useEffect, useRef } from "react"
 import {
   Day,
   DayButton,
@@ -31,9 +31,6 @@ export const EventDotsProvider = EventDotsContext.Provider
 // Weekday short names indexed by day number (0=Sun … 6=Sat)
 const WEEKDAY_SHORT = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"] as const
 
-/** Maximum number of event dots rendered under a single day cell. */
-const MAX_DAY_DOTS = 3
-
 function Calendar({
   className,
   classNames,
@@ -62,7 +59,7 @@ function Calendar({
       captionLayout={captionLayout}
       formatters={{
         formatMonthDropdown: (date) => date.toLocaleString("default", { month: "short" }),
-        formatWeekdayName: (date) => WEEKDAY_SHORT[date.getDay()],
+        formatWeekdayName: (date) => WEEKDAY_SHORT[date.getDay()][0],
         ...formatters,
       }}
       classNames={{
@@ -106,10 +103,10 @@ function Calendar({
         table: "w-full border-collapse",
         weekdays: cn("flex", defaultClassNames.weekdays),
         weekday: cn(
-          "text-muted-foreground rounded-md flex-1 font-normal select-none text-[11px]",
+          "text-muted-foreground rounded-md flex-1 font-semibold select-none text-[10px] tracking-[0.06em] uppercase",
           defaultClassNames.weekday,
         ),
-        week: cn("flex w-full", defaultClassNames.week),
+        week: cn("flex w-full mt-[3px] first:mt-0", defaultClassNames.week),
         week_number_header: cn("select-none w-(--cell-size)", defaultClassNames.week_number_header),
         week_number: cn(
           "text-[0.8rem] select-none text-muted-foreground",
@@ -179,8 +176,8 @@ function Calendar({
           return (
             <Week
               className={cn(className, {
-                "bg-bgTertiary": isCurrentWeek && !isSelectedWeek,
-                "bg-hover": isSelectedWeek,
+                "bg-surface-today": isCurrentWeek,
+                "bg-hover": isSelectedWeek && !isCurrentWeek,
               })}
               {...weekProps}
             />
@@ -196,35 +193,16 @@ function Calendar({
           )
         },
         Weekday: ({ className, children, ...weekdayProps }) => {
-          const weekdayName = typeof children === "string" ? children : ""
-          const weekdayNumber = WEEKDAY_SHORT.indexOf(weekdayName as (typeof WEEKDAY_SHORT)[number])
-          const isCurrentWeekday = weekdayNumber === new Date().getDay()
-          const isWeekend = weekdayNumber === 0 || weekdayNumber === 6
-
           return (
-            <Weekday
-              {...weekdayProps}
-              className={cn(className, "rounded-none", {
-                "text-today": isCurrentWeekday,
-                "bg-weekend": isWeekend,
-              })}
-            >
+            <Weekday {...weekdayProps} className={cn(className, "rounded-none")}>
               {children}
             </Weekday>
           )
         },
         DayButton: CalendarDayButton as typeof DayButton,
         Day: ({ className, ...dayProps }) => {
-          const weekdayNumber = dayProps.day.date.getDay()
-          const isWeekend = weekdayNumber === 0 || weekdayNumber === 6
-
           return (
-            <Day
-              {...dayProps}
-              className={cn(className, "flex justify-center bg-transparent!", {
-                "bg-weekend!": isWeekend,
-              })}
-            />
+            <Day {...dayProps} className={cn(className, "flex justify-center bg-transparent!")} />
           )
         },
         ...components,
@@ -242,7 +220,6 @@ const CalendarDayButton = memo(function CalendarDayButton({
   ...props
 }: ComponentProps<typeof DayButton>) {
   const defaultClassNames = getDefaultClassNames()
-  const eventDotsByDate = useContext(EventDotsContext)
 
   const ref = useRef<HTMLButtonElement>(null)
 
@@ -251,7 +228,6 @@ const CalendarDayButton = memo(function CalendarDayButton({
   }, [modifiers.focused])
 
   const dateKey = formatDateKey(day.date)
-  const dotColors = eventDotsByDate.get(dateKey)
 
   return (
     <Button
@@ -270,28 +246,19 @@ const CalendarDayButton = memo(function CalendarDayButton({
       data-range-middle={modifiers.range_middle}
       data-today={modifiers.today}
       className={cn(
-        "data-[range-middle=true]:bg-accent data-[range-middle=true]:text-accent-foreground data-[range-start=true]:bg-primary data-[range-start=true]:text-primary-foreground data-[range-end=true]:bg-primary data-[range-end=true]:text-primary-foreground flex w-full min-w-(--cell-size) flex-col gap-1 leading-none font-normal group-data-[focused=true]/day:relative group-data-[focused=true]/day:z-10 data-[range-end=true]:rounded-md data-[range-end=true]:rounded-r-md data-[range-middle=true]:rounded-none data-[range-start=true]:rounded-md data-[range-start=true]:rounded-l-md [&>span]:text-xs [&>span]:opacity-70 p-2 size-[38px] rounded-lg! text-sm",
+        "data-[range-middle=true]:bg-accent data-[range-middle=true]:text-accent-foreground data-[range-start=true]:bg-primary data-[range-start=true]:text-primary-foreground data-[range-end=true]:bg-primary data-[range-end=true]:text-primary-foreground flex w-full min-w-(--cell-size) flex-col gap-1 leading-none font-normal group-data-[focused=true]/day:relative group-data-[focused=true]/day:z-10 data-[range-end=true]:rounded-md data-[range-end=true]:rounded-r-md data-[range-middle=true]:rounded-none data-[range-start=true]:rounded-md data-[range-start=true]:rounded-l-md p-1 size-8 rounded-[4px]! text-[11px] numerical",
         defaultClassNames.day,
-        // selected day: full square covering the whole cell (theme radius)
-        "data-[selected-single=true]:bg-accent! data-[selected-single=true]:rounded-lg! data-[selected-single=true]:font-bold! data-[selected-single=true]:text-lg!",
-        // today: persistent strong marker (inset ring in the today color) that stays
-        // visible even when another day is selected and is distinct from the selection fill
-        "data-[today=true]:font-bold data-[today=true]:text-today data-[today=true]:ring-2 data-[today=true]:ring-inset data-[today=true]:ring-today",
-        // today + selected: fill with today color, keep the ring as the persistent marker
-        "data-[today=true]:data-[selected-single=true]:bg-today! data-[today=true]:data-[selected-single=true]:text-primary-foreground",
+        // selected day: just a heavier number — the active week's tint is the
+        // only band; a filled box would compete with the today block.
+        "data-[selected-single=true]:font-semibold! data-[selected-single=true]:text-foreground!",
+        // today: a solid --today block with --background text (design §3)
+        "data-[today=true]:bg-today! data-[today=true]:text-primary-foreground! data-[today=true]:font-semibold",
         className,
       )}
       {...props}
       tabIndex={-1}
     >
       {children}
-      {dotColors && dotColors.length > 0 && (
-        <div className="absolute bottom-1 left-1/2 -translate-x-1/2 flex gap-[3px]">
-          {dotColors.slice(0, MAX_DAY_DOTS).map((color, i) => (
-            <div key={i} className="size-1 rounded-circle" style={{ backgroundColor: color }} />
-          ))}
-        </div>
-      )}
     </Button>
   )
 })

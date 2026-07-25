@@ -3,6 +3,7 @@ import { RRule, RRuleSet } from "rrule"
 import { toast } from "sonner"
 
 import { DeleteConfirmDialog } from "@/components/event-parts/DeleteConfirmDialog"
+import { EventDetails } from "@/components/event-parts/EventDetails"
 import { EventInfo } from "@/components/event-parts/EventInfo"
 import { Button } from "@/components/ui/button"
 import {
@@ -49,7 +50,7 @@ export const EditEvent = ({
   onRequestSave: (
     current: CalendarEvent,
     original: CalendarEvent,
-    opts?: { createGoogleMeet?: boolean },
+    opts?: { createGoogleMeet?: boolean; skipConfirm?: boolean },
   ) => void
   children?: ReactNode
 }) => {
@@ -71,6 +72,8 @@ export const EditEvent = ({
   // Holds the chosen response while we ask "this event vs all events" for a
   // recurring RSVP.
   const [pendingRsvp, setPendingRsvp] = useState<ResponseStatus | null>(null)
+  // The panel opens as a composed read view; the pencil switches to the form.
+  const [editing, setEditing] = useState(false)
 
   const { triggerDelete, deleteDialogProps } = useDeleteEvent()
 
@@ -80,6 +83,7 @@ export const EditEvent = ({
       originalEventRef.current = event
       setRsvpOverride(null)
       setCreateGoogleMeet(false)
+      setEditing(false)
     }
   }, [event?.id])
 
@@ -271,6 +275,87 @@ export const EditEvent = ({
     }
   }
 
+  // Rsvp dialogs shared by both the read view and the form.
+  const dialogs = (
+    <>
+      <DeleteConfirmDialog {...deleteDialogProps} />
+
+      <Dialog open={pendingRsvp !== null} onOpenChange={(o) => !o && setPendingRsvp(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Respond to recurring event</DialogTitle>
+            <DialogDescription>
+              This is a repeating event. Apply your response to just this event or the whole series?
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="flex gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                const r = pendingRsvp
+                setPendingRsvp(null)
+                if (r) void doRsvp(r, "instance")
+              }}
+            >
+              This event
+            </Button>
+            <Button
+              onClick={() => {
+                const r = pendingRsvp
+                setPendingRsvp(null)
+                if (r) void doRsvp(r, "all")
+              }}
+            >
+              All events
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+
+  // Cancel: revert every pending change and drop back to the read view.
+  const cancelEditing = () => {
+    if (originalEventRef.current) setDirtyEvent(originalEventRef.current)
+    setCreateGoogleMeet(false)
+    setEditing(false)
+  }
+
+  // Save: commit now (recurring events still ask this/future/all), mark the
+  // current state as the new baseline so closing doesn't save twice, and
+  // return to the read view.
+  const saveEditing = () => {
+    const current = dirtyEventRef.current
+    const original = originalEventRef.current
+    if (!current || !original) return
+    const wantMeet = createMeetRef.current
+    const changed = wantMeet || JSON.stringify(current) !== JSON.stringify(original)
+    originalEventRef.current = current
+    setCreateGoogleMeet(false)
+    setEditing(false)
+    if (changed) {
+      onRequestSaveRef.current(current, original, { createGoogleMeet: wantMeet, skipConfirm: true })
+    }
+  }
+
+  if (!editing) {
+    return (
+      <>
+        <EventDetails
+          event={dirtyEvent}
+          calendar={calendar}
+          onEdit={isReadonly && !!calendar?.read_only ? undefined : () => setEditing(true)}
+          onDelete={calendar?.read_only ? undefined : () => triggerDelete(dirtyEvent)}
+          onClose={() => setActiveEventKey(null)}
+          onRsvp={isAttendee ? handleRsvp : undefined}
+          userResponseStatus={userResponseStatus}
+          isPendingInvite={isPendingInvite}
+        />
+        {dialogs}
+      </>
+    )
+  }
+
   return (
     <div className="px-2 pt-2 pb-2 flex flex-col grow">
       {/* Delete lives in the right-click menu + the Delete/Backspace shortcut. */}
@@ -340,39 +425,17 @@ export const EditEvent = ({
         onClose={() => setActiveEventKey(null)}
       />
 
-      <DeleteConfirmDialog {...deleteDialogProps} />
+      {/* Deliberate exits from edit mode — closing the popover still saves. */}
+      <div className="sticky bottom-0 -mx-2 -mb-2 mt-2 flex justify-end gap-2 border-t border-divider bg-surface-toolbar px-3 py-2">
+        <Button variant="secondary" size="sm" onClick={cancelEditing}>
+          Cancel
+        </Button>
+        <Button size="sm" onClick={saveEditing}>
+          Save
+        </Button>
+      </div>
 
-      <Dialog open={pendingRsvp !== null} onOpenChange={(o) => !o && setPendingRsvp(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Respond to recurring event</DialogTitle>
-            <DialogDescription>
-              This is a repeating event. Apply your response to just this event or the whole series?
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="flex gap-2">
-            <Button
-              variant="secondary"
-              onClick={() => {
-                const r = pendingRsvp
-                setPendingRsvp(null)
-                if (r) void doRsvp(r, "instance")
-              }}
-            >
-              This event
-            </Button>
-            <Button
-              onClick={() => {
-                const r = pendingRsvp
-                setPendingRsvp(null)
-                if (r) void doRsvp(r, "all")
-              }}
-            >
-              All events
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {dialogs}
     </div>
   )
 }

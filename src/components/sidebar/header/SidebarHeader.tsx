@@ -40,7 +40,7 @@ function SidebarHeaderContent() {
   }, [showDraft])
 
   return (
-    <div className="flex flex-col p-4 pb-0">
+    <div className="flex flex-col px-5 pt-4 pb-0">
       <SidebarToolbar />
 
       <div

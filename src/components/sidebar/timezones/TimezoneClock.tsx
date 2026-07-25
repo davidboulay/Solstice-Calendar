@@ -30,7 +30,7 @@ export function TimezoneClock() {
     }).format(now)
 
   return (
-    <div className="px-4 py-3 flex flex-col gap-1 border-b border-divider">
+    <div className="px-5 py-3 flex flex-col gap-1 border-b border-divider">
       {zones.map((tz) => (
         <div key={tz} className="flex items-baseline justify-between gap-2">
           <span

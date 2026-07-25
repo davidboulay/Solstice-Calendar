@@ -128,3 +128,12 @@ export function guestAcceptance(event: CalendarEvent): GuestAcceptance {
   if (guests.length === 0) return "none"
   return guests.some((a) => a.response_status === "accepted") ? "accepted" : "pending"
 }
+
+/** Whether the viewer organizes this event (their own address on the owning
+ * calendar is the organizer). The guest-acceptance indicator only makes sense
+ * for events you host — invitations you merely attend never show it. */
+export function isSelfOrganized(event: CalendarEvent, calendars: Calendar[]): boolean {
+  if (!event.organizer) return false
+  const calendar = calendars.find((c) => c.slug === event.calendar_slug)
+  return calendarSelfEmails(calendar).includes(event.organizer.email.toLowerCase())
+}
