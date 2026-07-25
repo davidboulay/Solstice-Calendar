@@ -1,2 +1,3 @@
+# Solstice Calendar pre-commit: typecheck + staged formatting
 pnpm typecheck
 pnpm exec lint-staged

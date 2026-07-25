@@ -1,3 +1,4 @@
+// Solstice Calendar — TypeScript config
 {
   "compilerOptions": {
     "target": "ES2020",

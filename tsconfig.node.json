@@ -1,3 +1,4 @@
+// Solstice Calendar — TypeScript config (node)
 {
   "compilerOptions": {
     "composite": true,
