@@ -20,8 +20,11 @@ export function SidebarToolbar() {
         "pl-[78px] md:pl-0": isMacOS && !isFullscreen,
       })}
     >
-      <InvitesBadge persistent />
-      <SyncStatus />
+      {/* On md+ the app toolbar owns these; keep them for the mobile layout. */}
+      <div className="flex items-center gap-3 md:hidden">
+        <InvitesBadge persistent />
+        <SyncStatus />
+      </div>
 
       <DragRegion className="grow" />
 

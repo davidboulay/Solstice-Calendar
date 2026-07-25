@@ -44,9 +44,11 @@ import {
   isPendingEvent,
 } from "@/lib/event-utils"
 import { cn } from "@/lib/utils"
-import { weatherCodeToEmoji, weatherCodeToLabel, weatherSiteUrl } from "@/lib/weather"
+import { weatherCodeToLabel, weatherSiteUrl } from "@/lib/weather"
 
 import { ChevronDownIcon } from "@/icons/chevron-down"
+import { CloudIcon } from "@/icons/cloud"
+import { SunIcon } from "@/icons/sun"
 
 import { AllDayContextMenu } from "./AllDayContextMenu"
 import { ScheduledDayContextMenu } from "./ScheduledDayContextMenu"
@@ -65,8 +67,9 @@ function computeHourHeight(viewportHeight: number): number {
   return Math.max(MIN_HOUR_HEIGHT, Math.min(MAX_HOUR_HEIGHT, h))
 }
 
-// The current-time line/dot/labels are always this red, regardless of theme.
-const NOW_LINE_COLOR = "#D33A30"
+// The current-time line/dot/labels take the theme's --today red — the same
+// accent the logo mark and today markers use.
+const NOW_LINE_COLOR = "var(--today)"
 
 const DAY_MINUTES = 24 * 60
 // Default duration for an event created by clicking an empty time slot.
@@ -725,7 +728,7 @@ export function WeekTimeGrid({
         {/* Zone 1+2: Day headers + all-day bars share one grid so column tracks
             line up exactly with the time grid below. */}
         <div
-          className="group sticky top-0 z-20 bg-background grid"
+          className="group sticky top-0 z-20 bg-surface-grid grid"
           style={{
             gridTemplateColumns: dayGridCols,
             // When expanded, an extra row holds the per-column "Show less".
@@ -739,7 +742,7 @@ export function WeekTimeGrid({
           {/* Gutter spacer — sticky left, spans all rows. Holds the all-day
               expand/collapse toggle when the region overflows. */}
           <div
-            className="sticky left-0 z-30 bg-background border-r border-b border-divider relative"
+            className="sticky left-0 z-30 bg-surface-grid border-r border-b border-divider relative"
             style={{ gridColumn: 1, gridRow: "1 / -1" }}
           >
             {/* Local zone label, aligned to the bottom of the day-header strip. */}
@@ -761,7 +764,7 @@ export function WeekTimeGrid({
           />
           {rightZones.length > 0 && (
             <div
-              className="sticky right-0 z-30 bg-background border-l border-b border-divider relative"
+              className="sticky right-0 z-30 bg-surface-grid border-l border-b border-divider relative"
               style={{ gridColumn: N + 2, gridRow: "1 / -1" }}
             >
               <div className="absolute bottom-1 inset-x-0 flex">
@@ -792,7 +795,7 @@ export function WeekTimeGrid({
                     className={cn(
                       "border-r border-b border-divider",
                       day.isToday
-                        ? "bg-today/8"
+                        ? "bg-surface-today"
                         : day.dateKey === activeDateKey
                           ? "bg-secondary-hover"
                           : day.isWeekend && "bg-weekend",
@@ -871,7 +874,7 @@ export function WeekTimeGrid({
           className="grid relative"
           style={{ gridTemplateColumns: dayGridCols, height: gridHeight }}
         >
-          <div className="sticky left-0 z-10 bg-background border-r border-divider flex">
+          <div className="sticky left-0 z-10 bg-surface-grid border-r border-divider flex">
             <TimeGutter
               timeFormat={timeFormat}
               tzid={leftZone}
@@ -894,7 +897,7 @@ export function WeekTimeGrid({
                   // Today gets a tint of the accent (today) color so it's
                   // distinct from the neutral weekend / selected-day shading.
                   day.isToday
-                    ? "bg-today/8"
+                    ? "bg-surface-today"
                     : day.dateKey === activeDateKey
                       ? "bg-secondary-hover"
                       : day.isWeekend && "bg-weekend",
@@ -902,7 +905,7 @@ export function WeekTimeGrid({
                 style={
                   {
                     "--day-bg": day.isToday
-                      ? "color-mix(in srgb, var(--today) 8%, var(--background))"
+                      ? "var(--surface-today)"
                       : day.dateKey === activeDateKey
                         ? "var(--secondary-hover)"
                         : day.isWeekend
@@ -962,7 +965,7 @@ export function WeekTimeGrid({
           {/* Right gutter: extra-zone hour labels, sticky to the right edge. */}
           {rightZones.length > 0 && (
             <div
-              className="sticky right-0 z-10 bg-background border-l border-divider flex"
+              className="sticky right-0 z-10 bg-surface-grid border-l border-divider flex"
               style={{ gridColumn: N + 2 }}
             >
               {rightZones.map((tz) => (
@@ -1010,10 +1013,17 @@ function DragCreatePreview({
     `${formatWallclockTime(Math.floor(endMin / 60) % 24, endMin % 60, timeFormat)}`
   return (
     <div
-      className="absolute left-0.5 right-1 z-10 rounded px-1 py-px overflow-hidden pointer-events-none bg-primary/30 border border-primary text-foreground"
-      style={{ top: `${top}%`, height: `${height}%` }}
+      className="absolute left-0.5 right-1 z-10 rounded-md px-1.5 py-1 overflow-hidden pointer-events-none border border-dashed text-foreground"
+      style={{
+        top: `${top}%`,
+        height: `${height}%`,
+        borderColor: "color-mix(in srgb, var(--primary) 55%, transparent)",
+        backgroundColor: "color-mix(in srgb, var(--primary) 10%, transparent)",
+      }}
     >
-      <span className="text-[11px] font-medium leading-tight">{label}</span>
+      <span className="text-[11px] font-medium leading-tight numerical">{label}</span>
+      {/* Resize grip at the bottom edge (the drag itself already resizes). */}
+      <span className="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-6 h-[3px] rounded-full bg-primary/50" />
     </div>
   )
 }
@@ -1075,7 +1085,7 @@ function NowLine({
         style={{ top: `${topPct}%`, transform: "translateY(-50%)" }}
       >
         <span
-          className="sticky left-0 shrink-0 pr-1 text-right text-[10px] font-semibold numerical leading-none bg-background"
+          className="sticky left-0 shrink-0 pr-1 text-right text-[10px] font-semibold numerical leading-none bg-surface-grid"
           style={{ width: leftGutterWidth, color: NOW_LINE_COLOR }}
         >
           {fmt(leftZone)}
@@ -1097,7 +1107,7 @@ function NowLine({
         <div className="grow" />
         {rightZones.length > 0 && (
           <div
-            className="sticky right-0 flex shrink-0 bg-background"
+            className="sticky right-0 flex shrink-0 bg-surface-grid"
             style={{ width: rightGutterWidth }}
           >
             {rightZones.map((tz) => (
@@ -1132,6 +1142,19 @@ function TimeGutter({
   gridHeight: number
   align?: "left" | "right"
 }) {
+  // The gridline label nearest the now-line is suppressed so the red live time
+  // never collides with an hour label in the same gutter.
+  const [nowMinutes, setNowMinutes] = useState(() => {
+    const d = new Date()
+    return d.getHours() * 60 + d.getMinutes()
+  })
+  useEffect(() => {
+    const id = setInterval(() => {
+      const d = new Date()
+      setNowMinutes(d.getHours() * 60 + d.getMinutes())
+    }, 60_000)
+    return () => clearInterval(id)
+  }, [])
   const fmt = new Intl.DateTimeFormat("en-US", {
     hour: "numeric",
     minute: "2-digit",
@@ -1153,11 +1176,13 @@ function TimeGutter({
       {Array.from({ length: 23 }, (_, i) => i + 1).map((h) => {
         const d = new Date()
         d.setHours(h, 0, 0, 0)
+        // Hide the label whose gridline sits within ~14px of the now-line.
+        if (Math.abs(h * 60 - nowMinutes) * (hourHeight / 60) < 14) return null
         return (
           <span
             key={h}
             className={cn(
-              "absolute text-[11px] text-muted-foreground numerical leading-none -translate-y-1/2 select-none",
+              "absolute text-[10px] text-muted-foreground numerical leading-none -translate-y-1/2 select-none",
               align === "left" ? "left-1.5" : "right-1.5",
             )}
             style={{ top: h * hourHeight }}
@@ -1190,9 +1215,9 @@ const DayHeaders = ({
       <div
         key={day.dateKey}
         className={cn(
-          "flex flex-col items-end border-r border-divider px-1.5 py-1 gap-0.5 cursor-default numerical",
+          "flex items-start justify-between border-r border-divider px-2 pt-1.5 pb-1 cursor-default numerical",
           day.isToday
-            ? "bg-today/8"
+            ? "bg-surface-today"
             : day.dateKey === activeDateKey
               ? "bg-secondary-hover"
               : day.isWeekend && "bg-weekend",
@@ -1200,14 +1225,14 @@ const DayHeaders = ({
         style={{ gridRow: 1 }}
         onClick={() => onDayClick(day.date)}
       >
-        <div className="flex items-baseline gap-1">
-          <span className="text-[11px] text-muted-foreground uppercase">
+        <div className="flex flex-col">
+          <span className="text-[10px] tracking-[0.08em] uppercase text-muted-foreground leading-4">
             {format(day.date, "EEE")}
           </span>
           <span
             className={cn(
-              "text-[13px] font-medium w-7 h-7 flex items-center justify-center rounded-circle",
-              day.isToday && "bg-today text-primary-foreground",
+              "text-[22px] leading-6",
+              day.isToday ? "text-today font-semibold" : "font-medium",
               dimmed && "opacity-50",
             )}
           >
@@ -1225,9 +1250,13 @@ const DayHeaders = ({
               void openUrl(weatherSiteUrl(location, weatherUnit))
             }}
           >
-            <span className="text-sm leading-none">{weatherCodeToEmoji(w.code)}</span>
+            {w.code <= 1 ? (
+              <SunIcon className="size-3.5 shrink-0" />
+            ) : (
+              <CloudIcon className="size-3.5 shrink-0" />
+            )}
             <span>
-              {w.tempMax}°/{w.tempMin}°
+              {w.tempMax}° / {w.tempMin}°
             </span>
           </button>
         )}

@@ -183,7 +183,7 @@ function WeekTimedEventImpl({
   // slivers. The RIGHT column draws on top, covering the left tile's right
   // edge — so every title's left side (where it starts) stays visible.
   const MAX_SIDE_BY_SIDE = 2
-  const OVERLAP = 0.25
+  const OVERLAP = 0.3
   const hasRightNeighbor = layout.column + span < cols
   const overlapBonus = cols > MAX_SIDE_BY_SIDE && hasRightNeighbor ? OVERLAP * colStep : 0
   const widthPercent = span * colStep + overlapBonus
@@ -278,7 +278,7 @@ function WeekTimedEventImpl({
       data-event-clickable={!isDraft || draggable || undefined}
       className={cn(
         getEventBlockClasses(highlighted, struck),
-        "absolute overflow-hidden rounded px-1",
+        "absolute overflow-hidden rounded-md px-1",
         hasStripe && "pl-2",
         !isDraft && dimmed && "opacity-50",
         isDraft && "font-medium",
@@ -329,7 +329,7 @@ function WeekTimedEventImpl({
       {hasStripe && (
         <div
           title={mergedColors ? "On multiple calendars" : undefined}
-          className="absolute left-0 top-0 bottom-0 w-1"
+          className="absolute left-0 top-0 bottom-0 w-[3px]"
           style={stripeStyle}
         />
       )}
@@ -357,11 +357,9 @@ function WeekTimedEventImpl({
       )}
 
       {oneLine ? (
-        // Not enough height for two lines: start time + the beginning of the
-        // title on a single line, ellipsised if it overflows.
-        <div className="flex items-baseline gap-1 overflow-hidden text-xs leading-tight">
-          <span className="shrink-0 opacity-80">{startTime}</span>
-          {showConferenceIcon && <VideoIcon className="size-3.5 shrink-0 self-center opacity-90" />}
+        // Not enough height for two lines: title first, then the start time —
+        // title-first everywhere (design handoff §4).
+        <div className="flex items-baseline gap-1 overflow-hidden text-[11px] leading-4">
           <span
             className={cn(
               "truncate font-semibold",
@@ -372,25 +370,29 @@ function WeekTimedEventImpl({
             {organizerDeclined && "⚠️ "}
             {summary}
           </span>
+          {showConferenceIcon && <VideoIcon className="size-3.5 shrink-0 self-center opacity-90" />}
+          <span className="shrink-0 text-[10px] font-normal opacity-75 numerical">{startTime}</span>
         </div>
       ) : (
-        // Start time on its own line, then the title across as many lines as
-        // fit (computed from the block height), ellipsised at the last line.
-        <div className="py-0.5 text-xs leading-tight overflow-hidden">
-          <div className="flex items-center gap-1 opacity-90">
-            <span>{startTime}</span>
-            {showConferenceIcon && <VideoIcon className="size-3.5 shrink-0" />}
-          </div>
+        // Title first — bold, filling as many lines as fit (breaking mid-word),
+        // ellipsised at the last line — then the time on the line beneath,
+        // sharing the title's exact left edge (padding lives on the tile).
+        <div className="py-0.5 text-[11px] leading-4 overflow-hidden">
           <div
             className={cn("font-semibold overflow-hidden", declinedByGuest && "line-through")}
             style={{
               display: "-webkit-box",
               WebkitBoxOrient: "vertical",
               WebkitLineClamp: titleLines,
+              overflowWrap: "anywhere",
             }}
           >
             {organizerDeclined && "⚠️ "}
             {summary}
+          </div>
+          <div className="flex items-center gap-1 text-[10px] font-normal opacity-75">
+            <span className="numerical">{startTime}</span>
+            {showConferenceIcon && <VideoIcon className="size-3.5 shrink-0 opacity-90" />}
           </div>
         </div>
       )}

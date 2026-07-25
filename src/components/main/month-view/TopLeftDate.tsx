@@ -29,7 +29,7 @@ export function TopLeftDate({
       <span
         className={cn(
           "text-xs w-5 h-5 flex items-center justify-center",
-          day.isToday && "bg-today text-primary-foreground rounded-circle",
+          day.isToday && "text-today font-semibold",
           isActive && !day.isToday && "bg-accent rounded-circle",
           dimmed && "opacity-50",
         )}

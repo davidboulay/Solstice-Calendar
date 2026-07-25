@@ -76,7 +76,7 @@ export function MonthTimedEvent({
             }
       }
     >
-      <div className="w-0.5 h-full shrink-0" style={{ backgroundColor: colors.borderColor }} />
+      <div className="w-[2px] h-full shrink-0" style={{ backgroundColor: colors.borderColor }} />
       <span className="truncate">
         <span
           className="text-[10px] numerical"

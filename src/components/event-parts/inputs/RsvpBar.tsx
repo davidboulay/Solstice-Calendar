@@ -3,9 +3,9 @@ import { Button } from "@/components/ui/button"
 import type { ResponseStatus } from "@/rpc/bindings"
 
 const options: { value: ResponseStatus; label: string }[] = [
+  { value: "accepted", label: "Yes" },
+  { value: "declined", label: "No" },
   { value: "tentative", label: "Maybe" },
-  { value: "declined", label: "Decline" },
-  { value: "accepted", label: "Accept" },
 ]
 
 /**
@@ -21,7 +21,7 @@ export function RsvpBar({
   onRsvp: (response: ResponseStatus) => void
 }) {
   return (
-    <div className="flex gap-1.5 p-3 justify-between">
+    <div className="flex gap-1.5 p-3 justify-end">
       {options.map((opt) => {
         const isActive = status === opt.value
         return (
@@ -30,6 +30,7 @@ export function RsvpBar({
             size="sm"
             variant={isActive ? "default" : "secondary"}
             aria-pressed={isActive}
+            className="uppercase tracking-[0.04em] text-xs min-w-16"
             onClick={() => onRsvp(opt.value)}
           >
             {opt.label}

@@ -316,7 +316,7 @@ export function EventInfo({
         // edge to the bottom.
         <div className="sticky bottom-0 mt-auto border-t border-divider/70 bg-background px-3 pb-2 pt-1.5">
           <div className="pb-1 text-xs font-medium text-muted-foreground">
-            {isPendingInvite ? "Respond to invitation" : "My response"}
+            {isPendingInvite ? "Going?" : "My response"}
           </div>
           <RsvpBar status={userResponseStatus} onRsvp={onRsvp} />
         </div>

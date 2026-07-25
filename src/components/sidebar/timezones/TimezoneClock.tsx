@@ -33,10 +33,13 @@ export function TimezoneClock() {
     <div className="px-4 py-3 flex flex-col gap-1 border-b border-divider">
       {zones.map((tz) => (
         <div key={tz} className="flex items-baseline justify-between gap-2">
-          <span className="text-xs text-muted-foreground shrink-0 font-medium" title={tz}>
+          <span
+            className="text-[11px] tracking-[0.06em] uppercase text-muted-foreground shrink-0"
+            title={tz}
+          >
             {timezoneLabels[tz] || getZoneAbbr(tz, now)}
           </span>
-          <span className="text-sm numerical shrink-0">{format(tz)}</span>
+          <span className="text-[11px] font-semibold numerical shrink-0">{format(tz)}</span>
         </div>
       ))}
     </div>

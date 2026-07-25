@@ -1,4 +1,4 @@
-import { addMonths, format, subMonths } from "date-fns"
+import { addMonths, subMonths } from "date-fns"
 import { useCallback } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -29,9 +29,9 @@ export function Minical() {
   )
 
   return (
-    <div data-slot="minical" className="pt-4 select-none">
-      <div className="flex items-center justify-between px-4 pb-4 h-12">
-        <CurrentMonth />
+    <div data-slot="minical" className="pt-2 select-none">
+      {/* No month heading here — the toolbar owns it (design handoff §3). */}
+      <div className="flex items-center justify-end px-3 pb-1">
         <ArrowKeys />
       </div>
 
@@ -51,17 +51,6 @@ export function Minical() {
         />
       </EventDotsProvider>
     </div>
-  )
-}
-
-const CurrentMonth = () => {
-  const { activeDate } = useCalendarNavigation()
-
-  return (
-    <h2 className="text-2xl font-bold heading">
-      {format(activeDate, "MMMM")}{" "}
-      <span className="text-highlight font-normal">{format(activeDate, "yyyy")}</span>
-    </h2>
   )
 }
 

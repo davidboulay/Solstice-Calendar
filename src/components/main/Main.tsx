@@ -1,24 +1,16 @@
 import { useEffect, useRef } from "react"
 
-import { MainHeader } from "@/components/main/MainHeader"
 import { ThreeDayView } from "@/components/main/ThreeDayView"
 import { MonthView } from "@/components/main/month-view/MonthView"
 import { WeekView } from "@/components/main/week-view/WeekView"
 import { openSettingsWindow } from "@/components/toolbar/SettingsButton"
-import { Tabs, TabsContent } from "@/components/ui/tabs"
 
 import { useCalendars } from "@/contexts/CalendarStateContext"
 
 import { useOpenEventDeepLink } from "@/hooks/useOpenEventDeepLink"
-import { CalendarView, calendarViewSchema } from "@/lib/calendar-view"
+import { CalendarView } from "@/lib/calendar-view"
 
-export function Main({
-  calendarView,
-  onChangeCalendarView,
-}: {
-  calendarView: CalendarView
-  onChangeCalendarView: (view: CalendarView) => void
-}) {
+export function Main({ calendarView }: { calendarView: CalendarView }) {
   useOpenEventDeepLink()
 
   // With no calendars yet, guide the user straight to setup: open Settings on
@@ -34,24 +26,12 @@ export function Main({
   }, [calendars, isLoadingCalendars])
 
   return (
-    <Tabs
-      value={calendarView}
-      onValueChange={(v) => onChangeCalendarView(calendarViewSchema.parse(v))}
-      className="hidden sm:flex flex-col grow min-w-0"
-    >
-      <MainHeader calendarView={calendarView} />
-
-      <div className="h-[calc(100vh-64px)] select-none">
-        <TabsContent value="week" className="h-full">
-          <WeekView />
-        </TabsContent>
-        <TabsContent value="3day" className="h-full">
-          <ThreeDayView />
-        </TabsContent>
-        <TabsContent value="month" className="h-full">
-          <MonthView />
-        </TabsContent>
+    <div className="flex flex-col grow min-w-0 select-none bg-surface-grid">
+      <div className="grow min-h-0">
+        {calendarView === "week" && <WeekView />}
+        {calendarView === "3day" && <ThreeDayView />}
+        {calendarView === "month" && <MonthView />}
       </div>
-    </Tabs>
+    </div>
   )
 }

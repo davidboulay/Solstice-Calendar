@@ -7,21 +7,26 @@ import { VideoIcon } from "@/icons/video"
 function getLabel(url: string): string {
   try {
     const host = new URL(url).hostname
-    if (host.includes("meet.google.com")) return "Join Google Meet"
+    if (host.includes("meet.google.com")) return "Join with Google Meet"
   } catch {
     // ignore
   }
-  return "Join Meeting"
+  return "Join meeting"
 }
 
 export function ConferenceLink({ url }: { url: string }) {
   return (
     <div className="flex flex-col gap-1 px-3 py-1">
-      <Button className="w-full" onClick={() => openUrl(url)}>
+      <Button
+        className="w-full uppercase tracking-[0.06em] text-xs font-semibold"
+        onClick={() => openUrl(url)}
+      >
         <VideoIcon />
         {getLabel(url)}
       </Button>
-      <span className="text-xs text-muted-foreground truncate px-1">{url}</span>
+      <span className="text-[11px] text-muted-foreground truncate px-1">
+        {url.replace(/^https?:\/\//, "")}
+      </span>
     </div>
   )
 }

@@ -9,7 +9,7 @@ export function Sidebar() {
       // Suppress the webview's default context menu (Back / Reload / Inspect…)
       // in the left panel — it's not meaningful here.
       onContextMenu={(e) => e.preventDefault()}
-      className="w-full md:w-[300px] flex flex-col shrink-0 md:border-r border-r-divider overflow-hidden"
+      className="w-full md:w-[300px] flex flex-col shrink-0 md:border-r border-r-divider overflow-hidden md:bg-surface-sidebar"
     >
       <SidebarHeader />
       <Minical />

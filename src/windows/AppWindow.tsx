@@ -5,6 +5,8 @@ import { Toaster } from "sonner"
 import "@/global.css"
 
 import { UpdateNotifier } from "@/components/UpdateNotifier"
+import { AppToolbar } from "@/components/chrome/AppToolbar"
+import { TitleBar } from "@/components/chrome/TitleBar"
 import { PopoverEditEvent } from "@/components/event-parts/PopoverEditEvent"
 import { PopoverNewEvent } from "@/components/event-parts/PopoverNewEvent"
 import { SheetEvent } from "@/components/event-parts/SheetInfo"
@@ -67,19 +69,30 @@ function App() {
   }, [])
 
   return (
-    <main className="flex h-screen overflow-hidden">
+    <main className="flex flex-col h-screen overflow-hidden">
       <GlobalShortcuts onChangeCalendarView={setCalendarView} />
       <UpdateNotifier />
-      <DragRegion className="absolute h-4! w-full" />
 
-      <Sidebar />
-
-      {isMd && <Main calendarView={calendarView} onChangeCalendarView={setCalendarView} />}
-
-      {isMd && <PopoverEditEvent />}
-      {isMd && <PopoverNewEvent />}
-
-      {!isMd && <SheetEvent />}
+      {isMd ? (
+        <>
+          <TitleBar />
+          <AppToolbar calendarView={calendarView} onChangeCalendarView={setCalendarView} />
+          <div className="flex grow min-h-0">
+            <Sidebar />
+            <Main calendarView={calendarView} />
+          </div>
+          <PopoverEditEvent />
+          <PopoverNewEvent />
+        </>
+      ) : (
+        <>
+          <DragRegion className="absolute h-4! w-full" />
+          <div className="flex grow min-h-0">
+            <Sidebar />
+          </div>
+          <SheetEvent />
+        </>
+      )}
     </main>
   )
 }
