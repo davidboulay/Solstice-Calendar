@@ -91,6 +91,29 @@ export async function listInvitesActiveSource(slugs: string[]): Promise<RpcCalen
   return rpc.caldir.list_invites(slugs)
 }
 
+/** Case-insensitive summary search across calendars on the active source. */
+export async function searchEventsActiveSource(
+  calendarSlugs: string[],
+  query: string,
+): Promise<RpcCalendarEvent[]> {
+  if (isEngineEnabled()) return rpc.engine.search_events(calendarSlugs, query)
+  return rpc.caldir.search_events(calendarSlugs, query)
+}
+
+/** Google contacts autocomplete (invitee field) from the active source. */
+export async function searchContactsActiveSource(
+  query: string,
+): Promise<{ name: string | null; email: string }[]> {
+  if (isEngineEnabled()) return rpc.engine.search_google_contacts(query)
+  return rpc.caldir.search_google_contacts(query)
+}
+
+/** Location autocomplete (OpenStreetMap) from the active source. */
+export async function searchPlacesActiveSource(query: string): Promise<string[]> {
+  if (isEngineEnabled()) return rpc.engine.search_places(query)
+  return rpc.caldir.search_places(query)
+}
+
 /** Create an event on the active source. */
 export async function createEventActiveSource(input: CreateEventInput): Promise<RpcCalendarEvent> {
   if (isEngineEnabled()) return rpc.engine.create_event(input)

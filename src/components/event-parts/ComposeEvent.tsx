@@ -1,4 +1,4 @@
-import { type Ref, useCallback, useEffect, useState } from "react"
+import { type Ref, useCallback, useEffect, useRef, useState } from "react"
 import { rrulestr } from "rrule"
 
 import { EventInfo } from "@/components/event-parts/EventInfo"
@@ -63,6 +63,22 @@ export const ComposeEventInner = ({
 
   const calendar = calendars.find((cal) => cal.slug === calendarId)
   const canCreateMeet = calendar?.provider === "google" && meetAvailable
+
+  // Default "add Google Meet" ON for a Google calendar (once Meet is known
+  // available) — a new Google event gets a Meet link unless you toggle it off.
+  // Switching calendars re-evaluates the default; a manual toggle sticks.
+  const meetTouchedRef = useRef(false)
+  useEffect(() => {
+    meetTouchedRef.current = false
+  }, [calendarId])
+  useEffect(() => {
+    if (meetTouchedRef.current) return
+    if (!!draftEvent.createGoogleMeet === canCreateMeet) return
+    setDraftEvent({ ...draftEvent, createGoogleMeet: canCreateMeet })
+    // Intentionally not depending on draftEvent — only re-default when the
+    // target calendar or Meet availability changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [calendarId, canCreateMeet])
 
   useEffect(() => {
     if (isEngineEnabled()) {
@@ -172,9 +188,10 @@ export const ComposeEventInner = ({
             setDraftEvent({ ...draftEvent, conferenceUrl: url.trim() || null })
           }}
           createGoogleMeet={draftEvent.createGoogleMeet}
-          onCreateGoogleMeetChange={(create) =>
+          onCreateGoogleMeetChange={(create) => {
+            meetTouchedRef.current = true
             setDraftEvent({ ...draftEvent, createGoogleMeet: create })
-          }
+          }}
           canCreateMeet={canCreateMeet}
           calendar={calendar}
           onDescriptionChange={(newDescription) => {

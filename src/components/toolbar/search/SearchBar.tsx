@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from "react"
 
 import { Popover, PopoverAnchor } from "@/components/ui/popover"
 
-import { rpc } from "@/rpc"
+import { useCalEvents } from "@/contexts/CalEventsContext"
+import { useCalendarNavigation, useCalendars } from "@/contexts/CalendarStateContext"
 
-import { useCalendars } from "@/contexts/CalendarStateContext"
-
+import { useCalendarView } from "@/hooks/useCalendarView"
 import { useDebouncedEffect } from "@/hooks/useDebouncedEffect"
 import { useOnClickOutside } from "@/hooks/useOnClickOutside"
-import { rpcToCalendarEvent, type CalendarEvent } from "@/lib/cal-events"
+import { eventKey, rpcToCalendarEvent, type CalendarEvent } from "@/lib/cal-events"
+import { searchEventsActiveSource } from "@/lib/cal-source"
 import { getCalendarColor } from "@/lib/calendar-styles"
 
 import { EventPopover } from "./EventPopover"
@@ -37,6 +38,9 @@ export function SearchBar({
   showShortcut = true,
 }: SearchBarProps = {}) {
   const { calendars } = useCalendars()
+  const { calendarView } = useCalendarView()
+  const { navigateToDate } = useCalendarNavigation()
+  const { setActiveEventKey } = useCalEvents()
 
   const [query, setQuery] = useState("")
   const [results, setResults] = useState<CalendarEvent[]>([])
@@ -65,6 +69,20 @@ export function SearchBar({
     setFocusedIndex(0)
     inputRef.current?.blur()
     onClose?.()
+  }
+
+  // Clicking a result: in week/3-Day, reveal it on the calendar (navigate to its
+  // date, frame the week) and open its detail there, dismissing search. In
+  // month view there's no time grid to reveal it on, so keep the current
+  // behavior — a detail popover beside the search menu.
+  const handleSelectEvent = (event: CalendarEvent) => {
+    if (calendarView === "month") {
+      setActiveEvent((prev) => (prev && eventKey(prev) === eventKey(event) ? null : event))
+      return
+    }
+    void navigateToDate(new Date(event.dateInfo.startMs))
+    setActiveEventKey(eventKey(event))
+    close()
   }
 
   // Close search on Escape
@@ -101,7 +119,7 @@ export function SearchBar({
       }
 
       setIsLoading(true)
-      void rpc.caldir.search_events(calendarSlugs, query).then((found) => {
+      void searchEventsActiveSource(calendarSlugs, query).then((found) => {
         setResults(found.map(rpcToCalendarEvent))
         setIsLoading(false)
       })
@@ -135,6 +153,7 @@ export function SearchBar({
             focusedIndex={focusedIndex}
             setFocusedIndex={setFocusedIndex}
             setActiveEvent={setActiveEvent}
+            onSelectEvent={handleSelectEvent}
             className={className}
             showShortcut={showShortcut}
           />
@@ -146,7 +165,7 @@ export function SearchBar({
           query={query}
           isLoading={isLoading}
           activeEvent={activeEvent}
-          setActiveEvent={setActiveEvent}
+          onSelectEvent={handleSelectEvent}
           focusedIndex={focusedIndex}
           setFocusedIndex={setFocusedIndex}
           itemRefs={itemRefs}

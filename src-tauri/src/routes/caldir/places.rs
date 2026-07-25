@@ -8,7 +8,7 @@ use serde_json::Value;
 
 const NOMINATIM_URL: &str = "https://nominatim.openstreetmap.org/search";
 
-pub(super) async fn search(query: String) -> TauResult<Vec<String>> {
+pub(crate) async fn search(query: String) -> TauResult<Vec<String>> {
     let query = query.trim();
     if query.len() < 3 {
         return Ok(Vec::new());

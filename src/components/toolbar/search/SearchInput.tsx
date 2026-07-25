@@ -23,6 +23,7 @@ interface SearchInputProps {
   focusedIndex: number
   setFocusedIndex: Dispatch<SetStateAction<number>>
   setActiveEvent: Dispatch<SetStateAction<CalendarEvent | null>>
+  onSelectEvent: (event: CalendarEvent) => void
   className?: string
   showShortcut?: boolean
 }
@@ -40,6 +41,7 @@ export function SearchInput({
   focusedIndex,
   setFocusedIndex,
   setActiveEvent,
+  onSelectEvent,
   className,
   showShortcut = true,
 }: SearchInputProps) {
@@ -89,9 +91,7 @@ export function SearchInput({
           if (e.key === "Enter" && hasResults) {
             e.preventDefault()
             const event = results[focusedIndex]
-            if (event) {
-              setActiveEvent((prev) => (prev && eventKey(prev) === eventKey(event) ? null : event))
-            }
+            if (event) onSelectEvent(event)
           }
         }}
         className={cn(

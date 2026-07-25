@@ -16,7 +16,7 @@ interface SearchResultsProps {
   query: string
   isLoading: boolean
   activeEvent: CalendarEvent | null
-  setActiveEvent: Dispatch<SetStateAction<CalendarEvent | null>>
+  onSelectEvent: (event: CalendarEvent) => void
   focusedIndex: number
   setFocusedIndex: Dispatch<SetStateAction<number>>
   itemRefs: MutableRefObject<Map<number, HTMLElement>>
@@ -30,7 +30,7 @@ export function SearchResults({
   query,
   isLoading,
   activeEvent,
-  setActiveEvent,
+  onSelectEvent,
   focusedIndex,
   setFocusedIndex,
   itemRefs,
@@ -70,9 +70,7 @@ export function SearchResults({
                   if (el) itemRefs.current.set(index, el)
                   else itemRefs.current.delete(index)
                 }}
-                onSelect={() =>
-                  setActiveEvent((prev) => (prev && eventKey(prev) === key ? null : event))
-                }
+                onSelect={() => onSelectEvent(event)}
                 className={cn("flex items-center gap-2 cursor-pointer", isActive && "bg-accent!")}
               >
                 <SearchResultEventBlock

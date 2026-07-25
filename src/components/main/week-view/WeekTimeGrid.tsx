@@ -38,6 +38,8 @@ import {
   guestAcceptance,
   hasDeclinedGuest,
   isDeclinedEvent,
+  organizerDeclined,
+  roomsDeclined,
   isEventReadonly,
   isPendingEvent,
 } from "@/lib/event-utils"
@@ -73,6 +75,17 @@ const DEFAULT_SLOT_MINUTES = 60
 // How long to wait after a scroll event before considering the scroll "settled"
 // and updating the activeDate based on the scroll position.
 const SCROLL_SETTLE_MS = 300
+
+// Column index of the Monday starting the week that contains days[idx]. The day
+// array is Monday-aligned, so this is idx minus the Mon-based day-of-week
+// (Mon=0 … Sun=6). Used to frame the wide week view as a clean Mon–Sun page with
+// Monday flush to the left gutter.
+function mondayColIndex(days: MonthDay[], idx: number): number {
+  const d = days[idx]?.date
+  if (!d) return Math.max(0, idx)
+  const dowMon0 = (d.getDay() + 6) % 7
+  return Math.max(0, idx - dowMon0)
+}
 
 type WeekTimeGridProps = {
   days: MonthDay[]
@@ -284,10 +297,9 @@ export function WeekTimeGrid({
 
     const activeIdx = days.findIndex((d) => d.dateKey === activeDateKey)
     if (activeIdx !== -1) {
-      // Keep one day of context to the left of the focused day (so today isn't
-      // flush against the gutter) in the wide week view; the narrow 3-Day view
-      // anchors directly on the active day.
-      const targetIdx = visibleDays >= 7 ? Math.max(0, activeIdx - 1) : activeIdx
+      // Frame the wide week view as a clean Mon–Sun page (Monday flush left);
+      // the narrow 3-Day view anchors directly on the active day.
+      const targetIdx = visibleDays >= 7 ? mondayColIndex(days, activeIdx) : activeIdx
       el.scrollLeft = targetIdx * dayWidth
     }
 
@@ -322,7 +334,7 @@ export function WeekTimeGrid({
   // Imperative horizontal scroll to a date (Focus on Today / date navigation).
   // Forced even when the active date is unchanged — after grab-panning the
   // scroll-into-view effect wouldn't re-fire, so the button appeared to do
-  // nothing. Leaves one day of context on the left in week view.
+  // nothing. Frames the active day's Mon–Sun week (Monday flush left) in week view.
   const scrollToDate = useCallback(
     (date: Date) => {
       const key = formatDateKey(date)
@@ -336,7 +348,7 @@ export function WeekTimeGrid({
         const w = dayWidthRef.current
         const idx = currentDays.findIndex((d) => d.dateKey === key)
         if (idx === -1) return
-        const targetIdx = visibleDays >= 7 ? Math.max(0, idx - 1) : idx
+        const targetIdx = visibleDays >= 7 ? mondayColIndex(currentDays, idx) : idx
         suppressScrollTracking()
         el.scrollTo({ left: targetIdx * w, behavior })
       }
@@ -389,20 +401,11 @@ export function WeekTimeGrid({
     }
   }, [scrollContainerRef, setNowLineVisible])
 
-  // Re-center the now-line whenever the app regains focus or becomes visible —
-  // time moves on between opens, so reopening always shows it centered.
-  useEffect(() => {
-    const recenter = () => {
-      if (document.visibilityState === "hidden") return
-      scrollToNow()
-    }
-    window.addEventListener("focus", recenter)
-    document.addEventListener("visibilitychange", recenter)
-    return () => {
-      window.removeEventListener("focus", recenter)
-      document.removeEventListener("visibilitychange", recenter)
-    }
-  }, [scrollToNow])
+  // NOTE: the now-line is intentionally NOT re-centered on window focus /
+  // visibility changes. In the webview those events fire during ordinary use
+  // (native chrome, popovers, app switches) and would yank the grid back to
+  // "now", losing your scroll position. Only the "Focus on Today" button /
+  // "t" shortcut recenter — that's the one intentional path.
 
   // After initial scroll, whenever activeDate changes to an off-screen day, smooth-scroll it into view.
   // Deps are intentionally only activeDateKey — if we include `days` / `dayWidth`, the effect
@@ -455,9 +458,9 @@ export function WeekTimeGrid({
     const viewportRight = el.scrollLeft + el.clientWidth
 
     if (columnLeft < viewportLeft - 1 || columnRight > viewportRight + 1) {
-      // Bring it into view leaving one day of left context in week view; the
-      // narrow 3-Day view pins the active day itself.
-      const targetIdx = visibleDays >= 7 ? Math.max(0, idx - 1) : idx
+      // Bring it into view by framing its Mon–Sun week (Monday flush left) in
+      // week view; the narrow 3-Day view pins the active day itself.
+      const targetIdx = visibleDays >= 7 ? mondayColIndex(currentDays, idx) : idx
       suppressScrollTracking()
       el.scrollTo({ left: targetIdx * currentDayWidth, behavior: "smooth" })
     }
@@ -518,9 +521,9 @@ export function WeekTimeGrid({
     const activeIdx = currentDays.findIndex((d) => d.dateKey === activeDateKeyRef.current)
     if (activeIdx === -1) return
 
-    // Same anchoring as focus/navigation: one day of context on the left in
-    // week view, the active day itself in the narrow 3-Day view.
-    const idx = visibleDays >= 7 ? Math.max(0, activeIdx - 1) : activeIdx
+    // Same anchoring as focus/navigation: Monday flush left in week view, the
+    // active day itself in the narrow 3-Day view.
+    const idx = visibleDays >= 7 ? mondayColIndex(currentDays, activeIdx) : activeIdx
     suppressScrollTracking()
     el.scrollLeft = idx * dayWidth
   }, [dayWidth, visibleDays, scrollContainerRef])
@@ -814,7 +817,7 @@ export function WeekTimeGrid({
                     highlighted={key === activeEventKey || key === selectedEventKey}
                     isPending={isPendingEvent(item.event, calendars)}
                     isDeclined={isDeclinedEvent(item.event, calendars)}
-                    declinedByGuest={hasDeclinedGuest(item.event)}
+                    declinedByGuest={hasDeclinedGuest(item.event) || roomsDeclined(item.event)}
                     isDraft={item.event === draftEvent}
                     dimmed={dimmed}
                     onClick={() => onEventClick(key)}
@@ -933,7 +936,10 @@ export function WeekTimeGrid({
                       highlighted={key === activeEventKey || key === selectedEventKey}
                       isPending={isPendingEvent(layout.event, calendars)}
                       isDeclined={isDeclinedEvent(layout.event, calendars)}
-                      declinedByGuest={hasDeclinedGuest(layout.event)}
+                      declinedByGuest={
+                        hasDeclinedGuest(layout.event) || roomsDeclined(layout.event)
+                      }
+                      organizerDeclined={organizerDeclined(layout.event)}
                       acceptance={guestAcceptance(layout.event)}
                       isDraft={layout.event === draftEvent}
                       dimmed={dimmed}
@@ -980,8 +986,6 @@ export function WeekTimeGrid({
             rightZones={rightZones}
             leftGutterWidth={leftGutterWidth}
             rightGutterWidth={rightGutterWidth}
-            todayIndex={days.findIndex((d) => d.isToday)}
-            dayWidth={dayWidth}
           />
         </div>
       </div>
@@ -1022,16 +1026,12 @@ function NowLine({
   rightZones,
   leftGutterWidth,
   rightGutterWidth,
-  todayIndex,
-  dayWidth,
 }: {
   timeFormat: TimeFormat
   leftZone: string
   rightZones: string[]
   leftGutterWidth: number
   rightGutterWidth: number
-  todayIndex: number
-  dayWidth: number
 }) {
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
@@ -1049,15 +1049,9 @@ function NowLine({
       timeZone: tz,
     }).format(now)
 
-  // Dot sits at the left edge of today's column (relative to the line layer,
-  // which starts at the left gutter edge), if today is in view. When today is
-  // the leftmost column, nudge it right by its radius (+ the line's gap) so the
-  // whole dot stays clear of the sticky time gutter instead of being half-hidden.
-  const dotLeft = todayIndex >= 0 ? Math.max(todayIndex * dayWidth, 6) : null
-
   return (
     <>
-      {/* Line + dot: spans only the day-column area, and sits BELOW the sticky
+      {/* Line: spans only the day-column area, and sits BELOW the sticky
           gutters (z < the gutters' z-10) so the opaque gutters cover its ends —
           the line never draws over the time-zone columns, even when scrolled. */}
       <div
@@ -1071,20 +1065,11 @@ function NowLine({
       >
         {/* small gap before each gutter */}
         <div className="border-t mx-1.5" style={{ borderColor: NOW_LINE_COLOR }} />
-        {dotLeft !== null && (
-          <span
-            className="absolute size-2.5 rounded-full"
-            style={{
-              left: dotLeft,
-              top: 0,
-              transform: "translate(-50%, -50%)",
-              backgroundColor: NOW_LINE_COLOR,
-            }}
-          />
-        )}
       </div>
 
-      {/* Time labels: sit in the gutters ABOVE everything (z > the gutters). */}
+      {/* Time labels + the start dot: this layer sits ABOVE the gutters (z-30),
+          so the dot — an in-flow flex child right at the gutter/grid boundary,
+          nudged left to bleed over the edge — is reliably visible on the line. */}
       <div
         className="absolute inset-x-0 z-30 flex items-center pointer-events-none"
         style={{ top: `${topPct}%`, transform: "translateY(-50%)" }}
@@ -1095,6 +1080,20 @@ function NowLine({
         >
           {fmt(leftZone)}
         </span>
+        {/* `relative z-10` lifts the dot above the sticky time label (which
+            forms its own stacking context) so it isn't painted over; the
+            negative margin lets it straddle the gutter/grid edge on the line.
+            Dimensions are inline so the dot can't end up zero-sized. */}
+        <span
+          className="relative z-10 shrink-0"
+          style={{
+            marginLeft: "-5px",
+            width: "10px",
+            height: "10px",
+            borderRadius: "9999px",
+            backgroundColor: NOW_LINE_COLOR,
+          }}
+        />
         <div className="grow" />
         {rightZones.length > 0 && (
           <div

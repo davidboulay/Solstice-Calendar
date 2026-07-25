@@ -318,6 +318,14 @@ impl Engine {
             None
         };
 
+        // On a full (windowed) resync, Google only returns *live* instances —
+        // it doesn't tombstone occurrences that vanished while our syncToken was
+        // expired (a cancelled or shortened series). So track everything the
+        // walk returns and prune any in-window row Google no longer lists.
+        // Incremental passes don't need this: they carry explicit cancellations.
+        let full_resync = window.is_some();
+        let mut seen: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
+
         let mut page_token: Option<String> = None;
         loop {
             let page = client
@@ -330,6 +338,11 @@ impl Engine {
                     &cal.default_reminders,
                 )
                 .await?;
+            if full_resync {
+                for e in &page.events {
+                    seen.insert((e.uid.clone(), e.recurrence_id.clone().unwrap_or_default()));
+                }
+            }
             reconcile_events(&self.store, &page.events)?;
             if let Some(tok) = page.next_sync_token {
                 advance_cursor(&self.store, &cal.id, Some(tok), None, now.timestamp_millis())?;
@@ -337,6 +350,20 @@ impl Engine {
             match page.next_page_token {
                 Some(pt) => page_token = Some(pt),
                 None => break,
+            }
+        }
+
+        // Prune stale rows the full walk didn't return (reached only after every
+        // page succeeded, so `seen` is complete and we never over-delete).
+        if full_resync {
+            let from_ms = (now - Duration::days(WINDOW_DAYS)).timestamp_millis();
+            let to_ms = (now + Duration::days(WINDOW_DAYS)).timestamp_millis();
+            let existing = self.store.events_in_range(&[cal.id.clone()], from_ms, to_ms)?;
+            for rec in existing {
+                let rid = rec.recurrence_id.clone().unwrap_or_default();
+                if !seen.contains(&(rec.uid.clone(), rid.clone())) {
+                    self.store.delete_event(&cal.id, &rec.uid, Some(&rid))?;
+                }
             }
         }
         Ok(())
@@ -367,8 +394,29 @@ impl Engine {
                 let created = client
                     .insert_event(&cal.remote_id, &write::google_event_body(&input))
                     .await?;
-                super::google::api::map_event(&created, &cal.id, &cal.default_reminders)
-                    .ok_or_else(|| anyhow!("could not map created event"))?
+                let mapped = super::google::api::map_event(&created, &cal.id, &cal.default_reminders)
+                    .ok_or_else(|| anyhow!("could not map created event"))?;
+                // A recurring event is stored by Google as a single master; our
+                // sync re-fetches it expanded into per-occurrence instances
+                // (singleEvents=true). Upserting the master row here would render
+                // a duplicate on top of the first expanded occurrence, so skip
+                // the store write and let a sync populate the occurrences.
+                let is_recurring = created
+                    .get("recurrence")
+                    .and_then(|r| r.as_array())
+                    .map(|a| {
+                        a.iter().any(|x| {
+                            x.as_str()
+                                .map(|s| s.to_ascii_uppercase().starts_with("RRULE"))
+                                .unwrap_or(false)
+                        })
+                    })
+                    .unwrap_or(false);
+                if is_recurring {
+                    self.sync_google_account(&account).await?;
+                    return Ok(to_rpc_event(&mapped, &cal.id.0));
+                }
+                mapped
             }
             Provider::ICloud => {
                 let password = self
@@ -431,6 +479,32 @@ impl Engine {
                 let updated = client
                     .patch_event(&cal.remote_id, &input.id, &write::google_event_body(&create_like))
                     .await?;
+                // If the patch turned this into (or kept it as) a recurring
+                // master, don't upsert the master row — it would duplicate the
+                // first expanded occurrence. Sync to (re)expand the instances.
+                let is_recurring = updated
+                    .get("recurrence")
+                    .and_then(|r| r.as_array())
+                    .map(|a| {
+                        a.iter().any(|x| {
+                            x.as_str()
+                                .map(|s| s.to_ascii_uppercase().starts_with("RRULE"))
+                                .unwrap_or(false)
+                        })
+                    })
+                    .unwrap_or(false);
+                if is_recurring {
+                    // Stored rows are keyed by iCalUID, not the event id, so
+                    // remove the old (single) row by the uid the mapper uses,
+                    // then let the sync insert the expanded occurrences.
+                    let uid = updated["iCalUID"]
+                        .as_str()
+                        .or_else(|| updated["id"].as_str())
+                        .unwrap_or(&input.id);
+                    self.store.delete_event(&cal.id, uid, None)?;
+                    self.sync_google_account(&account).await?;
+                    return Ok(());
+                }
                 super::google::api::map_event(&updated, &cal.id, &cal.default_reminders)
                     .ok_or_else(|| anyhow!("could not map updated event"))?
             }
@@ -458,19 +532,32 @@ impl Engine {
     pub async fn delete_event(&self, calendar_slug: &str, event_id: &str) -> Result<()> {
         let cal = self.calendar_by_slug(calendar_slug)?;
         let account = self.account_of(&cal)?;
-        match account.provider {
+        let deleted = match account.provider {
             Provider::Google => {
                 let client = GoogleClient::new(self.access_token(&account.id).await?);
-                client.delete_event(&cal.remote_id, event_id).await?;
+                client.delete_event(&cal.remote_id, event_id).await
             }
             Provider::ICloud => {
                 let password = self.icloud_password(&account)?;
                 let client = CalDavClient::icloud(icloud_login(&account), &password);
-                client.delete_resource(&cal.remote_id, event_id).await?;
+                client.delete_resource(&cal.remote_id, event_id).await
             }
+        };
+        // A 404/410 (already gone) or 403 (a read-only room/resource calendar
+        // you don't own — the booking was already cancelled when the organizer
+        // deleted the event) still means the local copy is stale and should be
+        // dropped. Genuine failures (network / 5xx) propagate so the delete can
+        // be retried instead of silently diverging from the provider.
+        if let Err(e) = deleted {
+            let s = e.to_string();
+            if !(s.contains("404") || s.contains("410") || s.contains("403")) {
+                return Err(e);
+            }
+            log::info!("delete_event: provider delete not applicable ({s}); removing local copy");
         }
-        // event_id is the Google id or the iCloud UID; delete all rows for it.
-        self.store.delete_event(&cal.id, event_id, None)?;
+        // Remove the event everywhere it's mirrored — the organizer's copy and
+        // any room (resource-calendar) copies share the same id.
+        self.store.delete_event_everywhere(event_id)?;
         Ok(())
     }
 
@@ -740,6 +827,75 @@ fn google_recurrence(v: &serde_json::Value) -> Option<RpcRecurrence> {
         .find(|s| s.len() >= 6 && s[..6].eq_ignore_ascii_case("RRULE:"))?;
     Some(RpcRecurrence {
         rrule: rrule[6..].to_string(),
-        exdates: vec![],
+        exdates: google_exdates(v),
     })
+}
+
+/// Parse EXDATE lines from a Google event's `recurrence` array into event
+/// times. Preserving these on read matters: an "all events" edit rewrites the
+/// series' recurrence, and dropping the exclusions would resurrect cancelled
+/// occurrences. Handles `EXDATE;TZID=<zone>:<vals>`, UTC (`…Z`), floating, and
+/// `VALUE=DATE` forms, each of which may carry a comma-separated value list.
+fn google_exdates(v: &serde_json::Value) -> Vec<RpcEventTime> {
+    let Some(arr) = v["recurrence"].as_array() else {
+        return vec![];
+    };
+    let mut out = Vec::new();
+    for entry in arr.iter().filter_map(|x| x.as_str()) {
+        if !entry.to_ascii_uppercase().starts_with("EXDATE") {
+            continue;
+        }
+        let Some(colon) = entry.find(':') else { continue };
+        let head = &entry[..colon];
+        let values = &entry[colon + 1..];
+        let is_date = head.to_ascii_uppercase().contains("VALUE=DATE");
+        let tzid = head.split(';').find_map(|p| {
+            p.get(..5)
+                .filter(|k| k.eq_ignore_ascii_case("TZID="))
+                .map(|_| p[5..].to_string())
+        });
+        for raw in values.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+            if is_date || (raw.len() == 8 && !raw.contains('T')) {
+                if let Some(date) = ical_date(raw) {
+                    out.push(RpcEventTime::Date { date });
+                }
+            } else if let Some(body) = raw.strip_suffix('Z') {
+                if let Some(w) = ical_datetime(body) {
+                    out.push(RpcEventTime::DatetimeUtc { instant: format!("{w}Z") });
+                }
+            } else if let Some(tz) = &tzid {
+                if let Some(wallclock) = ical_datetime(raw) {
+                    out.push(RpcEventTime::DatetimeZoned { wallclock, tzid: tz.clone() });
+                }
+            } else if let Some(wallclock) = ical_datetime(raw) {
+                out.push(RpcEventTime::DatetimeFloating { wallclock });
+            }
+        }
+    }
+    out
+}
+
+/// "20250115" → "2025-01-15".
+fn ical_date(s: &str) -> Option<String> {
+    if s.len() != 8 || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some(format!("{}-{}-{}", &s[0..4], &s[4..6], &s[6..8]))
+}
+
+/// "20250115T163000" → "2025-01-15T16:30:00".
+fn ical_datetime(s: &str) -> Option<String> {
+    let (d, t) = s.split_once('T')?;
+    if d.len() != 8 || t.len() < 6 || !d.bytes().chain(t.bytes()).all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some(format!(
+        "{}-{}-{}T{}:{}:{}",
+        &d[0..4],
+        &d[4..6],
+        &d[6..8],
+        &t[0..2],
+        &t[2..4],
+        &t[4..6]
+    ))
 }

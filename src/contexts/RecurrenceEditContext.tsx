@@ -2,6 +2,7 @@ import { createContext, useContext, useState, type ReactNode } from "react"
 import { toast } from "sonner"
 
 import { RecurrenceConfirmDialog } from "@/components/event-parts/RecurrenceConfirmDialog"
+import { SaveConfirmDialog } from "@/components/event-parts/SaveConfirmDialog"
 
 import { useCalEvents } from "@/contexts/CalEventsContext"
 import { useSync } from "@/contexts/SyncContext"
@@ -13,6 +14,12 @@ import { toRpcEventTime } from "@/lib/event-time/rpc"
 import { updateAndSyncEvent } from "@/lib/save-event"
 
 type PendingEdit = { current: CalendarEvent; original: CalendarEvent }
+type ConfirmEdit = {
+  current: CalendarEvent
+  original: CalendarEvent
+  opts?: { createGoogleMeet?: boolean }
+  calendarMoved: boolean
+}
 
 interface RecurrenceEditContextValue {
   // Non-recurring events save directly.
@@ -36,6 +43,7 @@ export function RecurrenceEditProvider({ children }: { children: ReactNode }) {
   const { setCalendarEvents, reloadEvents } = useCalEvents()
   const { syncCalendars } = useSync()
   const [pendingEdit, setPendingEdit] = useState<PendingEdit | null>(null)
+  const [confirmEdit, setConfirmEdit] = useState<ConfirmEdit | null>(null)
 
   const requestSave = (
     current: CalendarEvent,
@@ -55,16 +63,27 @@ export function RecurrenceEditProvider({ children }: { children: ReactNode }) {
       setPendingEdit({ current, original })
       return
     }
-    void (async () => {
+    // Non-recurring: confirm before committing so an accidental edit (or a
+    // single event being turned into a repeating series) is never saved
+    // silently on close.
+    setConfirmEdit({ current, original, opts, calendarMoved })
+  }
+
+  const commitSimpleEdit = async ({ current, original, opts, calendarMoved }: ConfirmEdit) => {
+    try {
       await updateAndSyncEvent(current, original, setCalendarEvents, syncCalendars, opts)
       // A move creates a new event in the target and deletes it from the
       // source; the optimistic update + watcher can race those writes, so force
       // a clean reload to land the event in its new calendar (mirrors the
-      // recurring "all events" path below).
-      if (calendarMoved) {
+      // recurring "all events" path below). Adding recurrence turns the event
+      // into a master whose occurrences the backend re-syncs, so reload there
+      // too.
+      if (calendarMoved || current.recurrence) {
         await reloadEvents()
       }
-    })()
+    } catch (err) {
+      reportError(err)
+    }
   }
 
   // Move an entire recurring series to another calendar by relocating its
@@ -148,6 +167,7 @@ export function RecurrenceEditProvider({ children }: { children: ReactNode }) {
         description: current.description,
         location: current.location,
         reminders: current.reminders,
+        attendees: current.attendees,
       }
 
       await updateAndSyncEvent(updatedMaster, newMaster, setCalendarEvents, syncCalendars)
@@ -193,6 +213,7 @@ export function RecurrenceEditProvider({ children }: { children: ReactNode }) {
         start: newMasterStart,
         end: newMasterEnd,
         reminders: current.reminders,
+        attendees: current.attendees,
         calendar_slug: current.calendar_slug,
       }
 
@@ -216,6 +237,15 @@ export function RecurrenceEditProvider({ children }: { children: ReactNode }) {
         onApplyToThis={handleApplyToThis}
         onApplyToFuture={handleApplyToFuture}
         onApplyToAll={handleApplyToAll}
+      />
+      <SaveConfirmDialog
+        isOpen={confirmEdit !== null}
+        onDiscard={() => setConfirmEdit(null)}
+        onSave={() => {
+          const edit = confirmEdit
+          setConfirmEdit(null)
+          if (edit) void commitSimpleEdit(edit)
+        }}
       />
     </RecurrenceEditContext.Provider>
   )

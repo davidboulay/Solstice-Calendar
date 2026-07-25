@@ -37,6 +37,7 @@ function WeekTimedEventImpl({
   isPending,
   isDeclined,
   declinedByGuest,
+  organizerDeclined,
   acceptance,
   isDraft,
   dimmed,
@@ -51,6 +52,8 @@ function WeekTimedEventImpl({
   isDeclined: boolean
   /** A guest declined — strike the title (Google-style). */
   declinedByGuest: boolean
+  /** The organizer backed out — outline-only tile + ⚠️ before the title. */
+  organizerDeclined: boolean
   /** Guest-RSVP state → person indicator: none (hidden) / pending (?) / accepted (✓). */
   acceptance: GuestAcceptance
   isDraft: boolean
@@ -163,13 +166,28 @@ function WeekTimedEventImpl({
     window.addEventListener("mouseup", onUp)
   }
 
-  // Side-by-side columns (Fantastical/Google style): overlapping events split
-  // the width into equal, non-overlapping columns instead of cascading on top
-  // of each other. `column` is this event's slot; `totalColumns` is how many
-  // slots its collision group needs.
+  // Overlap layout (Google Calendar style): a few concurrent events sit
+  // side-by-side in equal columns, but once a slot would get too thin the
+  // group cascades — each tile keeps a readable width and staggers to the
+  // right, layered by column (later columns on top) so earlier events peek out
+  // on the left and stay clickable. `column` is this event's slot;
+  // `totalColumns` is how many slots its collision group needs.
   const cols = Math.max(1, layout.totalColumns)
-  const leftPercent = (layout.column / cols) * 100
-  const widthPercent = 100 / cols
+  const span = Math.max(1, layout.span)
+  // Column layout: each event sits in its column and expands into free columns
+  // to its right (Google-style — a tile with empty space beside it uses it).
+  const colStep = 100 / cols
+  const leftPercent = layout.column * colStep
+  // Once crowded (more than this many columns), let a tile overlap an occupied
+  // right neighbour by ~25% so titles stay readable instead of shrinking to
+  // slivers. The RIGHT column draws on top, covering the left tile's right
+  // edge — so every title's left side (where it starts) stays visible.
+  const MAX_SIDE_BY_SIDE = 2
+  const OVERLAP = 0.25
+  const hasRightNeighbor = layout.column + span < cols
+  const overlapBonus = cols > MAX_SIDE_BY_SIDE && hasRightNeighbor ? OVERLAP * colStep : 0
+  const widthPercent = span * colStep + overlapBonus
+  const stackZ = layout.column + 1
 
   const highlighted = highlightedByParent || contextOpen
 
@@ -180,8 +198,10 @@ function WeekTimedEventImpl({
     isDraft,
   })
 
-  // Declined/pending keep the normal filled look (with the colored accent bar);
-  // declined adds a zebra overlay and pending is rendered semi-transparent.
+  // Struck through (you declined, every guest declined, or a booked room
+  // declined): faded fill + strikethrough. Distinct from an organizer backing
+  // out, which is outline-only with a ⚠️ and no strikethrough.
+  const struck = isDeclined || declinedByGuest
   const hasStripe = !isDraft
 
   // A draft with no calendar chosen yet renders as a neutral, theme-aware ghost:
@@ -239,11 +259,12 @@ function WeekTimedEventImpl({
 
   const draggable = !!onTimeChange
   const hasConference = !!layout.event.conference_url
-  // Icon budget scales with the tile's column width (1/cols). Full width shows
-  // everything; half width keeps only the Meet icon; narrower shows none.
-  const showConferenceIcon = hasConference && cols <= 2
-  // The RSVP person badge only fits at full width.
-  const showBadge = acceptance !== "none" && cols === 1
+  // Icon budget scales with the tile's actual rendered width. A roomy tile
+  // shows everything; a mid-width one keeps only the Meet icon; a narrow one
+  // shows none.
+  const showConferenceIcon = hasConference && widthPercent >= 35
+  // The RSVP person badge only fits on a near-full-width tile.
+  const showBadge = acceptance !== "none" && widthPercent >= 85
   const effStartMin = baseStartMin + (dragDelta?.start ?? 0)
   const effEndMin = baseEndMin + (dragDelta?.end ?? 0)
   const topPct = (effStartMin / DAY_MIN) * 100
@@ -256,7 +277,7 @@ function WeekTimedEventImpl({
       ref={ref}
       data-event-clickable={!isDraft || draggable || undefined}
       className={cn(
-        getEventBlockClasses(highlighted, isDeclined),
+        getEventBlockClasses(highlighted, struck),
         "absolute overflow-hidden rounded px-1",
         hasStripe && "pl-2",
         !isDraft && dimmed && "opacity-50",
@@ -271,15 +292,18 @@ function WeekTimedEventImpl({
         width: `${widthPercent}%`,
         // Horizontal preview while dragging across days.
         transform: dragDelta?.days ? `translateX(${dragDelta.days * dayWidth}px)` : undefined,
-        zIndex: dragDelta ? 50 : layout.column,
+        // A selected/hovered tile lifts above its neighbours so a partially
+        // covered one pops fully into view when clicked; dragging wins over all.
+        zIndex: dragDelta ? 50 : highlighted ? 40 : stackZ,
         border: "1px solid var(--background)",
         ...getEventBlockStyle({
           calendarColor: layout.calendarColor,
           eventColor: layout.event.color,
           highlighted,
           isDraft,
-          isDeclined,
+          isDeclined: struck,
           isPending,
+          organizerDeclined,
         }),
         // Multi-calendar zebra paints over the fill (behind the text).
         ...mergedZebra,
@@ -345,6 +369,7 @@ function WeekTimedEventImpl({
               showBadge && "pr-4",
             )}
           >
+            {organizerDeclined && "⚠️ "}
             {summary}
           </span>
         </div>
@@ -364,6 +389,7 @@ function WeekTimedEventImpl({
               WebkitLineClamp: titleLines,
             }}
           >
+            {organizerDeclined && "⚠️ "}
             {summary}
           </div>
         </div>

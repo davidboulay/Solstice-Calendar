@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react"
 
-import { rpc } from "@/rpc"
 import { EventAttendee } from "@/rpc/bindings"
 
 import { useCalEvents } from "@/contexts/CalEventsContext"
+
+import { searchContactsActiveSource } from "@/lib/cal-source"
 
 export interface ContactSuggestion {
   email: string
@@ -95,8 +96,7 @@ export function useGoogleContactSearch(query: string): ContactSuggestion[] {
 
     let cancelled = false
     const timer = setTimeout(() => {
-      rpc.caldir
-        .search_google_contacts(q)
+      searchContactsActiveSource(q)
         .then((contacts) => {
           if (!cancelled) setResults(contacts.map((c) => ({ email: c.email, name: c.name })))
         })

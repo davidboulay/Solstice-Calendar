@@ -292,6 +292,19 @@ impl Store {
         Ok(())
     }
 
+    /// Delete every stored row for an event across ALL calendars, matched by
+    /// its iCalUID (`uid`) or its provider event id (payload `id`). The same
+    /// event mirrored onto a room/resource calendar shares that id, so deleting
+    /// the organizer's copy must drop the room copies too — and a stale copy on
+    /// a read-only room calendar can only be removed locally.
+    pub fn delete_event_everywhere(&self, id_or_uid: &str) -> Result<()> {
+        self.lock().execute(
+            "DELETE FROM events WHERE uid = ?1 OR json_extract(payload, '$.id') = ?1",
+            params![id_or_uid],
+        )?;
+        Ok(())
+    }
+
     /// Remove a calendar's events whose start falls in [from_ms, to_ms). Used
     /// by the CalDAV windowed refresh (calendar-query returns the current set;
     /// clearing the window first, then re-inserting, drops vanished events).

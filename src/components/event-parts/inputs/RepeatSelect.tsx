@@ -1,7 +1,15 @@
+import { useState } from "react"
 import { RRule, RRuleSet } from "rrule"
 
+import { CustomRecurrenceDialog } from "@/components/event-parts/CustomRecurrenceDialog"
 import { InputGroupAddon } from "@/components/ui/input-group"
-import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectSeparator,
+  SelectTrigger,
+} from "@/components/ui/select"
 
 import { cn } from "@/lib/utils"
 
@@ -30,6 +38,8 @@ const INTERVALS = [
   },
 ]
 
+const CUSTOM_VALUE = "__custom__"
+
 export const RepeatSelect = ({
   value,
   onChange,
@@ -39,9 +49,15 @@ export const RepeatSelect = ({
   onChange: (value: RRule | RRuleSet | null) => void
   readOnly?: boolean
 }) => {
+  const [customOpen, setCustomOpen] = useState(false)
+
   const handleChange = (selectedValue: string) => {
     if (selectedValue === "none") {
       onChange(null)
+      return
+    }
+    if (selectedValue === CUSTOM_VALUE) {
+      setCustomOpen(true)
       return
     }
     const interval = INTERVALS.find((i) => i.rrule.toString() === selectedValue)
@@ -51,28 +67,43 @@ export const RepeatSelect = ({
   }
 
   return (
-    <Select value={value?.toString() ?? "none"} onValueChange={handleChange}>
-      <SelectTrigger className={cn("w-full justify-start pl-0", readOnly && "pointer-events-none")}>
-        <InputGroupAddon>
-          <RepeatIcon />
-        </InputGroupAddon>
-        <div className="grow text-left overflow-hidden">
-          {value ? (
-            <div className="overflow-hidden text-ellipsis">{getHumanInterval(value)}</div>
-          ) : (
-            <span className="text-muted-foreground">Repeat</span>
-          )}
-        </div>
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value="none">No repeat</SelectItem>
-        {INTERVALS.map((i) => (
-          <SelectItem key={i.rrule.toString()} value={i.rrule.toString()}>
-            {i.label}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    <>
+      <Select value={value?.toString() ?? "none"} onValueChange={handleChange}>
+        <SelectTrigger
+          className={cn("w-full justify-start pl-0", readOnly && "pointer-events-none")}
+        >
+          <InputGroupAddon>
+            <RepeatIcon />
+          </InputGroupAddon>
+          <div className="grow text-left overflow-hidden">
+            {value ? (
+              <div className="overflow-hidden text-ellipsis">{getHumanInterval(value)}</div>
+            ) : (
+              <span className="text-muted-foreground">Repeat</span>
+            )}
+          </div>
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="none">No repeat</SelectItem>
+          {INTERVALS.map((i) => (
+            <SelectItem key={i.rrule.toString()} value={i.rrule.toString()}>
+              {i.label}
+            </SelectItem>
+          ))}
+          <SelectSeparator />
+          <SelectItem value={CUSTOM_VALUE}>Custom…</SelectItem>
+        </SelectContent>
+      </Select>
+      <CustomRecurrenceDialog
+        open={customOpen}
+        initial={value}
+        onClose={() => setCustomOpen(false)}
+        onConfirm={(rule) => {
+          setCustomOpen(false)
+          onChange(rule)
+        }}
+      />
+    </>
   )
 }
 

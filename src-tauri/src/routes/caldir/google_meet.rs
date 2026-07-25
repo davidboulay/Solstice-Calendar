@@ -86,7 +86,7 @@ pub(super) async fn connect<R: Runtime>(app: AppHandle<R>) -> TauResult<()> {
 /// Returns an empty list (rather than erroring) when not connected or the
 /// contacts scope hasn't been granted, so the UI silently falls back to
 /// event-mined suggestions.
-pub(super) async fn search_contacts(query: String) -> TauResult<Vec<GoogleContact>> {
+pub(crate) async fn search_contacts(query: String) -> TauResult<Vec<GoogleContact>> {
     let query = query.trim();
     if query.is_empty() {
         return Ok(Vec::new());

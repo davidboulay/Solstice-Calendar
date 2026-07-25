@@ -26,7 +26,27 @@ async function preloadWithTimeout(): Promise<Preload> {
   }
 }
 
+/** Suppress the webview's native context menu (Back / Reload / Inspect Element)
+ * everywhere except editable fields, where the OS copy/paste menu is still
+ * useful. Our custom (Radix) context menus open on their own and are
+ * unaffected — they run before this document-level handler and don't rely on
+ * the native menu. */
+function suppressNativeContextMenu() {
+  document.addEventListener("contextmenu", (e) => {
+    const target = e.target as HTMLElement | null
+    const editable =
+      !!target &&
+      (target.tagName === "INPUT" ||
+        target.tagName === "TEXTAREA" ||
+        target.isContentEditable ||
+        !!target.closest("input, textarea, [contenteditable='true']"))
+    if (!editable) e.preventDefault()
+  })
+}
+
 async function bootstrap() {
+  suppressNativeContextMenu()
+
   const rootEl = document.getElementById("root")
   if (!rootEl) return null
 

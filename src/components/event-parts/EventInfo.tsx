@@ -13,10 +13,15 @@ import { Textarea } from "@/components/ui/textarea"
 
 import type { Calendar, EventAttendee, ResponseStatus } from "@/rpc/bindings"
 
+import { useCalendars } from "@/contexts/CalendarStateContext"
 import { useSettings } from "@/contexts/SettingsContext"
 
 import { formatTimeInZone, getZoneAbbr, type EventTime } from "@/lib/event-time"
+import { isRoomAttendee } from "@/lib/event-utils"
 import { cn } from "@/lib/utils"
+
+import { CloseIcon } from "@/icons/close"
+import { RoomIcon } from "@/icons/room"
 
 import { NotesInput } from "./inputs/NotesInput"
 import { RsvpBar } from "./inputs/RsvpBar"
@@ -121,6 +126,42 @@ export function EventInfo({
   userResponseStatus?: ResponseStatus | null
   isPendingInvite?: boolean
 }) {
+  // Rooms (Google resource calendars) are shown in the location area, never as
+  // invitees. A room that declined (double-booked) is struck through.
+  const rooms = (attendees ?? []).filter(isRoomAttendee)
+  const guests = (attendees ?? []).filter((a) => !isRoomAttendee(a))
+  const handleGuestsChange = onAttendeesChange
+    ? (newGuests: EventAttendee[]) => onAttendeesChange([...newGuests, ...rooms])
+    : undefined
+
+  // Bookable rooms offered in the location search: resource calendars belonging
+  // to the SAME Google account as the event's calendar (rooms are a Google
+  // feature — an iCloud/other calendar can't book them), minus ones already on
+  // the event. Adding one appends it as an attendee and Google books the room.
+  const { calendars } = useCalendars()
+  const addedRoomEmails = new Set(rooms.map((r) => r.email.toLowerCase()))
+  const roomOptions =
+    onAttendeesChange && calendar?.provider === "google"
+      ? calendars
+          .filter((c) => c.account === calendar.account)
+          .map((c) => ({ email: c.slug.split("::").pop() ?? "", name: c.name ?? c.slug }))
+          .filter(
+            (r) =>
+              r.email.toLowerCase().endsWith("@resource.calendar.google.com") &&
+              !addedRoomEmails.has(r.email.toLowerCase()),
+          )
+      : undefined
+  const handleSelectRoom = onAttendeesChange
+    ? (room: { email: string; name: string }) =>
+        onAttendeesChange([
+          ...(attendees ?? []),
+          { name: room.name, email: room.email, response_status: null },
+        ])
+    : undefined
+  const handleRemoveRoom = onAttendeesChange
+    ? (email: string) => onAttendeesChange((attendees ?? []).filter((a) => a.email !== email))
+    : undefined
+
   return (
     <div className="flex flex-col gap-1 grow">
       <div className="flex min-h-control-height items-center">
@@ -144,12 +185,69 @@ export function EventInfo({
       </div>
 
       <div className="flex flex-col gap-1">
-        <LocationInput
-          value={location}
-          onChange={onLocationChange}
-          onClose={onClose}
-          readOnly={readonly}
-        />
+        {/* A booked room *is* the location, so it replaces the free-text field
+            (Google sets `location` to the room name — showing both is
+            redundant). Rooms show as rows; a declined room (double-booked) is
+            struck through and removable when editable. With no room, the normal
+            location field shows (and still offers room search). */}
+        {rooms.length === 0 ? (
+          <LocationInput
+            value={location}
+            onChange={onLocationChange}
+            onClose={onClose}
+            readOnly={readonly}
+            roomOptions={readonly ? undefined : roomOptions}
+            onSelectRoom={readonly ? undefined : handleSelectRoom}
+          />
+        ) : (
+          <>
+            {rooms.map((room) => {
+              const declined = room.response_status === "declined"
+              return (
+                <div
+                  key={room.email}
+                  className="group flex items-center gap-2 pl-2 text-sm min-h-control-height"
+                  title={declined ? "Room unavailable (double-booked)" : undefined}
+                >
+                  <RoomIcon
+                    className={cn(
+                      "size-4 shrink-0",
+                      declined ? "text-destructive" : "text-muted-foreground",
+                    )}
+                  />
+                  <span
+                    className={cn(
+                      "min-w-0 grow truncate",
+                      declined ? "text-muted-foreground line-through" : "text-foreground",
+                    )}
+                  >
+                    {room.name ?? room.email}
+                  </span>
+                  {handleRemoveRoom && (
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveRoom(room.email)}
+                      aria-label="Remove room"
+                      className="shrink-0 grid place-content-center rounded-xs p-0.5 text-muted-foreground opacity-0 transition-colors group-hover:opacity-100 hover:text-foreground"
+                    >
+                      <CloseIcon className="size-3.5" />
+                    </button>
+                  )}
+                </div>
+              )
+            })}
+            {!readonly && (
+              <LocationInput
+                searchOnly
+                value=""
+                onChange={onLocationChange}
+                onClose={onClose}
+                roomOptions={roomOptions}
+                onSelectRoom={handleSelectRoom}
+              />
+            )}
+          </>
+        )}
 
         <DateTimeSelect
           start={start}
@@ -178,18 +276,18 @@ export function EventInfo({
               />
             )}
 
-        {(!!attendees?.length || !readonly) && (
+        {(!!guests.length || !readonly) && (
           <>
-            {!!attendees?.length && <Divider />}
+            {!!guests.length && <Divider />}
 
             <AttendeesDisplay
               organizer={organizer}
-              attendees={attendees}
+              attendees={guests}
               readOnly={readonly}
-              onAttendeesChange={onAttendeesChange}
+              onAttendeesChange={handleGuestsChange}
             />
 
-            {!!attendees?.length && <Divider />}
+            {!!guests.length && <Divider />}
           </>
         )}
 

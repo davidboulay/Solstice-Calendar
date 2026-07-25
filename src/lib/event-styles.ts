@@ -66,18 +66,23 @@ export function getEventBlockStyle({
   isDraft,
   isDeclined,
   isPending,
+  organizerDeclined,
 }: {
   calendarColor: string | null
   eventColor: string | null
   highlighted?: boolean
   isDashed?: boolean
   isDraft?: boolean
-  /** Declined (rejected): semi-transparent + strikethrough (the line-through
-   * comes from getEventBlockClasses) so it reads as "not going" but stays visible. */
+  /** You (or all guests) declined: keep the normal fill but fade it, and strike
+   * the title (the line-through comes from getEventBlockClasses) so it reads as
+   * "not going" while staying legible. */
   isDeclined?: boolean
   /** No reply yet (needs-action): zebra/striped overlay so it stands out as
    * "awaiting your response". */
   isPending?: boolean
+  /** The organizer backed out: outline only (no fill) + a warning glyph, so the
+   * at-risk meeting reads differently from a confirmed one. */
+  organizerDeclined?: boolean
 }): CSSProperties {
   const { borderColor, textColor, backgroundColor } = getEventBlockColors({
     calendarColor,
@@ -103,13 +108,24 @@ export function getEventBlockStyle({
     }
   }
 
-  // Declined (rejected): normal fill, semi-transparent. The strikethrough is
-  // applied via getEventBlockClasses (line-through) so it reads as "not going".
+  // Organizer backed out: no fill, just an outline in the calendar color (plus a
+  // ⚠️ glyph the block adds), so the at-risk meeting reads differently from a
+  // live one. Not struck through.
+  if (organizerDeclined) {
+    return {
+      backgroundColor: "transparent",
+      color: textColor,
+      border: `1px solid ${borderColor}`,
+    }
+  }
+
+  // You (or all guests) declined: keep the normal fill but fade it; the
+  // strikethrough (from getEventBlockClasses) conveys "not going".
   if (isDeclined) {
     return {
       backgroundColor,
       color: textColor,
-      opacity: 0.5,
+      opacity: 0.7,
     }
   }
 

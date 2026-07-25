@@ -1,5 +1,14 @@
 import { useState } from "react"
 
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuLabel,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu"
+
 import type { Calendar } from "@/rpc/bindings"
 
 import { useCalendars } from "@/contexts/CalendarStateContext"
@@ -16,6 +25,22 @@ import { EyeClosedIcon } from "@/icons/eye-closed"
 
 const COLLAPSED_KEY = "collapsedCalendarGroups"
 
+// Swatches offered in the calendar right-click menu (Google/Fantastical-like).
+const COLOR_PALETTE = [
+  "#4285f4",
+  "#7986cb",
+  "#33b679",
+  "#0b8043",
+  "#f4511e",
+  "#e67c73",
+  "#d50000",
+  "#f6bf26",
+  "#f09300",
+  "#8e24aa",
+  "#616161",
+  "#3f51b5",
+]
+
 export function CalendarList() {
   const {
     calendars,
@@ -28,6 +53,9 @@ export function CalendarList() {
     sidebarHiddenSlugs,
     removeFromSidebar,
     reorderCalendars,
+    calendarColorOverrides,
+    setCalendarColor,
+    resetCalendarColor,
   } = useCalendars()
 
   const { dragSlug, dragOverSlug, dropBefore, rowProps } = useCalendarReorder(
@@ -116,81 +144,129 @@ export function CalendarList() {
                 const isDragging = dragSlug === calendar.slug
                 const isDropTarget = dragOverSlug === calendar.slug && dragSlug !== calendar.slug
                 return (
-                  <div
-                    key={calendar.slug}
-                    {...rowProps(calendar.slug, account, cals)}
-                    className={cn(
-                      "group relative flex items-center gap-2.5 rounded-md px-1 py-1.5 transition-colors cursor-grab active:cursor-grabbing hover:bg-hover",
-                      isDragging && "opacity-40",
-                    )}
-                  >
-                    {isDropTarget && (
-                      <span
+                  <ContextMenu key={calendar.slug}>
+                    <ContextMenuTrigger asChild>
+                      <div
+                        {...rowProps(calendar.slug, account, cals)}
                         className={cn(
-                          "pointer-events-none absolute inset-x-1 h-0.5 rounded-full bg-primary",
-                          dropBefore ? "-top-px" : "-bottom-px",
+                          "group relative flex items-center gap-2.5 rounded-md px-1 py-1.5 transition-colors cursor-grab active:cursor-grabbing hover:bg-hover",
+                          isDragging && "opacity-40",
                         )}
-                      />
-                    )}
-                    {/* Only the checkbox toggles visibility. The name is a plain
+                      >
+                        {isDropTarget && (
+                          <span
+                            className={cn(
+                              "pointer-events-none absolute inset-x-1 h-0.5 rounded-full bg-primary",
+                              dropBefore ? "-top-px" : "-bottom-px",
+                            )}
+                          />
+                        )}
+                        {/* Only the checkbox toggles visibility. The name is a plain
                         label so clicking it never hides the calendar, and so the
                         row's native drag can start from anywhere on it. */}
-                    <button
-                      type="button"
-                      onClick={() => toggleCalendarVisibility(calendar.slug)}
-                      aria-label={isHidden ? "Show calendar" : "Hide calendar"}
-                      aria-pressed={!isHidden}
-                      className="shrink-0"
-                    >
-                      <span
-                        className={cn(
-                          "size-4 grid place-content-center rounded-xs border transition-colors",
-                          isHidden ? "border-input" : "border-transparent",
-                        )}
-                        style={
-                          isHidden ? undefined : { backgroundColor: color, borderColor: color }
-                        }
+                        <button
+                          type="button"
+                          onClick={() => toggleCalendarVisibility(calendar.slug)}
+                          aria-label={isHidden ? "Show calendar" : "Hide calendar"}
+                          aria-pressed={!isHidden}
+                          className="shrink-0"
+                        >
+                          <span
+                            className={cn(
+                              "size-4 grid place-content-center rounded-xs border transition-colors",
+                              isHidden ? "border-input" : "border-transparent",
+                            )}
+                            style={
+                              isHidden ? undefined : { backgroundColor: color, borderColor: color }
+                            }
+                          >
+                            {!isHidden && <CheckIcon className="size-3.5 text-white" />}
+                          </span>
+                        </button>
+                        <span
+                          className={cn(
+                            "min-w-0 grow text-sm font-medium truncate transition-colors",
+                            isHidden ? "text-muted-foreground" : "text-foreground",
+                          )}
+                        >
+                          {calendar.name ?? calendar.slug}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => toggleIsolate(calendar.slug)}
+                          title={isIsolated ? "Show all calendars" : "Show only this calendar"}
+                          aria-label={isIsolated ? "Show all calendars" : "Show only this calendar"}
+                          aria-pressed={isIsolated}
+                          className={cn(
+                            "shrink-0 grid place-content-center rounded-xs p-0.5 transition-colors",
+                            isIsolated
+                              ? "text-foreground"
+                              : "text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-foreground",
+                          )}
+                        >
+                          {isIsolated ? (
+                            <EyeIcon className="size-4" />
+                          ) : (
+                            <EyeClosedIcon className="size-4" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeFromSidebar(calendar.slug)}
+                          title="Remove from sidebar (restore in Settings → Calendars)"
+                          aria-label="Remove from sidebar"
+                          className="shrink-0 grid place-content-center rounded-xs p-0.5 text-muted-foreground opacity-0 transition-colors group-hover:opacity-100 hover:text-foreground"
+                        >
+                          <CloseIcon className="size-4" />
+                        </button>
+                      </div>
+                    </ContextMenuTrigger>
+                    <ContextMenuContent className="w-56">
+                      <ContextMenuLabel className="text-xs text-muted-foreground">
+                        Color
+                      </ContextMenuLabel>
+                      <div className="grid grid-cols-6 gap-1 px-2 pb-1.5 pt-0.5">
+                        {COLOR_PALETTE.map((c) => {
+                          const active = color.toLowerCase() === c.toLowerCase()
+                          return (
+                            <button
+                              key={c}
+                              type="button"
+                              onClick={() => setCalendarColor(calendar.slug, c)}
+                              aria-label={`Set color ${c}`}
+                              className={cn(
+                                "size-5 rounded-full border border-black/10 grid place-content-center",
+                                active &&
+                                  "ring-2 ring-offset-1 ring-offset-popover ring-foreground",
+                              )}
+                              style={{ backgroundColor: c }}
+                            >
+                              {active && <CheckIcon className="size-3 text-white" />}
+                            </button>
+                          )
+                        })}
+                      </div>
+                      {calendarColorOverrides[calendar.slug] && (
+                        <ContextMenuItem onSelect={() => resetCalendarColor(calendar.slug)}>
+                          Reset color
+                        </ContextMenuItem>
+                      )}
+                      <ContextMenuSeparator />
+                      <ContextMenuItem onSelect={() => toggleIsolate(calendar.slug)}>
+                        {isIsolated ? "Show all calendars" : "Show only this calendar"}
+                      </ContextMenuItem>
+                      <ContextMenuItem onSelect={() => toggleCalendarVisibility(calendar.slug)}>
+                        {isHidden ? "Show calendar" : "Hide calendar"}
+                      </ContextMenuItem>
+                      <ContextMenuSeparator />
+                      <ContextMenuItem
+                        variant="destructive"
+                        onSelect={() => removeFromSidebar(calendar.slug)}
                       >
-                        {!isHidden && <CheckIcon className="size-3.5 text-white" />}
-                      </span>
-                    </button>
-                    <span
-                      className={cn(
-                        "min-w-0 grow text-sm font-medium truncate transition-colors",
-                        isHidden ? "text-muted-foreground" : "text-foreground",
-                      )}
-                    >
-                      {calendar.name ?? calendar.slug}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => toggleIsolate(calendar.slug)}
-                      title={isIsolated ? "Show all calendars" : "Show only this calendar"}
-                      aria-label={isIsolated ? "Show all calendars" : "Show only this calendar"}
-                      aria-pressed={isIsolated}
-                      className={cn(
-                        "shrink-0 grid place-content-center rounded-xs p-0.5 transition-colors",
-                        isIsolated
-                          ? "text-foreground"
-                          : "text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-foreground",
-                      )}
-                    >
-                      {isIsolated ? (
-                        <EyeIcon className="size-4" />
-                      ) : (
-                        <EyeClosedIcon className="size-4" />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => removeFromSidebar(calendar.slug)}
-                      title="Remove from sidebar (restore in Settings → Calendars)"
-                      aria-label="Remove from sidebar"
-                      className="shrink-0 grid place-content-center rounded-xs p-0.5 text-muted-foreground opacity-0 transition-colors group-hover:opacity-100 hover:text-foreground"
-                    >
-                      <CloseIcon className="size-4" />
-                    </button>
-                  </div>
+                        Remove from sidebar
+                      </ContextMenuItem>
+                    </ContextMenuContent>
+                  </ContextMenu>
                 )
               })}
           </div>

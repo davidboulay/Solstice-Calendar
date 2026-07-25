@@ -63,17 +63,56 @@ export function isDeclinedEvent(event: CalendarEvent, calendars: Calendar[]): bo
   return getUserResponseStatus(event, calendars) === "declined"
 }
 
-/** True when the meeting is effectively dead: every invitee *other than the
- * organizer* has declined. Strikes the event through (Google-style) only in
+/** A room/resource attendee (a Google meeting-room calendar), not a person.
+ * Their responseStatus reflects room availability: "declined" = double-booked
+ * / unavailable, "accepted" = booked. Shown in the location section, never as
+ * an invitee. */
+export function isRoomAttendee(attendee: { email: string; resource?: boolean }): boolean {
+  return (
+    attendee.resource === true ||
+    attendee.email.toLowerCase().endsWith("@resource.calendar.google.com")
+  )
+}
+
+/** The event's room/resource attendees. */
+export function eventRooms(event: CalendarEvent) {
+  return event.attendees.filter(isRoomAttendee)
+}
+
+/** Human attendees only (rooms filtered out). */
+export function eventGuests(event: CalendarEvent) {
+  return event.attendees.filter((a) => !isRoomAttendee(a))
+}
+
+/** A booked room turned the event down (double-booked). The event tile and the
+ * room's name in the details are struck through, mirroring a personal decline. */
+export function roomsDeclined(event: CalendarEvent): boolean {
+  const rooms = eventRooms(event)
+  return rooms.length > 0 && rooms.some((r) => r.response_status === "declined")
+}
+
+/** True when the meeting is effectively dead: every human invitee *other than
+ * the organizer* has declined. Strikes the event through (Google-style) only in
  * that case — a single decline among several guests is not enough, since the
- * meeting is still happening for everyone else. */
+ * meeting is still happening for everyone else. Rooms are excluded (handled by
+ * `roomsDeclined`). */
 export function hasDeclinedGuest(event: CalendarEvent): boolean {
   const orgEmail = event.organizer?.email.toLowerCase()
-  const guests = orgEmail
-    ? event.attendees.filter((a) => a.email.toLowerCase() !== orgEmail)
-    : event.attendees
+  const guests = eventGuests(event).filter((a) => a.email.toLowerCase() !== orgEmail)
   if (guests.length === 0) return false
   return guests.every((a) => a.response_status === "declined")
+}
+
+/** The organizer has backed out — their own attendee entry is now declined
+ * (they'd previously accepted, as organizers implicitly do). The meeting is at
+ * risk, so the tile renders as an outline with a warning rather than a solid
+ * block. Only meaningful for events someone else organizes; when you're the
+ * organizer your own decline is handled by `isDeclinedEvent`. */
+export function organizerDeclined(event: CalendarEvent): boolean {
+  const orgEmail = event.organizer?.email.toLowerCase()
+  if (!orgEmail) return false
+  const org = event.attendees.find((a) => a.email.toLowerCase() === orgEmail)
+  return org?.response_status === "declined"
 }
 
 /** Guest-RSVP state for the tile indicator:
@@ -84,9 +123,7 @@ export type GuestAcceptance = "none" | "pending" | "accepted"
 
 export function guestAcceptance(event: CalendarEvent): GuestAcceptance {
   const orgEmail = event.organizer?.email.toLowerCase()
-  const guests = orgEmail
-    ? event.attendees.filter((a) => a.email.toLowerCase() !== orgEmail)
-    : event.attendees
+  const guests = eventGuests(event).filter((a) => a.email.toLowerCase() !== orgEmail)
   if (guests.length === 0) return "none"
   return guests.some((a) => a.response_status === "accepted") ? "accepted" : "pending"
 }

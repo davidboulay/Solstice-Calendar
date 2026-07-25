@@ -20,6 +20,9 @@ export type WeekTimedEventLayout = {
   height: number
   column: number
   totalColumns: number
+  /** How many columns (including its own) the event may span to the right —
+   * i.e. free adjacent columns it can expand into (Google-style). */
+  span: number
   durationMinutes: number
   displayMode: WeekEventDisplayMode
   /** When the same event exists on 2+ calendars it's collapsed into one tile;
@@ -101,25 +104,35 @@ function assignOverlapColumns(events: WeekTimedEventLayout[]) {
   }
   groups.push(currentGroup)
 
-  // For each group, assign columns
+  // For each group, pack events into columns, then let each expand into free
+  // columns to its right (so a tile with empty space beside it uses it).
   for (const group of groups) {
-    const columns: number[] = [] // end positions per column
+    const colEvents: WeekTimedEventLayout[][] = [] // events per column
     for (const ev of group) {
       let col = 0
-      while (col < columns.length && columns[col] > ev.top + OVERLAP_EPS) {
+      // Find the first column whose events have all ended by ev.top.
+      while (
+        col < colEvents.length &&
+        colEvents[col].some((o) => o.top + o.height > ev.top + OVERLAP_EPS)
+      ) {
         col++
       }
       ev.column = col
-      columns[col] = ev.top + ev.height
-
-      // Extend columns array if needed
-      if (col >= columns.length) {
-        columns.push(ev.top + ev.height)
-      }
+      if (col >= colEvents.length) colEvents.push([])
+      colEvents[col].push(ev)
     }
-    const totalColumns = columns.length
+    const totalColumns = colEvents.length
+    const overlaps = (a: WeekTimedEventLayout, b: WeekTimedEventLayout) =>
+      a.top < b.top + b.height - OVERLAP_EPS && a.top + a.height > b.top + OVERLAP_EPS
     for (const ev of group) {
       ev.totalColumns = totalColumns
+      // Expand right until a column holds an event overlapping this one in time.
+      let span = 1
+      for (let c = ev.column + 1; c < totalColumns; c++) {
+        if (colEvents[c].some((o) => overlaps(o, ev))) break
+        span++
+      }
+      ev.span = span
     }
   }
 }
@@ -149,17 +162,22 @@ function collapseDuplicateEvents(
 
   const out: WeekTimedEventLayout[] = []
   for (const g of groups.values()) {
-    const distinctCals = new Set(g.map((l) => l.event.calendar_slug))
-    if (g.length < 2 || distinctCals.size < 2) {
+    if (g.length < 2) {
       out.push(...g)
       continue
     }
+    // 2+ visually-identical events (same summary + start + duration): the same
+    // meeting reaching you through multiple calendars/rooms, or duplicate
+    // recurring series. Collapse to one tile so it never renders twice — even
+    // on a single calendar (e.g. a stale + live series both booking the room).
     // Primary: prefer a writable copy, then the earliest display order.
     const primary = [...g].sort((a, b) => {
       const w = Number(isWritable(b)) - Number(isWritable(a))
       return w !== 0 ? w : rank(a) - rank(b)
     })[0]
-    // Accent colors, one per calendar, in display order.
+    // Accent colors, one per distinct calendar color, in display order. Only a
+    // genuine multi-calendar overlap gets the split accent; a same-calendar
+    // duplicate keeps its single color.
     const seen = new Set<string>()
     const mergedColors: string[] = []
     for (const l of [...g].sort((a, b) => rank(a) - rank(b))) {
@@ -169,7 +187,7 @@ function collapseDuplicateEvents(
         mergedColors.push(c)
       }
     }
-    out.push({ ...primary, mergedColors })
+    out.push(mergedColors.length > 1 ? { ...primary, mergedColors } : primary)
   }
   return out
 }
@@ -267,6 +285,7 @@ export function useDayRangeLayout(
               height,
               column: 0,
               totalColumns: 1,
+              span: 1,
               durationMinutes,
               displayMode: displayModeFor(durationMinutes),
             })

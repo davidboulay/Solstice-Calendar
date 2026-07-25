@@ -4,60 +4,67 @@ import { Command, CommandGroup, CommandItem, CommandList } from "@/components/ui
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui/input-group"
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover"
 
-import { rpc } from "@/rpc"
-
+import { searchPlacesActiveSource } from "@/lib/cal-source"
 import { cn } from "@/lib/utils"
 
 import { PushpinIcon } from "@/icons/pushpin"
+import { RoomIcon } from "@/icons/room"
+
+export type RoomOption = { email: string; name: string }
 
 export const LocationInput = ({
   value,
   onChange,
   onClose,
   readOnly,
+  roomOptions,
+  onSelectRoom,
+  searchOnly,
 }: {
   value?: string | null
   onChange: (location: string) => void
   onClose?: () => void
   readOnly?: boolean
+  /** Bookable rooms (the user's resource calendars) offered as you type. */
+  roomOptions?: RoomOption[]
+  /** Add the chosen room to the event (as a resource attendee). */
+  onSelectRoom?: (room: RoomOption) => void
+  /** Pure search box (bound to its own query, not `value`) — used to add more
+   * rooms/locations when a booked room already stands in for the location. */
+  searchOnly?: boolean
 }) => {
   const [query, setQuery] = useState("")
   const [suggestions, setSuggestions] = useState<string[]>([])
   const [open, setOpen] = useState(false)
   const anchorRef = useRef<HTMLDivElement>(null)
-  // Skip the search that fires right after picking a suggestion.
-  const justSelectedRef = useRef(false)
 
-  // Debounced OpenStreetMap place search as the user types (keyless, backend).
+  // Rooms match from the first letter (a short, closed set); places need ≥3.
+  const q = query.trim().toLowerCase()
+  const roomMatches =
+    onSelectRoom && q
+      ? (roomOptions ?? []).filter((r) => r.name.toLowerCase().includes(q)).slice(0, 6)
+      : []
+
+  // Debounced OpenStreetMap place search (keyless, backend) — only ≥3 chars, so
+  // short queries surface rooms alone without noisy place hits.
   useEffect(() => {
-    const q = query.trim()
-    if (justSelectedRef.current) {
-      justSelectedRef.current = false
-      return
-    }
     if (q.length < 3) {
       setSuggestions([])
-      setOpen(false)
       return
     }
-
     let cancelled = false
     const timer = setTimeout(() => {
-      rpc.caldir
-        .search_places(q)
+      searchPlacesActiveSource(q)
         .then((results) => {
-          if (cancelled) return
-          setSuggestions(results)
-          setOpen(results.length > 0)
+          if (!cancelled) setSuggestions(results)
         })
         .catch(() => {})
     }, 300)
-
     return () => {
       cancelled = true
       clearTimeout(timer)
     }
-  }, [query])
+  }, [q])
 
   const inputGroup = (
     <InputGroup
@@ -68,14 +75,17 @@ export const LocationInput = ({
         <PushpinIcon />
       </InputGroupAddon>
       <InputGroupTextarea
-        placeholder="Location"
-        value={value ?? ""}
+        placeholder={searchOnly ? "Add a room or location" : "Location"}
+        // Search boxes track their own query; a normal field mirrors the value.
+        value={searchOnly ? query : (value ?? "")}
         readOnly={readOnly}
         className={"hover:border-transparent! focus:bg-transparent! pl-2"}
         onChange={(e) => {
-          onChange(e.target.value)
           setQuery(e.target.value)
+          if (!searchOnly) onChange(e.target.value)
+          setOpen(true)
         }}
+        onFocus={() => setOpen(true)}
         onKeyDown={(e) => {
           if (e.key === "Escape" && open) {
             e.preventDefault()
@@ -94,8 +104,10 @@ export const LocationInput = ({
 
   if (readOnly) return inputGroup
 
+  const hasContent = roomMatches.length > 0 || suggestions.length > 0
+
   return (
-    <Popover open={open && suggestions.length > 0} onOpenChange={setOpen}>
+    <Popover open={open && hasContent} onOpenChange={setOpen}>
       <PopoverAnchor asChild>{inputGroup}</PopoverAnchor>
       <PopoverContent
         className="p-0 w-(--radix-popover-trigger-width)"
@@ -107,23 +119,43 @@ export const LocationInput = ({
       >
         <Command shouldFilter={false}>
           <CommandList>
-            <CommandGroup>
-              {suggestions.map((place) => (
-                <CommandItem
-                  key={place}
-                  value={place}
-                  onSelect={() => {
-                    justSelectedRef.current = true
-                    onChange(place)
-                    setQuery(place)
-                    setSuggestions([])
-                    setOpen(false)
-                  }}
-                >
-                  <span className="truncate text-sm">{place}</span>
-                </CommandItem>
-              ))}
-            </CommandGroup>
+            {roomMatches.length > 0 && (
+              <CommandGroup heading="Rooms">
+                {roomMatches.map((room) => (
+                  <CommandItem
+                    key={room.email}
+                    value={`room:${room.email}`}
+                    onSelect={() => {
+                      onSelectRoom?.(room)
+                      setQuery("")
+                      setSuggestions([])
+                      setOpen(false)
+                    }}
+                  >
+                    <RoomIcon className="size-4 shrink-0 text-muted-foreground" />
+                    <span className="truncate text-sm">{room.name}</span>
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            )}
+            {suggestions.length > 0 && (
+              <CommandGroup heading={roomMatches.length > 0 ? "Places" : undefined}>
+                {suggestions.map((place) => (
+                  <CommandItem
+                    key={place}
+                    value={place}
+                    onSelect={() => {
+                      onChange(place)
+                      setQuery(searchOnly ? "" : place)
+                      setSuggestions([])
+                      setOpen(false)
+                    }}
+                  >
+                    <span className="truncate text-sm">{place}</span>
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            )}
           </CommandList>
         </Command>
       </PopoverContent>

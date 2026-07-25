@@ -12,7 +12,7 @@ use tauri::{AppHandle, Runtime};
 use crate::engine::model::{CalendarId, Provider};
 use crate::engine::normalize::to_rpc_event;
 use crate::routes::caldir::types::{
-    CalendarEvent, CreateEventInput, SplitRecurringSeriesInput, UpdateEventInput,
+    CalendarEvent, CreateEventInput, GoogleContact, SplitRecurringSeriesInput, UpdateEventInput,
 };
 use crate::routes::TauResult;
 use rencal_config::RencalConfig;
@@ -58,6 +58,12 @@ pub trait EngineApi {
         start_ms: f64,
         end_ms: f64,
     ) -> TauResult<Vec<CalendarEvent>>;
+    // Case-insensitive summary substring search across the given calendars,
+    // sorted by proximity to now (matches the caldir search).
+    async fn search_events(
+        calendar_slugs: Vec<String>,
+        query: String,
+    ) -> TauResult<Vec<CalendarEvent>>;
     async fn sync() -> TauResult<()>;
     async fn create_event(input: CreateEventInput) -> TauResult<CalendarEvent>;
     async fn update_event(input: UpdateEventInput) -> TauResult<()>;
@@ -70,6 +76,11 @@ pub trait EngineApi {
     // Upcoming events where the account's own attendee entry is still
     // needs-action — the pending-invitation list for the badge/tray dot.
     async fn list_invites(calendar_slugs: Vec<String>) -> TauResult<Vec<CalendarEvent>>;
+    // Invitee/location autocomplete. Both are account-source-agnostic (contacts
+    // use the app's Google-contacts connection; places hit OpenStreetMap), so
+    // the engine simply reuses the shared implementations.
+    async fn search_google_contacts(query: String) -> TauResult<Vec<GoogleContact>>;
+    async fn search_places(query: String) -> TauResult<Vec<String>>;
 }
 
 #[derive(Clone)]
@@ -162,6 +173,39 @@ impl EngineApi for EngineApiImpl {
             .store()
             .events_in_range(&ids, start_ms as i64, end_ms as i64)
             .map_err(|e| e.to_string())?;
+        Ok(records
+            .iter()
+            .map(|r| to_rpc_event(r, &r.calendar_id.0))
+            .collect())
+    }
+
+    async fn search_events(
+        self,
+        calendar_slugs: Vec<String>,
+        query: String,
+    ) -> TauResult<Vec<CalendarEvent>> {
+        let q = query.trim().to_lowercase();
+        if q.is_empty() {
+            return Ok(Vec::new());
+        }
+        let eng = crate::engine::engine().map_err(|e| e.to_string())?;
+        let ids: Vec<CalendarId> = calendar_slugs.into_iter().map(CalendarId).collect();
+        // Search the whole store (all time), not a window.
+        let mut records = eng
+            .store()
+            .events_in_range(&ids, i64::MIN, i64::MAX)
+            .map_err(|e| e.to_string())?;
+        records.retain(|r| {
+            r.payload
+                .get("summary")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_lowercase()
+                .contains(&q)
+        });
+        // Sort by proximity to now (undated events last).
+        let now = Utc::now().timestamp_millis();
+        records.sort_by_key(|r| r.start_ms.map(|s| (s - now).abs()).unwrap_or(i64::MAX));
         Ok(records
             .iter()
             .map(|r| to_rpc_event(r, &r.calendar_id.0))
@@ -302,6 +346,14 @@ impl EngineApi for EngineApiImpl {
             })
             .map(|r| to_rpc_event(r, &r.calendar_id.0))
             .collect())
+    }
+
+    async fn search_google_contacts(self, query: String) -> TauResult<Vec<GoogleContact>> {
+        crate::routes::caldir::google_meet::search_contacts(query).await
+    }
+
+    async fn search_places(self, query: String) -> TauResult<Vec<String>> {
+        crate::routes::caldir::places::search(query).await
     }
 }
 
