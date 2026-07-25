@@ -1,8 +1,6 @@
-## <!-- Solstice Calendar command: perf -->
-
+---
 name: performance-analysis
 description: Analyze frontend performance recordings and propose ranked optimizations. Use when the user wants to optimize a slow interaction or analyze a Chrome/Safari performance trace.
-
 ---
 
 You are helping the user optimize the performance of a specific part of the app.

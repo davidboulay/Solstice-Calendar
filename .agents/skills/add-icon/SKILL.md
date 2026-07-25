@@ -1,8 +1,6 @@
-## <!-- Solstice Calendar command: add-icon -->
-
+---
 name: add-icon
 description: Turn raw SVG markup into a React icon component in src/icons/. Use when the user provides SVG markup and wants it added as an icon.
-
 ---
 
 You are turning raw SVG markup the user provides into a React icon component in `src/icons/`.
