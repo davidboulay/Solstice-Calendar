@@ -6,7 +6,6 @@ import "@/global.css"
 
 import { UpdateNotifier } from "@/components/UpdateNotifier"
 import { AppToolbar } from "@/components/chrome/AppToolbar"
-import { TitleBar } from "@/components/chrome/TitleBar"
 import { PopoverEditEvent } from "@/components/event-parts/PopoverEditEvent"
 import { PopoverNewEvent } from "@/components/event-parts/PopoverNewEvent"
 import { SheetEvent } from "@/components/event-parts/SheetInfo"
@@ -75,7 +74,6 @@ function App() {
 
       {isMd ? (
         <>
-          <TitleBar />
           <AppToolbar calendarView={calendarView} onChangeCalendarView={setCalendarView} />
           <div className="flex grow min-h-0">
             <Sidebar />
