@@ -1,5 +1,6 @@
+import { getVersion } from "@tauri-apps/api/app"
 import { openUrl } from "@tauri-apps/plugin-opener"
-import { useId, useState } from "react"
+import { useEffect, useId, useState } from "react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -24,6 +25,20 @@ export function AboutPage() {
   )
 }
 
+// The running version, shown unconditionally — it must not depend on the
+// update check (which needs the network) succeeding.
+const VersionLine = () => {
+  const [version, setVersion] = useState("")
+  useEffect(() => {
+    void getVersion().then(setVersion)
+  }, [])
+  return (
+    <span className="text-xs text-muted-foreground numerical">
+      Solstice {version ? `version ${version}` : ""}
+    </span>
+  )
+}
+
 const UpdatesSection = () => {
   const { autoUpdate, setAutoUpdate } = useSettings()
   const { status, check } = useUpdateCheck()
@@ -32,6 +47,7 @@ const UpdatesSection = () => {
   return (
     <div className="flex flex-col gap-3 w-[420px]">
       <label className="text-sm font-medium">Updates</label>
+      <VersionLine />
 
       <div className="flex items-center gap-3">
         <Checkbox
