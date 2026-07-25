@@ -205,14 +205,15 @@ export function WeekTimeGrid({
     }
   }
   const visibleAllDayLaneCount = maxVisibleAllDayLane + 1
-  // How many all-day lanes to show before collapsing (user-configurable).
+  // How many all-day *event* lanes to show before collapsing (user-
+  // configurable). The "N more" row doesn't count against this budget.
   const collapsedLanes = allDayVisibleCount
   const canCollapseAllDay = visibleAllDayLaneCount > collapsedLanes
   const allDayCollapsed = canCollapseAllDay && !allDayExpanded
-  // Collapsed grid = (event lanes) + (1 "more" row). Expanded = all visible lanes.
-  const visibleAllDayLanes = allDayCollapsed ? collapsedLanes : visibleAllDayLaneCount
+  // Collapsed grid = (event lanes) + (1 extra "more" row). Expanded = all visible lanes.
+  const visibleAllDayLanes = allDayCollapsed ? collapsedLanes + 1 : visibleAllDayLaneCount
   const hasVisibleAllDay = hasAllDay && visibleAllDayLanes > 0
-  const eventLaneCutoff = allDayCollapsed ? collapsedLanes - 1 : visibleAllDayLaneCount
+  const eventLaneCutoff = allDayCollapsed ? collapsedLanes : visibleAllDayLaneCount
   // Filtering by lane also prevents off-screen items in taller lanes from
   // creating implicit grid rows that would stretch the region's height.
   const visibleAllDayItems = allDayItems.filter((item) => item.lane < eventLaneCutoff)
