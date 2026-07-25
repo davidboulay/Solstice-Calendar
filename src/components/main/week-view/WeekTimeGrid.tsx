@@ -929,6 +929,7 @@ export function WeekTimeGrid({
                     timeFormat={timeFormat}
                   />
                 )}
+                {day.isToday && <NowDot hourHeight={hourHeight} />}
                 {(timedByDay.get(day.dateKey) ?? []).map((layout) => {
                   const key = eventKey(layout.event)
 
@@ -994,6 +995,7 @@ export function WeekTimeGrid({
             rightZones={rightZones}
             leftGutterWidth={leftGutterWidth}
             rightGutterWidth={rightGutterWidth}
+            hourHeight={hourHeight}
           />
         </div>
       </div>
@@ -1041,12 +1043,14 @@ function NowLine({
   rightZones,
   leftGutterWidth,
   rightGutterWidth,
+  hourHeight,
 }: {
   timeFormat: TimeFormat
   leftZone: string
   rightZones: string[]
   leftGutterWidth: number
   rightGutterWidth: number
+  hourHeight: number
 }) {
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
@@ -1054,7 +1058,8 @@ function NowLine({
     return () => clearInterval(id)
   }, [])
 
-  const topPct = ((now.getHours() * 60 + now.getMinutes()) / DAY_MINUTES) * 100
+  // Pixel-exact: the same coordinate system as the hour rules.
+  const lineTop = ((now.getHours() * 60 + now.getMinutes()) / 60) * hourHeight
   // Live time keeps the minutes (e.g. "12:46").
   const fmt = (tz: string) =>
     new Intl.DateTimeFormat("en-US", {
@@ -1068,53 +1073,37 @@ function NowLine({
 
   return (
     <>
-      {/* Line: spans only the day-column area, and sits BELOW the sticky
-          gutters (z < the gutters' z-10) so the opaque gutters cover its ends —
-          the line never draws over the time-zone columns, even when scrolled. */}
+      {/* The 1px rule lives in the same layer/box as the day columns (the
+          gutters and rails are excluded via left/right), pixel-positioned in
+          the hour-rule coordinate system. z-[9]: above the tile cascade, below
+          the sticky gutters so its ends never draw over the rails. The dot is
+          NOT here — it's a child of today's column (see NowDot). */}
       <div
-        className="absolute z-[9] pointer-events-none"
+        className="absolute z-[9] pointer-events-none border-t"
         style={{
-          top: `${topPct}%`,
+          top: lineTop,
+          height: 1,
           left: leftGutterWidth,
           right: rightGutterWidth,
-          transform: "translateY(-50%)",
+          borderColor: NOW_LINE_COLOR,
         }}
-      >
-        {/* small gap before each gutter */}
-        <div className="border-t mx-1.5" style={{ borderColor: NOW_LINE_COLOR }} />
-      </div>
+      />
 
-      {/* Time labels + the start dot: this layer sits ABOVE the gutters (z-30),
-          so the dot — an in-flow flex child right at the gutter/grid boundary,
-          nudged left to bleed over the edge — is reliably visible on the line. */}
+      {/* Live time labels in the gutters (sticky, above the gutter surface). */}
       <div
         className="absolute inset-x-0 z-30 flex items-center pointer-events-none"
-        style={{ top: `${topPct}%`, transform: "translateY(-50%)" }}
+        style={{ top: lineTop, height: 1 }}
       >
         <span
-          className="sticky left-0 shrink-0 pr-1 text-right text-[10px] font-semibold numerical leading-none bg-surface-grid"
+          className="sticky left-0 shrink-0 pr-1 text-right text-[10px] font-semibold numerical leading-none bg-surface-grid -translate-y-1/2"
           style={{ width: leftGutterWidth, color: NOW_LINE_COLOR }}
         >
           {fmt(leftZone)}
         </span>
-        {/* `relative z-10` lifts the dot above the sticky time label (which
-            forms its own stacking context) so it isn't painted over; the
-            negative margin lets it straddle the gutter/grid edge on the line.
-            Dimensions are inline so the dot can't end up zero-sized. */}
-        <span
-          className="relative z-10 shrink-0"
-          style={{
-            marginLeft: "-5px",
-            width: "10px",
-            height: "10px",
-            borderRadius: "9999px",
-            backgroundColor: NOW_LINE_COLOR,
-          }}
-        />
         <div className="grow" />
         {rightZones.length > 0 && (
           <div
-            className="sticky right-0 flex shrink-0 bg-surface-grid"
+            className="sticky right-0 flex shrink-0 bg-surface-grid -translate-y-1/2"
             style={{ width: rightGutterWidth }}
           >
             {rightZones.map((tz) => (
@@ -1129,6 +1118,70 @@ function NowLine({
           </div>
         )}
       </div>
+    </>
+  )
+}
+
+/** The 11px disc marking "now" — rendered INSIDE today's column (which is
+ * position: relative), sitting 65% inside today and 35% over
+ * yesterday's edge, stable no matter how the column pitch rounds. Vertically it centres on the 1px now-line:
+ * top = lineTop - (D - 1) / 2. One z above the line, same band. */
+function NowDot({ hourHeight }: { hourHeight: number }) {
+  const D = 11
+  const [minutes, setMinutes] = useState(() => {
+    const d = new Date()
+    return d.getHours() * 60 + d.getMinutes()
+  })
+  useEffect(() => {
+    const id = setInterval(() => {
+      const d = new Date()
+      setMinutes(d.getHours() * 60 + d.getMinutes())
+    }, 60_000)
+    return () => clearInterval(id)
+  }, [])
+  // Ripple for ~2s when the toolbar's "Now" recenters the view.
+  const [pulse, setPulse] = useState(0)
+  useEffect(() => {
+    let timeout: ReturnType<typeof setTimeout> | undefined
+    const onPulse = () => {
+      setPulse((n) => n + 1)
+      clearTimeout(timeout)
+      timeout = setTimeout(() => setPulse(0), 2100)
+    }
+    window.addEventListener("solstice:now-pulse", onPulse)
+    return () => {
+      window.removeEventListener("solstice:now-pulse", onPulse)
+      clearTimeout(timeout)
+    }
+  }, [])
+  const lineTop = (minutes / 60) * hourHeight
+  const box = {
+    top: lineTop - (D - 1) / 2,
+    // 65% of the disc inside today's column, 35% over yesterday's edge.
+    left: -(D * 0.35),
+    width: D,
+    height: D,
+    borderRadius: "50%",
+  }
+  return (
+    <>
+      {pulse > 0 &&
+        [0, 650, 1300].map((delay) => (
+          <span
+            key={`${pulse}-${delay}`}
+            className="absolute z-[29] pointer-events-none"
+            style={{
+              ...box,
+              backgroundColor: NOW_LINE_COLOR,
+              opacity: 0,
+              animation: `now-ripple 900ms ease-out ${delay}ms forwards`,
+            }}
+          />
+        ))}
+      <span
+        className="absolute z-[30] pointer-events-none"
+        style={{ ...box, backgroundColor: NOW_LINE_COLOR }}
+      />
     </>
   )
 }

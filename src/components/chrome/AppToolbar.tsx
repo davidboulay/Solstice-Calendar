@@ -29,6 +29,7 @@ import { ChevronRightIcon } from "@/icons/chevron-right"
 import { MoonIcon } from "@/icons/moon"
 import { PlusIcon } from "@/icons/plus"
 import { SunIcon } from "@/icons/sun"
+import { TargetIcon } from "@/icons/target"
 
 import { SolsticeMark } from "./SolsticeMark"
 
@@ -38,7 +39,8 @@ function shiftByView(date: Date, view: CalendarView, dir: 1 | -1): Date {
     case "month":
       return addMonths(date, dir)
     case "3day":
-      return addDays(date, dir * 3)
+      // One day per click — the 3-day window slides rather than pages.
+      return addDays(date, dir)
     case "week":
     default:
       return addDays(date, dir * 7)
@@ -61,7 +63,13 @@ export function AppToolbar({
 }) {
   const { activeDate, navigateToDate, scrollToNow, nowLineVisible } = useCalendarNavigation()
 
-  const onToday = isSameDay(activeDate, new Date())
+  // In 3-Day, "Now" centres today (yesterday | today | tomorrow), so the view
+  // counts as on-today when today is any of its three columns.
+  const today = new Date()
+  const onToday =
+    calendarView === "3day"
+      ? [0, 1, 2].some((d) => isSameDay(addDays(activeDate, d), today))
+      : isSameDay(activeDate, today)
   // "Focused" (resting outline style) only when nothing needs re-centering: in
   // week/3-Day that also requires the now-line to be in view. Out of focus the
   // button fills --today red — the standing invitation back to now.
@@ -102,21 +110,26 @@ export function AppToolbar({
           <ChevronRightIcon className="size-4" />
         </Button>
 
-        <ShortcutTooltip text="Go to Today" shortcut="t">
+        <ShortcutTooltip text={calendarView === "month" ? "Go to today" : "Go to now"} shortcut="t">
           <Button
             tabIndex={-1}
             onClick={() => {
-              void navigateToDate(new Date())
+              // 3-Day: land with today as the middle column.
+              const target = calendarView === "3day" ? addDays(new Date(), -1) : new Date()
+              void navigateToDate(target)
               scrollToNow()
+              // …and the now-dot answers with a 2s ripple (see NowDot).
+              window.dispatchEvent(new CustomEvent("solstice:now-pulse"))
             }}
             className={cn(
-              "px-3 text-xs font-semibold tracking-[0.04em]",
+              "px-3 gap-1.5 text-xs font-semibold tracking-[0.04em]",
               focused
                 ? "bg-background text-muted-foreground shadow-button-border hover:bg-secondary"
                 : "bg-today text-white hover:bg-today/90",
             )}
           >
-            Today
+            <TargetIcon className="size-3.5" />
+            {calendarView === "month" ? "Today" : "Now"}
           </Button>
         </ShortcutTooltip>
 

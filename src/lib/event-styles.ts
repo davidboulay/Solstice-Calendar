@@ -33,30 +33,33 @@ export function getEventBlockColors({
   // One hue per calendar (the Solstice palette); the fill and text pairs are
   // generated from it — hue mixed ~18% into --background for the fill, ~40%
   // into --foreground for the text — so light and dark both derive correctly.
-  const hue = solsticeCalendarColor(eventColor ?? calendarColor ?? "var(--primary)")
-  const borderColor = hue
+  const bar = solsticeCalendarColor(eventColor ?? calendarColor ?? "var(--primary)")
+  // Fills/text mix from a chroma-boosted copy of the bar hue — more saturation
+  // at the same lightness (the bar/chip itself stays the exact palette value).
+  const hue = `oklch(from ${bar} l calc(c * 1.35) h)`
+  const borderColor = bar
 
   if (isDraft) {
     return {
       borderColor,
-      textColor: `color-mix(in srgb, ${hue} 60%, var(--foreground))`,
-      backgroundColor: `color-mix(in srgb, ${hue} 14%, var(--background))`,
+      textColor: `color-mix(in oklab, ${hue} 60%, var(--foreground))`,
+      backgroundColor: `color-mix(in oklab, ${hue} 19%, var(--surface-grid))`,
     }
   }
 
   if (isDashed) {
     return {
       borderColor,
-      textColor: `color-mix(in srgb, ${hue} 50%, var(--foreground))`,
+      textColor: `color-mix(in oklab, ${hue} 50%, var(--foreground))`,
       backgroundColor: "transparent",
     }
   }
 
-  const base = `color-mix(in srgb, ${hue} 18%, var(--background))`
+  const base = `color-mix(in oklab, ${hue} 25%, var(--surface-grid))`
 
   return {
     borderColor,
-    textColor: `color-mix(in srgb, ${hue} 40%, var(--foreground))`,
+    textColor: `color-mix(in oklab, ${hue} 52%, var(--foreground))`,
     backgroundColor: highlighted ? `color-mix(in srgb, ${base} 80%, var(--foreground))` : base,
   }
 }

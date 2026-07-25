@@ -6,25 +6,35 @@
 
 <p align="center">
   <b>A fast, native-feeling calendar for Linux.</b><br>
-  Two-way sync with Google and iCloud, local calendars, and a warm two-appearance design.
+  Google + iCloud sync on a local-first engine, in a warm two-appearance design.
 </p>
 
 ---
 
-Solstice is a desktop calendar built with Tauri v2 (Rust) and React. Sync runs on a native engine: per-account OAuth for Google, CalDAV for iCloud, incremental updates into a local SQLite store — so the app is instant offline and every account signs in on its own.
+Solstice is a desktop calendar built with Tauri v2 (Rust) and React. Sync runs on a native engine — per-account OAuth for Google, CalDAV for iCloud, incremental updates into a local SQLite store — so the app is instant offline and every account signs in on its own.
 
-## Features
+## Design
 
-- **Solstice Day & Night** — a light and a dark appearance sharing one warm palette, with an option to follow the system dark-mode setting live (Settings → Appearance).
-- **Native sync engine** — Google (per-account sign-in, incremental sync) and iCloud (app-specific password, CalDAV), plus device-local calendars that never leave your machine.
-- **Named accounts** — name each account as you connect it ("Work", "Personal"); the name labels its calendar group in the sidebar and can be changed anytime in Settings → Accounts.
+- **Solstice Day & Night** — one warm palette in a light and a dark voice. Pick either, or follow the system dark-mode setting live (Settings → Appearance), with a one-click Day/Night toggle in the toolbar.
+- **Your calendars, our colors** — Google's calendar colors are translated into the Solstice palette (Tomato becomes Clay, Banana becomes Wheat, Peacock becomes Lagoon…), so every calendar keeps its identity while the whole app reads as one family. Tile fills and text derive from each hue automatically in both appearances.
+- **A calm, legible week** — titles first on every tile (time beneath, never overlapping), a pixel-exact now-line with its dot on today's column (it ripples when you jump to Now), quiet hour rules, and daily weather in the day headers.
+- **Composed event details** — a Google-style read panel: title led by the calendar color, date/recurrence/secondary-zone lines, a filled Join-with-Meet button, the guest list with RSVP badges, and a pinned Going? footer. Editing sits one pencil-click away with explicit Save/Cancel.
+- Typeface: **Inter Tight** throughout, tabular numerals for every time, date and count.
+
+## Sync & data
+
+- **Native engine** — Google (per-account sign-in, incremental sync with a daily deep pass) and iCloud (app-specific password, CalDAV), plus device-local calendars that never leave your machine.
 - **Recurring events, fully** — edit or delete one occurrence, the whole series, or "this and future events" on Google, iCloud, and local calendars alike.
 - **Safe sync** — a mass-delete guard holds back suspicious server-side wipes until you confirm them.
+- **Named accounts** — name each account as you connect it ("Work", "Personal"); the name labels its calendar group in the sidebar and can be changed anytime.
 - **Invitations & RSVP** — accept / decline / maybe from the toolbar badge or the event panel, on the account that owns the calendar (multi-account safe).
-- **Google Meet** — mint a real Meet link when creating an event; join with one click.
-- **Create, move & resize with the mouse** — drag an empty slot to rough out an event (15-minute snapping), drag events to reschedule, drag edges to resize.
-- **Multiple time zones** — up to two extra zones in the week-view rails and event details, with custom labels and live sidebar clocks.
-- **Weather** — daily forecast in the week view via [Open-Meteo](https://open-meteo.com), no API key needed.
+- **Google Meet** — mint a real Meet link when creating an event; join or copy it from the event panel.
+
+## Living with it
+
+- **Create, move & resize with the mouse** — drag an empty slot to rough out an event (15-minute snapping), drag events to reschedule, drag edges to resize; a natural-language composer for the keyboard-inclined.
+- **Multiple time zones** — up to two extra zones in the week-view rails and event details; label any zone, including your own ("PARIS" instead of "GMT+2"), with live sidebar clocks.
+- **Weather** — daily forecast via [Open-Meteo](https://open-meteo.com), no API key needed.
 - **Runs in the background** — closing the window keeps Solstice in the tray so reminders keep firing; optional start-at-login.
 - **Self-updating** — checks GitHub Releases and installs the newer `.deb` in place.
 

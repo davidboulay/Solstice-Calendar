@@ -160,7 +160,6 @@ export function CalendarList() {
                   )}
                 />
                 <span className="truncate">
-                  {cals[0]?.provider ? `${cals[0].provider} · ` : ""}
                   {cals[0]?.account_name || cals[0]?.email || account}
                 </span>
                 <span className="ml-auto pl-2 shrink-0 numerical text-[11px]">{cals.length}</span>
