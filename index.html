@@ -3,76 +3,26 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>CosmiCal</title>
+    <title>Solstice</title>
   </head>
 
-  <body data-default-theme="cosmic-light">
+  <body>
     <script>
-      // Restore persisted theme and paint its background before React/CSS load,
-      // to avoid a flash. THEME_BG is generated from the theme palettes
-      // (scripts/gen-themes.mjs); keep it in sync when themes change.
-      const THEME_BG = {
-        "cosmic-light": "#E3D5C5",
-        "black-pearl": "#080c12",
-        "catppuccin-latte-lavender": "#eff1f5",
-        "catppuccin-macchiato-green": "#24273a",
-        "catppuccin-macchiato-lavender": "#24273a",
-        "catppuccin-mocha-sky": "#1e1e2e",
-        "cosmic-aero": "#262b30",
-        "cosmic-cyberpunk-setting-theme": "#000000",
-        cosmicwaita: "#ffffff",
-        "dark-liquid-glass": "#080c12",
-        "dracula-purple": "#282a36",
-        dracula: "#282a36",
-        dusklight: "#070921",
-        "eientei-dark-red": "#1b1b1b",
-        elysium: "#1f2937",
-        "everforest-medium": "#2d353b",
-        everforest: "#272e33",
-        "fedora-light": "#edeff3",
-        "flexoki-dark": "#100f0f",
-        "gnome-adwaita-dark": "#1e1e1e",
-        gotham: "#0c1014",
-        "gruvbox-dark": "#282828",
-        "gruvbox-light": "#fbf1c7",
-        "gruvbox-material-dark": "#282828",
-        "hacker-s-green": "#000000",
-        "hot-iron": "#1f0c0c",
-        "hp-dev-one": "#000b11",
-        kanagawa: "#16161d",
-        nature: "#071007",
-        "nord-dark": "#2e3440",
-        "nord-light": "#eceff4",
-        "nordic-dark": "#2e3440",
-        obsidian: "#130c1f",
-        "ocean-dark": "#0c1016",
-        "one-dark": "#20252c",
-        "one-light": "#eaeaeb",
-        "pop-classic-dark": "#353535",
-        protest: "#000000",
-        "rose-pine": "#191724",
-        "solarized-dark": "#002b36",
-        "solarized-light": "#fdf6e3",
-        spotify: "#050505",
-        "steam-classic": "#4c5844",
-        stone: "#131213",
-        synthwave84: "#171529",
-        "system76-light": "#f6f6f6",
-        tokyonight: "#1a1b26",
-        "ubuntu-light": "#f3f5f2",
-        "windows-95": "#c0c0c0",
-      }
-      const DEFAULT_THEME = document.body.dataset.defaultTheme || "cosmic-light"
-      let theme = DEFAULT_THEME
+      // Resolve the persisted appearance (light / dark / system) and paint the
+      // matching Solstice background before React/CSS load, to avoid a flash.
+      // Backgrounds mirror src/themes/manifest.ts THEME_BACKGROUND.
+      let appearance = "system"
       try {
-        theme = JSON.parse(localStorage.getItem("theme")) || DEFAULT_THEME
+        const raw = JSON.parse(localStorage.getItem("appearance"))
+        if (raw === "light" || raw === "dark" || raw === "system") appearance = raw
       } catch {}
-      document.body.dataset.theme = theme
-      const bg = THEME_BG[theme] || THEME_BG[DEFAULT_THEME]
-      if (bg) {
-        document.body.style.backgroundColor = bg
-        document.documentElement.style.backgroundColor = bg
-      }
+      const dark =
+        appearance === "dark" ||
+        (appearance === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches)
+      document.body.dataset.theme = dark ? "solstice-night" : "solstice-day"
+      const bg = dark ? "#201b14" : "#f6f4f1"
+      document.body.style.backgroundColor = bg
+      document.documentElement.style.backgroundColor = bg
     </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>

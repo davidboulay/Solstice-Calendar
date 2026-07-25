@@ -4,6 +4,7 @@
 
 pub mod client;
 pub mod discovery;
+pub mod edit;
 pub mod ical;
 pub mod recur;
 pub mod report;

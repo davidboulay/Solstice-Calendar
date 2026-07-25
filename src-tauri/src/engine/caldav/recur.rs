@@ -53,10 +53,17 @@ pub fn expand(ev: &VEvent, cal: &CalendarId, from_ms: i64, to_ms: i64) -> Vec<Ev
         .map(|dt| {
             let s = dt.timestamp_millis();
             let raw = utc_ical_stamp(dt.with_timezone(&Utc));
+            // Every occurrence the UI sees must be individually addressable:
+            // composite "<uid>#<rid>" id + the series uid as recurring_event_id
+            // (mirrors Google's per-instance event ids).
+            let mut payload = base.payload.clone();
+            payload["id"] = serde_json::json!(format!("{}#{raw}", base.uid));
+            payload["recurring_event_id"] = serde_json::json!(base.uid);
             EventRecord {
                 recurrence_id: Some(raw),
                 start_ms: Some(s),
                 end_ms: Some(s + duration_ms),
+                payload,
                 ..base.clone()
             }
         })

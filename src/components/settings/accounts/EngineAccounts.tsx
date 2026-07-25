@@ -19,27 +19,29 @@ import { useCalendars } from "@/contexts/CalendarStateContext"
 
 import { getProviderDisplayName, getProviderIcon } from "@/lib/providers"
 
+import { PlusIcon } from "@/icons/plus"
+
+import { AddAccountModal } from "./AddAccountModal"
+
 /**
- * Account management for the native engine (the default source). Connect Google
- * (browser consent) or iCloud (Apple ID + app-specific password), name accounts
- * at connect time, list / rename / remove them. Names are local display
- * overrides (keyed by account id, which is what the left panel groups by).
+ * Account management: list, rename, and remove connected accounts; add new
+ * ones via the shared add-account flow. Account names are stored on the
+ * account itself and are what the left panel's calendar groups show.
  */
 export function EngineAccounts() {
-  const { reloadCalendars, accountNameOverrides, setAccountName, resetAccountName } = useCalendars()
+  const { reloadCalendars, setAccountName } = useCalendars()
   const [accounts, setAccounts] = useState<EngineAccount[]>([])
-  const [appleId, setAppleId] = useState("")
-  const [appPassword, setAppPassword] = useState("")
-  // Optional custom names typed at connect time.
-  const [googleName, setGoogleName] = useState("")
-  const [icloudName, setIcloudName] = useState("")
-  const [busy, setBusy] = useState(false)
+  const [showAdd, setShowAdd] = useState(false)
+  const [removeTarget, setRemoveTarget] = useState<EngineAccount | null>(null)
+  const [removing, setRemoving] = useState(false)
   const [renameTarget, setRenameTarget] = useState<EngineAccount | null>(null)
   const [renameValue, setRenameValue] = useState("")
 
   const refresh = async () => {
     try {
-      setAccounts(await rpc.engine.list_accounts())
+      const all = await rpc.engine.list_accounts()
+      // The synthetic local account is managed via the Calendars tab.
+      setAccounts(all.filter((a) => a.provider !== "local"))
     } catch {
       /* engine store may be empty */
     }
@@ -48,63 +50,38 @@ export function EngineAccounts() {
     void refresh()
   }, [])
 
-  const connectGoogle = async () => {
-    setBusy(true)
+  const confirmRemove = async () => {
+    if (!removeTarget) return
+    setRemoving(true)
     try {
-      const account = await rpc.engine.connect_google()
-      if (googleName.trim()) setAccountName(account.id, googleName)
-      setGoogleName("")
+      await rpc.engine.remove_account(removeTarget.id)
       await refresh()
       await reloadCalendars()
-      toast.success("Google account connected")
+      setRemoveTarget(null)
     } catch (e) {
-      toast.error("Couldn't connect Google", { description: String(e) })
+      toast.error("Couldn't remove account", {
+        description: e instanceof Error ? e.message : String(e),
+      })
     } finally {
-      setBusy(false)
+      setRemoving(false)
     }
   }
 
-  const connectICloud = async () => {
-    setBusy(true)
-    try {
-      const account = await rpc.engine.connect_icloud(appleId, appPassword)
-      if (icloudName.trim()) setAccountName(account.id, icloudName)
-      setAppleId("")
-      setAppPassword("")
-      setIcloudName("")
-      await refresh()
-      await reloadCalendars()
-      toast.success("iCloud account connected")
-    } catch (e) {
-      toast.error("Couldn't connect iCloud", { description: String(e) })
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const remove = async (id: string) => {
-    await rpc.engine.remove_account(id)
-    resetAccountName(id)
+  const saveRename = async (account: EngineAccount, name: string) => {
+    await setAccountName(account.id, name)
     await refresh()
-    await reloadCalendars()
+    setRenameTarget(null)
   }
 
   return (
     <div className="flex flex-col gap-5 w-[460px]">
-      <div>
-        <h2 className="text-sm font-medium">Connected accounts</h2>
-        <p className="text-xs text-muted-foreground mt-0.5">
-          Google and iCloud, synced by the native engine.
-        </p>
-      </div>
-
       {accounts.length === 0 ? (
         <p className="text-sm text-muted-foreground">No accounts connected yet.</p>
       ) : (
         <div className="flex flex-col gap-1">
           {accounts.map((a) => {
             const Icon = getProviderIcon(a.provider)
-            const displayName = accountNameOverrides[a.id]
+            const hasCustomName = a.display_name !== a.email && a.display_name.trim() !== ""
             return (
               <div
                 key={a.id}
@@ -112,10 +89,10 @@ export function EngineAccounts() {
               >
                 {Icon && <Icon className="size-5 shrink-0" />}
                 <div className="min-w-0 grow">
-                  <div className="truncate">{displayName || a.email}</div>
+                  <div className="truncate">{a.display_name || a.email}</div>
                   <div className="text-xs text-muted-foreground truncate">
                     {getProviderDisplayName(a.provider)}
-                    {displayName ? ` · ${a.email}` : ""}
+                    {hasCustomName ? ` · ${a.email}` : ""}
                   </div>
                 </div>
                 <Button
@@ -123,12 +100,12 @@ export function EngineAccounts() {
                   size="sm"
                   onClick={() => {
                     setRenameTarget(a)
-                    setRenameValue(accountNameOverrides[a.id] ?? "")
+                    setRenameValue(hasCustomName ? a.display_name : "")
                   }}
                 >
                   Rename
                 </Button>
-                <Button variant="ghost" size="sm" onClick={() => void remove(a.id)}>
+                <Button variant="ghost" size="sm" onClick={() => setRemoveTarget(a)}>
                   Remove
                 </Button>
               </div>
@@ -137,63 +114,47 @@ export function EngineAccounts() {
         </div>
       )}
 
-      <div className="flex flex-col gap-3 border-t border-divider pt-5">
-        <div className="text-sm font-medium">Add an account</div>
+      <Button className="self-start gap-2" onClick={() => setShowAdd(true)}>
+        <PlusIcon className="size-4" />
+        Connect new account
+      </Button>
 
-        <div className="flex flex-col gap-2 rounded-md border border-divider p-3">
-          <div className="text-sm font-medium">Connect Google</div>
-          <Input
-            placeholder="Account name (optional)"
-            value={googleName}
-            ghost={false}
-            onChange={(e) => setGoogleName(e.target.value)}
-          />
-          <Button variant="secondary" disabled={busy} onClick={() => void connectGoogle()}>
-            Connect Google
-          </Button>
-        </div>
+      {showAdd && (
+        <AddAccountModal
+          onClose={() => {
+            setShowAdd(false)
+            void refresh()
+          }}
+        />
+      )}
 
-        <div className="flex flex-col gap-2 rounded-md border border-divider p-3">
-          <div className="text-sm font-medium">Connect iCloud</div>
-          <p className="text-xs text-muted-foreground">
-            Use an app-specific password from appleid.apple.com (Sign-In &amp; Security). Your Apple
-            ID login can differ from your iCloud email — the engine detects the right one.
-          </p>
-          <Input
-            placeholder="Account name (optional)"
-            value={icloudName}
-            ghost={false}
-            onChange={(e) => setIcloudName(e.target.value)}
-          />
-          <Input
-            placeholder="Apple ID email"
-            value={appleId}
-            ghost={false}
-            onChange={(e) => setAppleId(e.target.value)}
-          />
-          <Input
-            placeholder="app-specific password"
-            type="password"
-            value={appPassword}
-            ghost={false}
-            onChange={(e) => setAppPassword(e.target.value)}
-          />
-          <Button
-            variant="secondary"
-            disabled={busy || !appleId || !appPassword}
-            onClick={() => void connectICloud()}
-          >
-            Connect iCloud
-          </Button>
-        </div>
-      </div>
+      <Dialog open={removeTarget != null} onOpenChange={(o) => !o && setRemoveTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Remove account?</DialogTitle>
+            <DialogDescription>
+              This removes {removeTarget?.display_name || removeTarget?.email}'s calendars from the
+              app and signs the account out. Your events stay on the server; you can reconnect
+              anytime.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="flex gap-2">
+            <Button variant="secondary" onClick={() => setRemoveTarget(null)}>
+              Cancel
+            </Button>
+            <Button variant="destructive" disabled={removing} onClick={() => void confirmRemove()}>
+              {removing ? "Removing…" : "Remove"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={renameTarget != null} onOpenChange={(o) => !o && setRenameTarget(null)}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Rename account</DialogTitle>
             <DialogDescription>
-              Choose a display name for this account. It's stored locally and doesn't change
+              The name shown for this account's calendars in the left panel. It doesn't change
               anything on the server.
             </DialogDescription>
           </DialogHeader>
@@ -204,26 +165,21 @@ export function EngineAccounts() {
             placeholder={renameTarget?.email ?? ""}
             onChange={(e) => setRenameValue(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && renameTarget) {
-                setAccountName(renameTarget.id, renameValue)
-                setRenameTarget(null)
-              }
+              if (e.key === "Enter" && renameTarget) void saveRename(renameTarget, renameValue)
             }}
           />
           <DialogFooter className="flex gap-2">
             <Button
               variant="secondary"
               onClick={() => {
-                if (renameTarget) setAccountName(renameTarget.id, "") // reset to default
-                setRenameTarget(null)
+                if (renameTarget) void saveRename(renameTarget, "") // reset to the address
               }}
             >
               Reset to default
             </Button>
             <Button
               onClick={() => {
-                if (renameTarget) setAccountName(renameTarget.id, renameValue)
-                setRenameTarget(null)
+                if (renameTarget) void saveRename(renameTarget, renameValue)
               }}
             >
               Save

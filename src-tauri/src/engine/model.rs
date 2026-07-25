@@ -25,13 +25,15 @@ pub struct Account {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct AccountId(pub String);
 
-/// The two supported backends. Outlook/generic-CalDAV are intentionally dropped
-/// in the modernized engine.
+/// The supported backends. Outlook/generic-CalDAV are intentionally dropped in
+/// the modernized engine. `Local` calendars live only in the store — no remote,
+/// no sync.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Provider {
     Google,
     ICloud,
+    Local,
 }
 
 /// A calendar within an account.
@@ -64,6 +66,10 @@ pub struct SyncState {
     pub ctag: Option<String>,
     /// Unix millis of the last successful sync.
     pub last_synced_ms: Option<i64>,
+    /// Unix millis of the last successful FULL (windowed) walk. Google syncs are
+    /// incremental after the baseline; a periodic full pass re-slides the window
+    /// and prunes rows the provider no longer returns (deleted/split series).
+    pub last_full_sync_ms: Option<i64>,
 }
 
 /// A stored event. `payload` holds the normalized event as JSON (the same shape

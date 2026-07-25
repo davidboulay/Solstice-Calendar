@@ -1,6 +1,7 @@
-import type { Calendar, ResponseStatus } from "@/rpc/bindings"
+import type { ResponseStatus } from "@/rpc/bindings"
 
 import type { CalendarEvent } from "@/lib/cal-events"
+import type { Calendar } from "@/lib/cal-source"
 
 /** The user's own address(es) on a calendar, lowercased. Prefers the real
  *  remote email; falls back to the account identifier when no email is set. */

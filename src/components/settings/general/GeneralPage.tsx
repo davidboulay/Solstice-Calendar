@@ -1,9 +1,6 @@
-import { open } from "@tauri-apps/plugin-dialog"
 import { useId } from "react"
 
-import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
   Select,
@@ -18,43 +15,12 @@ import type { TimeFormat } from "@/rpc/bindings"
 import { useSettings } from "@/contexts/SettingsContext"
 
 export function GeneralPage() {
-  const { engineEnabled } = useSettings()
   return (
     <div className="flex flex-col gap-6">
       <TimeFormatSection />
       <AllDayVisibleSection />
-      {/* The data directory is caldir's on-disk store — irrelevant to the
-          engine, so it only appears in the fallback mode. */}
-      {!engineEnabled && <DataDirectorySection />}
       <AutoSyncSection />
       <StartAtLoginSection />
-      <EngineSection />
-    </div>
-  )
-}
-
-const EngineSection = () => {
-  const { engineEnabled, setEngineEnabled } = useSettings()
-  const id = useId()
-
-  return (
-    <div className="flex flex-col gap-2 w-[440px] border-t border-divider pt-6">
-      <div className="flex items-center gap-3">
-        <Checkbox
-          id={id}
-          checked={engineEnabled}
-          onCheckedChange={(c) => void setEngineEnabled(c === true)}
-          className="cursor-pointer"
-        />
-        <Label htmlFor={id} className="cursor-pointer text-sm">
-          Use the new sync engine
-        </Label>
-      </div>
-      <p className="text-xs text-muted-foreground pl-7">
-        Native Google + iCloud sync with per-account sign-in, incremental updates, and reliable
-        invitations. On by default — turn it off to fall back to the previous engine. Manage
-        accounts in the Accounts tab. Toggling reloads the window.
-      </p>
     </div>
   )
 }
@@ -196,32 +162,6 @@ const AutoSyncSection = () => {
           from the server, so this sets how fresh your calendars stay. Your own edits sync
           immediately regardless.
         </p>
-      </div>
-    </div>
-  )
-}
-
-const DataDirectorySection = () => {
-  const { calendarDir, setCalendarDir } = useSettings()
-
-  const onChange = async () => {
-    const selected = await open({ directory: true, multiple: false })
-    if (typeof selected !== "string") return
-    await setCalendarDir(selected)
-  }
-
-  return (
-    <div className="flex flex-col gap-2 w-[400px]">
-      <label className="text-sm">Data directory</label>
-      <p className="text-xs text-muted-foreground">
-        Calendars are stored in an app folder by default — you don't need to manage this. Change it
-        only if you want them somewhere specific.
-      </p>
-      <div className="flex gap-2">
-        <Input value={calendarDir} readOnly ghost={false} className="flex-1" />
-        <Button variant="secondary" onClick={onChange}>
-          Change
-        </Button>
       </div>
     </div>
   )

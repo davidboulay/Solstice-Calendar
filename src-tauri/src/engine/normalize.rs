@@ -11,7 +11,7 @@ use chrono::{TimeZone, Utc};
 use serde_json::{json, Value};
 
 use super::model::{EventRecord, EventStatus};
-use crate::routes::caldir::types::{CalendarEvent, EventAttendee, ResponseStatus, RpcEventTime};
+use crate::routes::types::{CalendarEvent, EventAttendee, ResponseStatus, RpcEventTime};
 
 /// Normalize a provider response-status token ("needsAction", "NEEDS-ACTION",
 /// "ACCEPTED", …) to our canonical kebab form.

@@ -66,15 +66,6 @@ function App() {
     }
   }, [])
 
-  // Reload when the data source (caldir ↔ engine) is switched, so preload
-  // re-reads from the newly-selected source instead of mixing two.
-  useEffect(() => {
-    const unlisten = listen("use-engine-changed", () => window.location.reload())
-    return () => {
-      void unlisten.then((fn) => fn())
-    }
-  }, [])
-
   return (
     <main className="flex h-screen overflow-hidden">
       <GlobalShortcuts onChangeCalendarView={setCalendarView} />

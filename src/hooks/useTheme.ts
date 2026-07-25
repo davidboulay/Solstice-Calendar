@@ -1,57 +1,68 @@
 import { emit, listen } from "@tauri-apps/api/event"
 import { getCurrentWindow } from "@tauri-apps/api/window"
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
 import { z } from "zod"
 
 import { rpc } from "@/rpc"
-import { THEME_CHANGED } from "@/rpc/events"
+import { APPEARANCE_CHANGED } from "@/rpc/events"
 
 import { useLocalStorage } from "@/hooks/useLocalStorage"
 
-import { THEME_IDS, type ThemeId } from "@/themes/manifest"
+import { APPEARANCE_THEME, type Appearance, type ResolvedAppearance } from "@/themes/manifest"
 
-const themeSchema = z.enum(THEME_IDS)
-export type Theme = ThemeId
+const appearanceSchema = z.enum(["light", "dark", "system"])
 
-function getDefaultTheme(): Theme {
-  // Read default theme from index.html
-  const theme = document.body.dataset.defaultTheme
-  const parsed = themeSchema.safeParse(theme)
-  return parsed.success ? parsed.data : THEME_IDS[0]
+function systemPrefersDark(): boolean {
+  return window.matchMedia("(prefers-color-scheme: dark)").matches
 }
 
-// Single mutator for theme. localStorage is a flash-prevention cache;
-// ~/.config/rencal/config.toml (via rpc.config) is canonical. To stay in
-// sync, every set goes through `setTheme` below — nothing else writes
-// either store. On mount we reconcile from TOML (TOML wins on conflict).
+// Single mutator for the appearance. localStorage is a flash-prevention cache
+// (read by the inline script in index.html); ~/.config/…/config.toml (via
+// rpc.config) is canonical. Every set goes through `setAppearance` below —
+// nothing else writes either store. On mount we reconcile from TOML.
 export function useTheme() {
-  const [theme, setThemeLocal] = useLocalStorage("theme", themeSchema, getDefaultTheme())
-  const themeRef = useRef(theme)
-  themeRef.current = theme
+  const [appearance, setAppearanceLocal] = useLocalStorage(
+    "appearance",
+    appearanceSchema,
+    "system" as Appearance,
+  )
+  const appearanceRef = useRef(appearance)
+  appearanceRef.current = appearance
+
+  // Live OS dark-mode state, tracked both via the webview's media query and
+  // Tauri's window theme events (whichever the platform actually delivers).
+  const [systemDark, setSystemDark] = useState(systemPrefersDark)
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)")
+    const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches)
+    mq.addEventListener("change", onChange)
+    const unlisten = getCurrentWindow().onThemeChanged(({ payload }) => {
+      setSystemDark(payload === "dark")
+    })
+    return () => {
+      mq.removeEventListener("change", onChange)
+      void unlisten.then((fn) => fn())
+    }
+  }, [])
+
+  const resolved: ResolvedAppearance =
+    appearance === "system" ? (systemDark ? "dark" : "light") : appearance
 
   useEffect(() => {
-    document.body.dataset.theme = theme
+    document.body.dataset.theme = APPEARANCE_THEME[resolved]
     // Window chrome (titlebar / DWM / GTK CSD) follows the OS light/dark
-    // setting — like a native COSMIC app — independent of the in-app theme.
+    // setting, independent of the in-app choice.
     void getCurrentWindow().setTheme(null)
-  }, [theme])
+  }, [resolved])
 
-  // Reconcile with TOML on mount; migrate cached value up if no file yet.
+  // Reconcile with TOML on mount (TOML wins on conflict).
   useEffect(() => {
     let cancelled = false
-    void rpc.config.get_theme().then(async (toml) => {
+    void rpc.config.get_appearance().then((toml) => {
       if (cancelled) return
-      if (toml === null) {
-        // First run with this build: persist whatever the cache holds so the
-        // file exists and future reads are unambiguous.
-        const initial = themeRef.current
-        void rpc.config.set_theme(initial)
-        return
-      }
-      const parsed = themeSchema.safeParse(toml)
-      if (parsed.success && parsed.data !== themeRef.current) {
-        // TOML wins. Update cache + UI; don't re-write TOML.
-        setThemeLocal(parsed.data)
+      const parsed = appearanceSchema.safeParse(toml)
+      if (parsed.success && parsed.data !== appearanceRef.current) {
+        setAppearanceLocal(parsed.data)
       }
     })
     return () => {
@@ -61,10 +72,10 @@ export function useTheme() {
 
   // Cross-window sync. Don't re-emit — would loop.
   useEffect(() => {
-    const unlistenPromise = listen<Theme>(THEME_CHANGED, (event) => {
-      const parsed = themeSchema.safeParse(event.payload)
-      if (parsed.success && parsed.data !== themeRef.current) {
-        setThemeLocal(parsed.data)
+    const unlistenPromise = listen<Appearance>(APPEARANCE_CHANGED, (event) => {
+      const parsed = appearanceSchema.safeParse(event.payload)
+      if (parsed.success && parsed.data !== appearanceRef.current) {
+        setAppearanceLocal(parsed.data)
       }
     })
     return () => {
@@ -72,22 +83,23 @@ export function useTheme() {
     }
   }, [])
 
-  const setTheme = (t: Theme) => {
-    setThemeLocal(t)
+  const setAppearance = (a: Appearance) => {
+    setAppearanceLocal(a)
     void rpc.config
-      .set_theme(t)
+      .set_appearance(a)
       .then(() => {
-        void emit(THEME_CHANGED, t)
+        void emit(APPEARANCE_CHANGED, a)
       })
       .catch((err) => {
-        console.error("Failed to persist theme:", err)
+        console.error("Failed to persist appearance:", err)
       })
   }
 
+  // The mod+shift+t shortcut: flip between light and dark (an explicit choice,
+  // leaving "system" mode).
   const toggleTheme = () => {
-    const i = THEME_IDS.indexOf(theme)
-    setTheme(THEME_IDS[(i + 1) % THEME_IDS.length])
+    setAppearance(resolved === "dark" ? "light" : "dark")
   }
 
-  return { theme, setTheme, toggleTheme }
+  return { appearance, resolved, setAppearance, toggleTheme }
 }

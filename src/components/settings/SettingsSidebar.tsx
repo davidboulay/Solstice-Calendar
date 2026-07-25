@@ -2,12 +2,12 @@ import { ComponentType } from "react"
 
 import { AboutPage } from "@/components/settings/about/AboutPage"
 import { AccountsPage } from "@/components/settings/accounts/AccountsPage"
+import { AppearancePage } from "@/components/settings/appearance/AppearancePage"
 import { CalendarsPage } from "@/components/settings/calendars/CalendarsPage"
 import { DateTimePage } from "@/components/settings/datetime/DateTimePage"
 import { GeneralPage } from "@/components/settings/general/GeneralPage"
 import { GoogleFeaturesPage } from "@/components/settings/google/GoogleFeaturesPage"
 import { RemindersPage } from "@/components/settings/reminders/RemindersPage"
-import { ThemesPage } from "@/components/settings/themes/ThemesPage"
 
 import { IconType } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -40,7 +40,7 @@ export const NAV_ITEMS = [
   },
   { tab: "calendars" as const, label: "Calendars", icon: CalendarIcon, page: CalendarsPage },
   { tab: "reminders" as const, label: "Reminders", icon: BellIcon, page: RemindersPage },
-  { tab: "themes" as const, label: "Themes", icon: PaletteIcon, page: ThemesPage },
+  { tab: "appearance" as const, label: "Appearance", icon: PaletteIcon, page: AppearancePage },
   { tab: "about" as const, label: "About", icon: QuestionMarkIcon, page: AboutPage },
 ] satisfies NavItem[]
 

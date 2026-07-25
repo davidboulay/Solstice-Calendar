@@ -5,13 +5,12 @@ import { focusEventPopoverField } from "@/components/event-parts/useEventPopover
 import { AgendaAllDayEventBlock } from "@/components/events-blocks/agenda/AllDayEventBlock"
 import { AgendaTimedEventBlock } from "@/components/events-blocks/agenda/TimedEventBlock"
 
-import type { Calendar } from "@/rpc/bindings"
-
 import { useAgendaSelection } from "@/contexts/AgendaFocusContext"
 import { useCalEvents } from "@/contexts/CalEventsContext"
 import { useCalendarNavigation } from "@/contexts/CalendarStateContext"
 
 import { eventKey, type CalendarEvent } from "@/lib/cal-events"
+import type { Calendar } from "@/lib/cal-source"
 import { getCalendarColor } from "@/lib/calendar-styles"
 import { setEventAnchor } from "@/lib/event-anchor"
 import { formatDateKey, getRelativeDayLabel, isAllDay } from "@/lib/event-time"

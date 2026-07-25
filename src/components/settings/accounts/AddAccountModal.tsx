@@ -1,95 +1,269 @@
 import { useState } from "react"
+import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
-import { DialogDescription, DialogHeader, DialogTitle, Modal } from "@/components/ui/dialog"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
 
-import type { ProviderField } from "@/rpc/bindings"
+import { rpc } from "@/rpc"
 
-import { getProviderDisplayName } from "@/lib/providers"
+import { useCalendars } from "@/contexts/CalendarStateContext"
 
-import { CredentialsForm } from "./CredentialsForm"
-import { LocalCalendarForm } from "./LocalCalendarForm"
-import { ProviderList } from "./ProviderList"
+import { getProviderDisplayName, getProviderIcon } from "@/lib/providers"
 
-export type ModalStep =
-  | { kind: "select-provider" }
-  | { kind: "setup"; provider: string; instructions: string; fields: ProviderField[] }
-  | { kind: "credentials"; provider: string; fields: ProviderField[] }
-  | { kind: "local-calendar" }
+import { CalendarIcon } from "@/icons/calendar"
+import { ChevronLeftIcon } from "@/icons/chevron-left"
 
+type Step = "pick" | "google" | "icloud" | "local"
+
+/**
+ * The add-account flow: pick a provider, name the account, connect. Naming is
+ * part of setup — the name is what the left panel shows for the account's
+ * calendar group (defaults to the account's address when left blank).
+ */
 export function AddAccountModal({
   onClose,
-  showLocalOnlyOption,
-  initialStep,
+  showLocalOnlyOption = false,
 }: {
   onClose: () => void
   showLocalOnlyOption?: boolean
-  initialStep?: ModalStep
 }) {
-  const [step, setStep] = useState<ModalStep>(initialStep ?? { kind: "select-provider" })
+  const { reloadCalendars } = useCalendars()
+  const [step, setStep] = useState<Step>("pick")
+  const [busy, setBusy] = useState(false)
+
+  // Shared "name this account" field, reused per provider form.
+  const [name, setName] = useState("")
+  const [appleId, setAppleId] = useState("")
+  const [appPassword, setAppPassword] = useState("")
+  const [localColor, setLocalColor] = useState("#4c8055")
+
+  const finish = async (message: string) => {
+    await reloadCalendars()
+    toast.success(message)
+    onClose()
+  }
+
+  const connectGoogle = async () => {
+    setBusy(true)
+    try {
+      await rpc.engine.connect_google(name.trim() || null)
+      await finish("Google account connected")
+    } catch (e) {
+      toast.error("Couldn't connect Google", { description: String(e) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const connectICloud = async () => {
+    setBusy(true)
+    try {
+      await rpc.engine.connect_icloud(appleId, appPassword, name.trim() || null)
+      await finish("iCloud account connected")
+    } catch (e) {
+      toast.error("Couldn't connect iCloud", { description: String(e) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const createLocal = async () => {
+    setBusy(true)
+    try {
+      await rpc.engine.create_local_calendar(name, localColor)
+      await finish("Local calendar created")
+    } catch (e) {
+      toast.error("Couldn't create calendar", { description: String(e) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const pick = (next: Step) => {
+    setName("")
+    setStep(next)
+  }
+
+  const GoogleIcon = getProviderIcon("google")
+  const AppleIcon = getProviderIcon("icloud")
 
   return (
-    <Modal onClose={onClose}>
-      <div className="flex flex-col items-center gap-6">
-        {step.kind === "select-provider" && (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-sm">
+        {step === "pick" && (
           <>
             <DialogHeader>
-              <DialogTitle>Connect calendar</DialogTitle>
+              <DialogTitle>Add calendar</DialogTitle>
+              <DialogDescription>
+                Connect an account, or create a calendar that lives only on this device.
+              </DialogDescription>
             </DialogHeader>
-
-            <ProviderList onClose={onClose} onSetStep={setStep} />
-
-            {showLocalOnlyOption && (
-              <div className="w-60 flex flex-col -mt-3">
-                <Button variant="ghost" onClick={() => setStep({ kind: "local-calendar" })}>
-                  Local-only calendar
-                </Button>
-              </div>
-            )}
+            <div className="flex flex-col gap-2">
+              <ProviderRow
+                icon={<GoogleIcon className="size-5" />}
+                label="Google"
+                description="Sign in with your browser"
+                onClick={() => pick("google")}
+              />
+              <ProviderRow
+                icon={<AppleIcon className="size-5" />}
+                label="iCloud"
+                description="Apple ID + app-specific password"
+                onClick={() => pick("icloud")}
+              />
+              {showLocalOnlyOption && (
+                <ProviderRow
+                  icon={<CalendarIcon className="size-5" />}
+                  label="Local calendar"
+                  description="On this device only — no account"
+                  onClick={() => pick("local")}
+                />
+              )}
+            </div>
           </>
         )}
 
-        {step.kind === "setup" && (
+        {step === "google" && (
           <>
-            <DialogHeader>
-              <DialogTitle>Connect {getProviderDisplayName(step.provider)}</DialogTitle>
-              <DialogDescription>{step.instructions}</DialogDescription>
-            </DialogHeader>
-
-            <Button
-              onClick={() =>
-                setStep({ kind: "credentials", provider: step.provider, fields: step.fields })
-              }
-            >
-              Continue
+            <StepHeader
+              title={`Connect ${getProviderDisplayName("google")}`}
+              onBack={() => setStep("pick")}
+            />
+            <DialogDescription>
+              A browser window opens for sign-in. The name below is how this account appears in the
+              sidebar.
+            </DialogDescription>
+            <Input
+              ghost={false}
+              autoFocus
+              placeholder="Account name (e.g. Work) — optional"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <Button disabled={busy} onClick={() => void connectGoogle()}>
+              {busy ? "Waiting for browser…" : "Connect Google"}
             </Button>
           </>
         )}
 
-        {step.kind === "credentials" && (
+        {step === "icloud" && (
           <>
-            <DialogHeader>
-              <DialogTitle>Connect {getProviderDisplayName(step.provider)}</DialogTitle>
-            </DialogHeader>
-
-            <CredentialsForm step={step} onClose={onClose} />
+            <StepHeader
+              title={`Connect ${getProviderDisplayName("icloud")}`}
+              onBack={() => setStep("pick")}
+            />
+            <DialogDescription>
+              Use an app-specific password from appleid.apple.com (Sign-In &amp; Security). The name
+              below is how this account appears in the sidebar.
+            </DialogDescription>
+            <Input
+              ghost={false}
+              autoFocus
+              placeholder="Account name (e.g. Personal) — optional"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <Input
+              ghost={false}
+              placeholder="Apple ID email"
+              value={appleId}
+              onChange={(e) => setAppleId(e.target.value)}
+            />
+            <Input
+              ghost={false}
+              placeholder="App-specific password"
+              type="password"
+              value={appPassword}
+              onChange={(e) => setAppPassword(e.target.value)}
+            />
+            <Button
+              disabled={busy || !appleId.trim() || !appPassword.trim()}
+              onClick={() => void connectICloud()}
+            >
+              {busy ? "Connecting…" : "Connect iCloud"}
+            </Button>
           </>
         )}
 
-        {step.kind === "local-calendar" && (
+        {step === "local" && (
           <>
-            <DialogHeader>
-              <DialogTitle className="text-center">New local-only calendar</DialogTitle>
-              <DialogDescription className="mt-2">
-                This calendar will live on your computer only, and never be connected to the
-                internet.
-              </DialogDescription>
-            </DialogHeader>
-
-            <LocalCalendarForm onClose={onClose} />
+            <StepHeader title="New local calendar" onBack={() => setStep("pick")} />
+            <DialogDescription>
+              Lives only on this device — nothing syncs anywhere.
+            </DialogDescription>
+            <div className="flex items-center gap-2">
+              <input
+                type="color"
+                aria-label="Calendar color"
+                value={localColor}
+                onChange={(e) => setLocalColor(e.target.value)}
+                className="size-8 shrink-0 cursor-pointer rounded border border-divider bg-transparent p-0.5"
+              />
+              <Input
+                ghost={false}
+                autoFocus
+                placeholder="Calendar name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && name.trim()) void createLocal()
+                }}
+              />
+            </div>
+            <Button disabled={busy || !name.trim()} onClick={() => void createLocal()}>
+              {busy ? "Creating…" : "Create calendar"}
+            </Button>
           </>
         )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function StepHeader({ title, onBack }: { title: string; onBack: () => void }) {
+  return (
+    <DialogHeader>
+      <div className="flex items-center gap-1">
+        <Button variant="ghost" size="icon" className="size-7 -ml-1.5" onClick={onBack}>
+          <ChevronLeftIcon className="size-4" />
+        </Button>
+        <DialogTitle>{title}</DialogTitle>
       </div>
-    </Modal>
+    </DialogHeader>
+  )
+}
+
+function ProviderRow({
+  icon,
+  label,
+  description,
+  onClick,
+}: {
+  icon: React.ReactNode
+  label: string
+  description: string
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex items-center gap-3 rounded-md border border-divider px-3 py-2.5 text-left hover:bg-hover cursor-pointer"
+    >
+      <div className="size-9 rounded-lg bg-secondary flex items-center justify-center shrink-0">
+        {icon}
+      </div>
+      <div className="flex flex-col min-w-0">
+        <span className="text-sm font-medium">{label}</span>
+        <span className="text-xs text-muted-foreground truncate">{description}</span>
+      </div>
+    </button>
   )
 }

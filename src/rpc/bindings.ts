@@ -4,13 +4,6 @@ import { createTauRPCProxy as createProxy, type InferCommandOutput } from 'taurp
 type TAURI_CHANNEL<T> = (response: T) => void
 
 
-export type Calendar = { slug: string; name: string | null; color: string | null; provider: string | null; account: string | null; 
-/**
- * The user's own address on this calendar (used to match the "me" attendee
- * for RSVP/pending detection). May differ from `account` (an opaque id).
- */
-email: string | null; read_only: boolean | null }
-
 export type CalendarEvent = { id: string; recurring_event_id: string | null; summary: string; description: string | null; location: string | null; start: RpcEventTime; end: RpcEventTime; status: string; recurrence: RpcRecurrence | null; master_recurrence: RpcRecurrence | null; reminders: number[]; organizer: EventAttendee | null; attendees: EventAttendee[]; conference_url: string | null; calendar_slug: string; color: string | null; 
 /**
  * RFC 3339 timestamp of the event's last modification (DTSTAMP/LAST-MODIFIED).
@@ -23,7 +16,7 @@ updated: string | null }
  */
 export type CreateEventInput = { calendar_slug: string; summary: string; description: string | null; location: string | null; start: RpcEventTime; end: RpcEventTime; recurrence: RpcRecurrence | null; reminders: number[]; attendees: EventAttendee[]; 
 /**
- * Conference/video-call URL to persist as X-GOOGLE-CONFERENCE.
+ * Conference/video-call URL to persist on the event.
  */
 conference_url?: string | null; 
 /**
@@ -31,16 +24,6 @@ conference_url?: string | null;
  * adds a conferenceData.createRequest and reads back the minted link.
  */
 create_google_meet?: boolean }
-
-/**
- * Input for creating an event that should get a freshly-minted Google Meet
- * link via the Calendar REST API. Times are pre-formatted by the frontend:
- * `start_iso`/`end_iso` are RFC 3339 for timed events; `start_date`/`end_date`
- * are `YYYY-MM-DD` for all-day events.
- */
-export type CreateMeetEventInput = { calendar_slug: string; summary: string; description: string | null; location: string | null; all_day: boolean; start_iso: string; end_iso: string; start_date: string; end_date: string; attendees: string[] }
-
-export type CredentialFieldInput = { id: string; value: string }
 
 export type EngineAccount = { id: string; provider: string; email: string; display_name: string }
 
@@ -50,13 +33,22 @@ export type EngineCalendar = {
  */
 slug: string; account_id: string; 
 /**
- * "google" | "icloud" — for the sidebar grouping the caldir path shows.
+ * "google" | "icloud" | "local" — for the sidebar's account grouping.
  */
 provider: string; 
 /**
  * The owning account's address (matches the "me" attendee for RSVP).
  */
-email: string; name: string; color: string | null; read_only: boolean; selected: boolean }
+email: string; 
+/**
+ * The owning account's label (user-renamable; defaults to the address).
+ */
+account_name: string; name: string; color: string | null; read_only: boolean; selected: boolean }
+
+/**
+ * A sync deletion blocked by the mass-delete guard, pending user confirmation.
+ */
+export type EngineSyncBlocked = { calendar_slug: string; calendar_name: string; delete_count: number }
 
 export type EventAttendee = { name: string | null; email: string; response_status: ResponseStatus | null }
 
@@ -67,7 +59,7 @@ export type GoogleContact = { name: string | null; email: string }
 
 export type GoogleMeetStatus = { 
 /**
- * Client id + secret have been entered.
+ * Always true: the public client id + OAuth proxy are baked in.
  */
 configured: boolean; 
 /**
@@ -79,22 +71,12 @@ connected: boolean;
  */
 meet_enabled: boolean; contacts_enabled: boolean }
 
-export type OmarchyColors = { background: string; foreground: string; accent: string; cursor: string | null; selection_foreground: string | null; selection_background: string | null; color0: string; color1: string; color2: string; color3: string; color4: string; color5: string; color6: string; color7: string; color8: string; color9: string; color10: string; color11: string; color12: string; color13: string; color14: string; color15: string }
-
-export type ProviderConnectInfo = { step: ProviderConnectStepKind; fields: ProviderField[]; instructions: string | null }
-
-export type ProviderConnectStepKind = "oauth_redirect" | "hosted_oauth" | "credentials" | "needs_setup"
-
-export type ProviderField = { id: string; label: string; field_type: ProviderFieldType; required: boolean; help: string | null }
-
-export type ProviderFieldType = "text" | "password" | "url"
-
 export type ResponseStatus = "accepted" | "declined" | "tentative" | "needs-action"
 
 /**
- * JSCalendar/RFC 8984-shaped event time. Mirrors caldir-core's `EventTime` 1:1
- * so the RPC format is lossless: zoned events keep their IANA zone identity,
- * all-day stays date-only, UTC and floating round-trip faithfully.
+ * JSCalendar/RFC 8984-shaped event time. Lossless: zoned events keep their
+ * IANA zone identity, all-day stays date-only, UTC and floating round-trip
+ * faithfully.
  */
 export type RpcEventTime = 
 /**
@@ -117,12 +99,12 @@ export type RpcEventTime =
 export type RpcRecurrence = { rrule: string; exdates: RpcEventTime[] }
 
 /**
- * Input for splitting a recurring series at a given instance.
+ * Input for splitting a recurring series at a given instance ("this and
+ * future events").
  * 
  * Truncates the master's RRULE to end before `split_start`, then creates a new
  * master starting at `split_start` (carrying the original master's other fields)
- * with `new_recurrence`. Any override files at or after `split_start` are
- * deleted (the user's "all future events" choice supersedes them).
+ * with `new_recurrence`.
  */
 export type SplitRecurringSeriesInput = { calendar_slug: string; 
 /**
@@ -142,8 +124,6 @@ split_end: RpcEventTime;
  */
 new_recurrence: RpcRecurrence | null }
 
-export type SyncPreview = { calendar_slug: string; to_push_count: number; to_push_delete_count: number; to_pull_count: number }
-
 export type TimeFormat = "24h" | "12h"
 
 /**
@@ -155,7 +135,7 @@ export type UpdateEventInput = { id: string; calendar_slug: string;
  */
 new_calendar_slug: string | null; summary: string; description: string | null; location: string | null; start: RpcEventTime; end: RpcEventTime; recurrence: RpcRecurrence | null; reminders: number[]; attendees: EventAttendee[]; 
 /**
- * Conference/video-call URL to persist as X-GOOGLE-CONFERENCE.
+ * Conference/video-call URL to persist on the event.
  */
 conference_url?: string | null; 
 /**
@@ -186,75 +166,47 @@ deb_url: string | null;
  */
 error: string | null }
 
-const ARGS_MAP = { 'caldir':'{"check_provider_connection":["provider_name","account"],"connect_provider":["provider_name"],"connect_provider_with_credentials":["provider_name","credentials"],"create_event":["input"],"create_event_with_meet":["input"],"create_local_calendar":["name","color"],"delete_event":["calendar_slug","event_id"],"delete_recurring_series":["calendar_slug","uid"],"discard":[],"get_calendar_dir":[],"get_default_calendar":[],"get_default_reminders":[],"get_event":["calendar_slug","event_id"],"get_provider_connect_info":["provider_name"],"get_time_format":[],"google_meet_connect":[],"google_meet_disconnect":[],"google_meet_status":[],"list_calendars":[],"list_events":["calendar_slugs","start","end"],"list_invites":["calendar_slugs"],"list_providers":[],"remove_account":["account"],"rsvp":["calendar_slug","event_id","response","scope"],"search_events":["calendar_slugs","query"],"search_google_contacts":["query"],"search_places":["query"],"set_calendar_dir":["path"],"set_default_calendar":["slug"],"set_default_reminders":["minutes"],"set_google_features":["meet_enabled","contacts_enabled"],"set_google_meet_credentials":["client_id","client_secret"],"set_time_format":["time_format"],"split_recurring_series_at":["input"],"sync":["allow_mass_delete"],"sync_calendar":["calendar_slug"],"sync_preview":[],"update_event":["input"]}', 'config':'{"get_auto_sync_enabled":[],"get_notifications_enabled":[],"get_start_at_login":[],"get_start_minimized":[],"get_theme":[],"set_auto_sync_enabled":["enabled"],"set_notifications_enabled":["enabled"],"set_start_at_login":["enabled"],"set_start_minimized":["enabled"],"set_theme":["theme"]}', 'engine':'{"connect_google":[],"connect_icloud":["apple_id","app_password"],"create_event":["input"],"delete_event":["calendar_slug","event_id"],"get_enabled":[],"get_event":["calendar_slug","event_id"],"list_accounts":[],"list_calendars":[],"list_events":["calendar_slugs","start_ms","end_ms"],"list_invites":["calendar_slugs"],"remove_account":["account_id"],"rsvp":["calendar_slug","event_id","response"],"search_events":["calendar_slugs","query"],"search_google_contacts":["query"],"search_places":["query"],"set_enabled":["enabled"],"split_recurring_series_at":["input"],"sync":[],"update_event":["input"]}', 'omarchy':'{"get_colors":[]}', 'platform':'{"check_for_update":[],"install_update":["deb_url"],"needs_native_decorations":[],"restart_app":[],"set_tray_pending":["pending"]}' }
-export type Router = { "caldir": {check_provider_connection: (providerName: string, account: string) => Promise<null>, 
-connect_provider: (providerName: string) => Promise<Calendar[]>, 
-connect_provider_with_credentials: (providerName: string, credentials: CredentialFieldInput[]) => Promise<Calendar[]>, 
-create_event: (input: CreateEventInput) => Promise<CalendarEvent>, 
-create_event_with_meet: (input: CreateMeetEventInput) => Promise<string>, 
-create_local_calendar: (name: string, color: string | null) => Promise<Calendar>, 
-delete_event: (calendarSlug: string, eventId: string) => Promise<null>, 
-delete_recurring_series: (calendarSlug: string, uid: string) => Promise<null>, 
-discard: () => Promise<null>, 
-get_calendar_dir: () => Promise<string>, 
+const ARGS_MAP = { 'config':'{"get_appearance":[],"get_auto_sync_enabled":[],"get_default_calendar":[],"get_default_reminders":[],"get_notifications_enabled":[],"get_start_at_login":[],"get_start_minimized":[],"get_time_format":[],"set_appearance":["appearance"],"set_auto_sync_enabled":["enabled"],"set_default_calendar":["calendar_slug"],"set_default_reminders":["minutes"],"set_notifications_enabled":["enabled"],"set_start_at_login":["enabled"],"set_start_minimized":["enabled"],"set_time_format":["format"]}', 'engine':'{"connect_google":["display_name"],"connect_icloud":["apple_id","app_password","display_name"],"create_event":["input"],"create_local_calendar":["name","color"],"delete_event":["calendar_slug","event_id"],"delete_local_calendar":["calendar_slug"],"get_event":["calendar_slug","event_id"],"list_accounts":[],"list_calendars":[],"list_events":["calendar_slugs","start_ms","end_ms"],"list_invites":["calendar_slugs"],"remove_account":["account_id"],"rename_account":["account_id","display_name"],"rsvp":["calendar_slug","event_id","response"],"search_events":["calendar_slugs","query"],"search_google_contacts":["query"],"search_places":["query"],"split_recurring_series_at":["input"],"sync":["allow_mass_delete"],"update_event":["input"]}', 'google':'{"connect":[],"disconnect":[],"meet_status":[],"set_features":["meet_enabled","contacts_enabled"]}', 'platform':'{"check_for_update":[],"install_update":["deb_url"],"needs_native_decorations":[],"restart_app":[],"set_tray_pending":["pending"]}' }
+export type Router = { "config": {get_appearance: () => Promise<string>, 
+get_auto_sync_enabled: () => Promise<boolean>, 
 get_default_calendar: () => Promise<string | null>, 
 get_default_reminders: () => Promise<number[]>, 
-get_event: (calendarSlug: string, eventId: string) => Promise<CalendarEvent | null>, 
-get_provider_connect_info: (providerName: string) => Promise<ProviderConnectInfo>, 
-get_time_format: () => Promise<TimeFormat>, 
-google_meet_connect: () => Promise<null>, 
-google_meet_disconnect: () => Promise<null>, 
-google_meet_status: () => Promise<GoogleMeetStatus>, 
-list_calendars: () => Promise<Calendar[]>, 
-list_events: (calendarSlugs: string[], start: string, end: string) => Promise<CalendarEvent[]>, 
-list_invites: (calendarSlugs: string[]) => Promise<CalendarEvent[]>, 
-list_providers: () => Promise<string[]>, 
-remove_account: (account: string) => Promise<null>, 
-rsvp: (calendarSlug: string, eventId: string, response: string, scope: string) => Promise<null>, 
-search_events: (calendarSlugs: string[], query: string) => Promise<CalendarEvent[]>, 
-search_google_contacts: (query: string) => Promise<GoogleContact[]>, 
-search_places: (query: string) => Promise<string[]>, 
-set_calendar_dir: (path: string) => Promise<null>, 
-set_default_calendar: (slug: string | null) => Promise<null>, 
-set_default_reminders: (minutes: number[]) => Promise<null>, 
-set_google_features: (meetEnabled: boolean, contactsEnabled: boolean) => Promise<null>, 
-set_google_meet_credentials: (clientId: string, clientSecret: string) => Promise<null>, 
-set_time_format: (timeFormat: TimeFormat) => Promise<null>, 
-split_recurring_series_at: (input: SplitRecurringSeriesInput) => Promise<CalendarEvent>, 
-sync: (allowMassDelete: string[]) => Promise<null>, 
-sync_calendar: (calendarSlug: string) => Promise<null>, 
-sync_preview: () => Promise<SyncPreview[]>, 
-update_event: (input: UpdateEventInput) => Promise<null>},
-"config": {get_auto_sync_enabled: () => Promise<boolean>, 
 get_notifications_enabled: () => Promise<boolean>, 
 get_start_at_login: () => Promise<boolean>, 
 get_start_minimized: () => Promise<boolean>, 
-get_theme: () => Promise<string | null>, 
+get_time_format: () => Promise<TimeFormat>, 
+set_appearance: (appearance: string) => Promise<null>, 
 set_auto_sync_enabled: (enabled: boolean) => Promise<null>, 
+set_default_calendar: (calendarSlug: string | null) => Promise<null>, 
+set_default_reminders: (minutes: number[]) => Promise<null>, 
 set_notifications_enabled: (enabled: boolean) => Promise<null>, 
 set_start_at_login: (enabled: boolean) => Promise<null>, 
 set_start_minimized: (enabled: boolean) => Promise<null>, 
-set_theme: (theme: string) => Promise<null>},
-"engine": {connect_google: () => Promise<EngineAccount>, 
-connect_icloud: (appleId: string, appPassword: string) => Promise<EngineAccount>, 
+set_time_format: (format: TimeFormat) => Promise<null>},
+"engine": {connect_google: (displayName: string | null) => Promise<EngineAccount>, 
+connect_icloud: (appleId: string, appPassword: string, displayName: string | null) => Promise<EngineAccount>, 
 create_event: (input: CreateEventInput) => Promise<CalendarEvent>, 
+create_local_calendar: (name: string, color: string | null) => Promise<EngineCalendar>, 
 delete_event: (calendarSlug: string, eventId: string) => Promise<null>, 
-get_enabled: () => Promise<boolean>, 
+delete_local_calendar: (calendarSlug: string) => Promise<null>, 
 get_event: (calendarSlug: string, eventId: string) => Promise<CalendarEvent | null>, 
 list_accounts: () => Promise<EngineAccount[]>, 
 list_calendars: () => Promise<EngineCalendar[]>, 
 list_events: (calendarSlugs: string[], startMs: number, endMs: number) => Promise<CalendarEvent[]>, 
 list_invites: (calendarSlugs: string[]) => Promise<CalendarEvent[]>, 
 remove_account: (accountId: string) => Promise<null>, 
+rename_account: (accountId: string, displayName: string) => Promise<null>, 
 rsvp: (calendarSlug: string, eventId: string, response: string) => Promise<null>, 
 search_events: (calendarSlugs: string[], query: string) => Promise<CalendarEvent[]>, 
 search_google_contacts: (query: string) => Promise<GoogleContact[]>, 
 search_places: (query: string) => Promise<string[]>, 
-set_enabled: (enabled: boolean) => Promise<null>, 
 split_recurring_series_at: (input: SplitRecurringSeriesInput) => Promise<CalendarEvent>, 
-sync: () => Promise<null>, 
+sync: (allowMassDelete: string[]) => Promise<EngineSyncBlocked[]>, 
 update_event: (input: UpdateEventInput) => Promise<null>},
-"omarchy": {get_colors: () => Promise<OmarchyColors | null>},
+"google": {connect: () => Promise<null>, 
+disconnect: () => Promise<null>, 
+meet_status: () => Promise<GoogleMeetStatus>, 
+set_features: (meetEnabled: boolean, contactsEnabled: boolean) => Promise<null>},
 "platform": {check_for_update: () => Promise<UpdateInfo>, 
 install_update: (debUrl: string) => Promise<null>, 
 needs_native_decorations: () => Promise<boolean>, 

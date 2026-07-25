@@ -15,7 +15,7 @@ format-rust:
   cargo fmt --all
 
 # Run app (dev mode)
-dev: build-providers
+dev:
   pnpm tauri dev
 
 # Generate TypeScript bindings from Rust types
@@ -54,7 +54,7 @@ bundlesize:
   npx vite-bundle-visualizer
 
 # Build the app for production
-build: build-providers-release
+build:
   #!/usr/bin/env bash
   set -euo pipefail
   # Linux deb/rpm bundles ship the reminder daemon — build it first so
@@ -65,50 +65,13 @@ build: build-providers-release
   NO_STRIP=true pnpm tauri build
 
 # Build, sign, and notarize the app for distribution (requires .env with Apple credentials)
-notarize: build-providers-release
+notarize:
   #!/usr/bin/env bash
   set -euo pipefail
   set -a && source .env && set +a
-  # Sign bundled provider binaries with hardened runtime + secure timestamp
-  for bin in src-tauri/providers/caldir-provider-*; do
-    codesign --sign "$APPLE_SIGNING_IDENTITY" --timestamp --options runtime --force "$bin"
-  done
   NO_STRIP=true pnpm tauri build
 
-# Build caldir provider binaries (debug) into src-tauri/providers/
-build-providers:
-  #!/usr/bin/env bash
-  set -euo pipefail
-  mkdir -p src-tauri/providers
-  providers=(google icloud outlook caldav webcal)
-  cargo build --manifest-path ../caldir/Cargo.toml "${providers[@]/#/--package=caldir-provider-}"
-  for p in "${providers[@]}"; do
-    cp "../caldir/target/debug/caldir-provider-$p" src-tauri/providers/
-  done
-
-# Build caldir provider binaries (release) into src-tauri/providers/
-build-providers-release:
-  #!/usr/bin/env bash
-  set -euo pipefail
-  mkdir -p src-tauri/providers
-  providers=(google icloud outlook caldav webcal)
-  cargo build --manifest-path ../caldir/Cargo.toml "${providers[@]/#/--package=caldir-provider-}"
-  for p in "${providers[@]}"; do
-    cp "../caldir/target/release/caldir-provider-$p" src-tauri/providers/
-  done
-
 # ---- NOTIFICATIONS
-
-# Create test event 2 min from now with 1m reminder, then run the app to see the notification
-test-notification:
-  #!/usr/bin/env bash
-  if date -d '+2 minutes' +%H:%M &>/dev/null; then
-    start_time=$(date -d '+2 minutes' +%H:%M)
-  else
-    start_time=$(date -v+2M +%H:%M)
-  fi
-  caldir new "Test notification" --start "today ${start_time}" --reminder 1m
-  echo "Event created at ${start_time} with 1m reminder. Notification should fire in ~1 minute."
 
 clear-notification-cache:
   rm -f ~/.cache/rencal/delivered-reminders.json ~/.cache/rencal/last-reminder-check

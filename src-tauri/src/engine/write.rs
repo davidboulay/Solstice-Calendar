@@ -5,7 +5,7 @@
 use chrono::{Local, NaiveDateTime, SecondsFormat, TimeZone, Utc};
 use serde_json::{json, Value};
 
-use crate::routes::caldir::types::{CreateEventInput, RpcEventTime};
+use crate::routes::types::{CreateEventInput, RpcEventTime};
 
 /// A Google Calendar `events.insert` body.
 pub fn google_event_body(input: &CreateEventInput) -> Value {
@@ -121,6 +121,23 @@ pub fn build_ics(
         "BEGIN:VCALENDAR".to_string(),
         "VERSION:2.0".to_string(),
         "PRODID:-//CosmiCal//EN".to_string(),
+    ];
+    lines.extend(build_vevent_lines(uid, input, dtstamp, organizer, None));
+    lines.push("END:VCALENDAR".to_string());
+    lines.join("\r\n") + "\r\n"
+}
+
+/// The VEVENT block alone (BEGIN:VEVENT … END:VEVENT) so series edits can
+/// splice a rebuilt master or an override (with `recurrence_id` set) into an
+/// existing VCALENDAR document.
+pub fn build_vevent_lines(
+    uid: &str,
+    input: &CreateEventInput,
+    dtstamp: &str,
+    organizer: Option<&str>,
+    recurrence_id: Option<&str>,
+) -> Vec<String> {
+    let mut lines = vec![
         "BEGIN:VEVENT".to_string(),
         format!("UID:{uid}"),
         format!("DTSTAMP:{dtstamp}"),
@@ -128,11 +145,22 @@ pub fn build_ics(
         ics_time("DTSTART", &input.start),
         ics_time("DTEND", &input.end),
     ];
+    if let Some(rid) = recurrence_id {
+        lines.push(format!("RECURRENCE-ID:{rid}"));
+    }
     if let Some(l) = &input.location {
         lines.push(format!("LOCATION:{}", ics_escape(l)));
     }
     if let Some(d) = &input.description {
         lines.push(format!("DESCRIPTION:{}", ics_escape(d)));
+    }
+    if let Some(rec) = &input.recurrence {
+        lines.push(format!("RRULE:{}", rec.rrule));
+        for ex in &rec.exdates {
+            if let Some(line) = ics_exdate_line(ex) {
+                lines.push(line);
+            }
+        }
     }
     // Only model organizer/attendees when there are actual guests — a plain
     // personal event needs neither.
@@ -176,8 +204,24 @@ pub fn build_ics(
         lines.push("END:VALARM".to_string());
     }
     lines.push("END:VEVENT".to_string());
-    lines.push("END:VCALENDAR".to_string());
-    lines.join("\r\n") + "\r\n"
+    lines
+}
+
+/// One EXDATE property for an excluded occurrence, in the same UTC/DATE forms
+/// `ics_time` uses for DTSTART.
+fn ics_exdate_line(t: &RpcEventTime) -> Option<String> {
+    match t {
+        RpcEventTime::Date { date } => Some(format!("EXDATE;VALUE=DATE:{}", date.replace('-', ""))),
+        RpcEventTime::DatetimeUtc { instant } => {
+            utc_from_instant(instant).map(|s| format!("EXDATE:{s}"))
+        }
+        RpcEventTime::DatetimeZoned { wallclock, tzid } => utc_from_zoned(wallclock, tzid)
+            .or_else(|| utc_from_floating(wallclock))
+            .map(|s| format!("EXDATE:{s}")),
+        RpcEventTime::DatetimeFloating { wallclock } => {
+            utc_from_floating(wallclock).map(|s| format!("EXDATE:{s}"))
+        }
+    }
 }
 
 fn ics_time(prop: &str, t: &RpcEventTime) -> String {
@@ -226,7 +270,7 @@ fn ics_escape(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::routes::caldir::types::EventAttendee;
+    use crate::routes::types::EventAttendee;
 
     fn input() -> CreateEventInput {
         CreateEventInput {

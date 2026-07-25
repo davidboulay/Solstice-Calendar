@@ -1,6 +1,6 @@
 import { useRef, useState } from "react"
 
-import type { Calendar } from "@/rpc/bindings"
+import type { Calendar } from "@/lib/cal-source"
 
 /** Rebuild the global slug order after reordering one group in place. Slugs in
  * the reordered group are re-emitted in their new order at the same slots; every

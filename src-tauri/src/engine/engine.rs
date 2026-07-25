@@ -12,7 +12,7 @@ use chrono::{Duration, Utc};
 use serde_json::json;
 
 use super::caldav::client::CalDavClient;
-use super::caldav::{ical, recur};
+use super::caldav::{edit, ical, recur};
 use super::credentials::CredentialStore;
 use super::google::api::GoogleClient;
 use super::google::oauth;
@@ -22,14 +22,48 @@ use super::store::Store;
 use super::sync::{advance_cursor, clear_cursor_for_full_resync, reconcile_events};
 use super::write;
 use crate::google_meet;
-use crate::routes::caldir::types::{
-    CalendarEvent, CreateEventInput, RpcEventTime, RpcRecurrence, SplitRecurringSeriesInput,
-    UpdateEventInput,
+use crate::routes::types::{
+    CalendarEvent, CreateEventInput, EventAttendee, RpcEventTime, RpcRecurrence,
+    SplitRecurringSeriesInput, UpdateEventInput,
 };
 
 /// How far back/forward the initial (tokenless) sync window reaches. Subsequent
 /// syncs are incremental via the stored syncToken, so this cost is paid once.
 const WINDOW_DAYS: i64 = 365;
+
+/// Pull-side mass-delete guard. A sync pass that would remove at least this
+/// many stored events AND more than half of the calendar's window is blocked
+/// until the user allows it — a transient empty/partial provider response must
+/// never silently wipe a calendar. Mirrors the legacy caldir threshold.
+const MASS_DELETE_THRESHOLD: usize = 10;
+
+/// Re-run a FULL windowed Google walk this often. Incremental passes never
+/// tombstone occurrences of a master that was deleted or split while our
+/// window aged, so a daily full pass re-slides the ±1y window and prunes rows
+/// Google no longer returns.
+const FULL_RESYNC_INTERVAL_MS: i64 = 24 * 60 * 60 * 1000;
+
+/// The synthetic account local calendars hang off ("On this device").
+const LOCAL_ACCOUNT_ID: &str = "local";
+
+/// A sync deletion that tripped the mass-delete guard and was skipped. The UI
+/// confirms with the user, then re-syncs with the calendar in the allow list.
+#[derive(Debug, Clone)]
+pub struct BlockedDelete {
+    pub calendar_slug: String,
+    pub calendar_name: String,
+    pub count: u32,
+}
+
+/// Split a composite occurrence id ("<uid>#<recurrence-id>") back into its
+/// parts. Non-recurring ids pass through untouched. iCloud/local occurrences
+/// carry these so every instance the UI sees is individually addressable.
+fn split_occurrence_id(id: &str) -> (&str, Option<&str>) {
+    match id.split_once('#') {
+        Some((uid, rid)) if !rid.is_empty() => (uid, Some(rid)),
+        _ => (id, None),
+    }
+}
 
 pub struct Engine {
     store: Store,
@@ -118,13 +152,86 @@ impl Engine {
         self.store.remove_account(id) // cascades calendars/events/state/outbox
     }
 
+    /// Set a user-chosen label on an account — what the sidebar shows for its
+    /// calendar group. Survives reconnects (upsert keeps the stored name).
+    pub fn rename_account(&self, id: &AccountId, display_name: &str) -> Result<()> {
+        let name = display_name.trim();
+        if name.is_empty() {
+            return Err(anyhow!("account name can't be empty"));
+        }
+        self.store.rename_account(id, name)
+    }
+
+    /// A refresh token from any connected Google account — the fallback for
+    /// app-level Google features (contact autocomplete) when the dedicated
+    /// connection isn't set up.
+    pub fn any_google_refresh_token(&self) -> Option<String> {
+        let accounts = self.store.accounts().ok()?;
+        accounts
+            .iter()
+            .filter(|a| a.provider == Provider::Google)
+            .find_map(|a| self.creds.get(&a.id).ok().flatten())
+    }
+
+    // --- local calendars ---------------------------------------------------
+
+    /// The synthetic "On this device" account that local calendars belong to,
+    /// created on first use.
+    fn ensure_local_account(&self) -> Result<Account> {
+        let id = AccountId(LOCAL_ACCOUNT_ID.to_string());
+        if let Some(existing) = self.store.accounts()?.into_iter().find(|a| a.id == id) {
+            return Ok(existing);
+        }
+        let account = Account {
+            id: id.clone(),
+            provider: Provider::Local,
+            email: String::new(),
+            display_name: "On this device".to_string(),
+        };
+        self.store.upsert_account(&account, Utc::now().timestamp_millis())?;
+        Ok(account)
+    }
+
+    /// Create a device-local calendar (no provider, no sync).
+    pub fn create_local_calendar(&self, name: &str, color: Option<&str>) -> Result<Calendar> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(anyhow!("calendar name can't be empty"));
+        }
+        let account = self.ensure_local_account()?;
+        let key = format!("{:016x}", rand::random::<u64>());
+        let cal = Calendar {
+            id: CalendarId(format!("{}::{}", account.id.0, key)),
+            account_id: account.id,
+            remote_id: key,
+            name: name.to_string(),
+            color: color.map(str::to_string),
+            read_only: false,
+            selected: true,
+            default_reminders: vec![],
+        };
+        self.store.upsert_calendar(&cal)?;
+        Ok(cal)
+    }
+
+    /// Delete a local calendar and everything on it. Provider calendars are
+    /// managed at the provider and only ever removed by account removal/sync.
+    pub fn delete_local_calendar(&self, slug: &str) -> Result<()> {
+        let cal = self.calendar_by_slug(slug)?;
+        let account = self.account_of(&cal)?;
+        if account.provider != Provider::Local {
+            return Err(anyhow!("only local calendars can be deleted"));
+        }
+        self.store.remove_calendar(&cal.id)
+    }
+
     /// Mint a fresh access token for an account from its stored refresh token.
     async fn access_token(&self, id: &AccountId) -> Result<String> {
         let refresh = self
             .creds
             .get(id)?
             .ok_or_else(|| anyhow!("no stored credential for {}", id.0))?;
-        Ok(google_meet::access_token(&refresh).await?)
+        google_meet::access_token(&refresh).await
     }
 
     /// Refresh the account's calendar list into the store.
@@ -157,24 +264,34 @@ impl Engine {
     // --- sync ------------------------------------------------------------
 
     /// Sync every connected account's selected calendars (Google incrementally,
-    /// iCloud via CTag-gated windowed CalDAV).
-    pub async fn sync_all(&self) -> Result<()> {
+    /// iCloud via CTag-gated windowed CalDAV). `allow_mass_delete` lists
+    /// calendar slugs whose large pull-side deletions the user has confirmed;
+    /// returns the deletions that were blocked pending confirmation.
+    pub async fn sync_all(&self, allow_mass_delete: &[String]) -> Result<Vec<BlockedDelete>> {
+        let mut blocked = Vec::new();
         for account in self.store.accounts()? {
             let result = match account.provider {
-                Provider::Google => self.sync_google_account(&account).await,
-                Provider::ICloud => self.sync_icloud_account(&account).await,
+                Provider::Google => self.sync_google_account(&account, allow_mass_delete).await,
+                Provider::ICloud => self.sync_icloud_account(&account, allow_mass_delete).await,
+                // Local calendars have no remote to sync.
+                Provider::Local => Ok(Vec::new()),
             };
-            if let Err(e) = result {
+            match result {
+                Ok(mut b) => blocked.append(&mut b),
                 // One account's failure never blocks the others.
-                log::warn!("engine: sync failed for {}: {e}", account.email);
+                Err(e) => log::warn!("engine: sync failed for {}: {e}", account.email),
             }
         }
-        Ok(())
+        Ok(blocked)
     }
 
     // --- iCloud (CalDAV) -------------------------------------------------
 
-    async fn sync_icloud_account(&self, account: &Account) -> Result<()> {
+    async fn sync_icloud_account(
+        &self,
+        account: &Account,
+        allow_mass_delete: &[String],
+    ) -> Result<Vec<BlockedDelete>> {
         use futures::stream::{self, StreamExt};
 
         let password = self
@@ -189,25 +306,37 @@ impl Engine {
             .filter(|c| c.account_id == account.id && c.selected)
             .collect();
 
-        stream::iter(calendars)
-            .for_each_concurrent(Self::SYNC_CONCURRENCY, |cal| {
+        let blocked: Vec<Option<BlockedDelete>> = stream::iter(calendars)
+            .map(|cal| {
                 let client = &client;
+                let allowed = allow_mass_delete.contains(&cal.id.0);
                 async move {
-                    if let Err(e) = self.sync_icloud_calendar(client, &cal).await {
-                        log::warn!("engine: icloud sync failed for {}: {e}", cal.name);
+                    match self.sync_icloud_calendar(client, &cal, allowed).await {
+                        Ok(b) => b,
+                        Err(e) => {
+                            log::warn!("engine: icloud sync failed for {}: {e}", cal.name);
+                            None
+                        }
                     }
                 }
             })
+            .buffer_unordered(Self::SYNC_CONCURRENCY)
+            .collect()
             .await;
-        Ok(())
+        Ok(blocked.into_iter().flatten().collect())
     }
 
-    async fn sync_icloud_calendar(&self, client: &CalDavClient, cal: &Calendar) -> Result<()> {
+    async fn sync_icloud_calendar(
+        &self,
+        client: &CalDavClient,
+        cal: &Calendar,
+        allow_mass_delete: bool,
+    ) -> Result<Option<BlockedDelete>> {
         // CTag gate: skip entirely when nothing in the collection changed.
         let state = self.store.sync_state(&cal.id)?;
         let ctag = client.get_ctag(&cal.remote_id).await?;
         if ctag.is_some() && ctag == state.ctag {
-            return Ok(());
+            return Ok(None);
         }
 
         let now = Utc::now();
@@ -240,12 +369,48 @@ impl Engine {
             }
         }
 
+        // Mass-delete guard: a calendar-query has no per-item tombstones, so
+        // the windowed replace below infers deletions. A transient empty or
+        // partial response would read as "everything vanished" — when most of
+        // the stored window would go at once, keep the data, keep the old
+        // ctag (so the next sync retries), and surface it for confirmation.
+        let existing =
+            self.store
+                .events_in_range(std::slice::from_ref(&cal.id), from_ms, to_ms)?;
+        let incoming: std::collections::HashSet<(String, String)> = records
+            .iter()
+            .map(|r| (r.uid.clone(), r.recurrence_id.clone().unwrap_or_default()))
+            .collect();
+        let stale = existing
+            .iter()
+            .filter(|r| !incoming.contains(&(r.uid.clone(), r.recurrence_id.clone().unwrap_or_default())))
+            .count();
+        if !allow_mass_delete && stale >= MASS_DELETE_THRESHOLD && stale * 2 > existing.len() {
+            reconcile_events(&self.store, &records)?; // still take upserts
+            return Ok(Some(BlockedDelete {
+                calendar_slug: cal.id.0.clone(),
+                calendar_name: cal.name.clone(),
+                count: stale as u32,
+            }));
+        }
+
         // Windowed replace: clear the window, then insert the current set — a
         // calendar-query has no per-item tombstones, so this drops deletions.
         self.store.delete_events_in_range(&cal.id, from_ms, to_ms)?;
         reconcile_events(&self.store, &records)?;
         advance_cursor(&self.store, &cal.id, None, ctag, now.timestamp_millis())?;
-        Ok(())
+        Ok(None)
+    }
+
+    /// Force-refresh one iCloud calendar from the server right now (used after
+    /// a series edit so the stored occurrences reflect the new resource state).
+    /// Drops the ctag first so the gate can't skip, and bypasses the guard —
+    /// the change being pulled is one the user just made.
+    async fn resync_icloud_calendar(&self, client: &CalDavClient, cal: &Calendar) -> Result<()> {
+        let mut state = self.store.sync_state(&cal.id)?;
+        state.ctag = None;
+        self.store.put_sync_state(&cal.id, &state)?;
+        self.sync_icloud_calendar(client, cal, true).await.map(|_| ())
     }
 
     /// How many calendars to sync concurrently per account. Bounded so a
@@ -254,7 +419,11 @@ impl Engine {
     /// tens of seconds to a few.
     const SYNC_CONCURRENCY: usize = 12;
 
-    async fn sync_google_account(&self, account: &Account) -> Result<()> {
+    async fn sync_google_account(
+        &self,
+        account: &Account,
+        allow_mass_delete: &[String],
+    ) -> Result<Vec<BlockedDelete>> {
         use futures::stream::{self, StreamExt};
 
         // Re-list calendars each sync so new/renamed calendars and, importantly,
@@ -271,29 +440,50 @@ impl Engine {
             .filter(|c| c.account_id == account.id && c.selected)
             .collect();
 
-        stream::iter(calendars)
-            .for_each_concurrent(Self::SYNC_CONCURRENCY, |cal| {
+        let blocked: Vec<Option<BlockedDelete>> = stream::iter(calendars)
+            .map(|cal| {
                 let client = &client;
+                let allowed = allow_mass_delete.contains(&cal.id.0);
                 async move {
-                    if let Err(e) = self.sync_calendar(client, &cal).await {
-                        log::warn!("engine: sync failed for calendar {}: {e}", cal.name);
+                    match self.sync_calendar(client, &cal, allowed).await {
+                        Ok(b) => b,
+                        Err(e) => {
+                            log::warn!("engine: sync failed for calendar {}: {e}", cal.name);
+                            None
+                        }
                     }
                 }
             })
+            .buffer_unordered(Self::SYNC_CONCURRENCY)
+            .collect()
             .await;
-        Ok(())
+        Ok(blocked.into_iter().flatten().collect())
     }
 
-    async fn sync_calendar(&self, client: &GoogleClient, cal: &Calendar) -> Result<()> {
-        let token = self.store.sync_state(&cal.id)?.sync_token;
-        match self.sync_pass(client, cal, token.as_deref()).await {
-            Ok(()) => Ok(()),
+    async fn sync_calendar(
+        &self,
+        client: &GoogleClient,
+        cal: &Calendar,
+        allow_mass_delete: bool,
+    ) -> Result<Option<BlockedDelete>> {
+        let state = self.store.sync_state(&cal.id)?;
+        // Periodic full walk: re-slides the ±1y window and prunes rows Google
+        // no longer returns (deleted masters, split/shortened series) that
+        // incremental passes never tombstone.
+        let now_ms = Utc::now().timestamp_millis();
+        let full_due = state
+            .last_full_sync_ms
+            .map(|t| now_ms - t >= FULL_RESYNC_INTERVAL_MS)
+            .unwrap_or(true);
+        let token = if full_due { None } else { state.sync_token };
+        match self.sync_pass(client, cal, token.as_deref(), allow_mass_delete).await {
+            Ok(b) => Ok(b),
             // A 410 means the stored syncToken expired — clear it and do one
             // full windowed pass to re-baseline.
             Err(e) if token.is_some() && e.to_string().contains("410") => {
                 log::info!("engine: syncToken expired for {}, full resync", cal.name);
                 clear_cursor_for_full_resync(&self.store, &cal.id)?;
-                self.sync_pass(client, cal, None).await
+                self.sync_pass(client, cal, None, allow_mass_delete).await
             }
             Err(e) => Err(e),
         }
@@ -307,7 +497,8 @@ impl Engine {
         client: &GoogleClient,
         cal: &Calendar,
         sync_token: Option<&str>,
-    ) -> Result<()> {
+        allow_mass_delete: bool,
+    ) -> Result<Option<BlockedDelete>> {
         let now = Utc::now();
         let (wmin, wmax);
         let window = if sync_token.is_none() {
@@ -358,15 +549,40 @@ impl Engine {
         if full_resync {
             let from_ms = (now - Duration::days(WINDOW_DAYS)).timestamp_millis();
             let to_ms = (now + Duration::days(WINDOW_DAYS)).timestamp_millis();
-            let existing = self.store.events_in_range(&[cal.id.clone()], from_ms, to_ms)?;
-            for rec in existing {
-                let rid = rec.recurrence_id.clone().unwrap_or_default();
-                if !seen.contains(&(rec.uid.clone(), rid.clone())) {
-                    self.store.delete_event(&cal.id, &rec.uid, Some(&rid))?;
-                }
+            let existing =
+                self.store
+                    .events_in_range(std::slice::from_ref(&cal.id), from_ms, to_ms)?;
+            let stale: Vec<(String, String)> = existing
+                .iter()
+                .filter_map(|rec| {
+                    let rid = rec.recurrence_id.clone().unwrap_or_default();
+                    (!seen.contains(&(rec.uid.clone(), rid.clone())))
+                        .then(|| (rec.uid.clone(), rid))
+                })
+                .collect();
+            // Mass-delete guard: an API hiccup returning empty/short pages
+            // would read as "everything vanished". Keep the rows, drop the
+            // cursor (so the next sync walks fully again), and surface it.
+            if !allow_mass_delete
+                && stale.len() >= MASS_DELETE_THRESHOLD
+                && stale.len() * 2 > existing.len()
+            {
+                clear_cursor_for_full_resync(&self.store, &cal.id)?;
+                return Ok(Some(BlockedDelete {
+                    calendar_slug: cal.id.0.clone(),
+                    calendar_name: cal.name.clone(),
+                    count: stale.len() as u32,
+                }));
             }
+            for (uid, rid) in stale {
+                self.store.delete_event(&cal.id, &uid, Some(&rid))?;
+            }
+            // Record the completed full walk so the daily re-slide is paced.
+            let mut state = self.store.sync_state(&cal.id)?;
+            state.last_full_sync_ms = Some(now.timestamp_millis());
+            self.store.put_sync_state(&cal.id, &state)?;
         }
-        Ok(())
+        Ok(None)
     }
 
     // --- create ----------------------------------------------------------
@@ -413,10 +629,16 @@ impl Engine {
                     })
                     .unwrap_or(false);
                 if is_recurring {
-                    self.sync_google_account(&account).await?;
+                    self.sync_google_account(&account, &[]).await?;
                     return Ok(to_rpc_event(&mapped, &cal.id.0));
                 }
                 mapped
+            }
+            Provider::Local => {
+                let uid = format!("{:016x}-local", rand::random::<u64>());
+                let dtstamp = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
+                let ics = write::build_ics(&uid, &input, &dtstamp, None);
+                return self.store_local_event(&cal, &uid, &ics);
             }
             Provider::ICloud => {
                 let password = self
@@ -431,19 +653,19 @@ impl Engine {
                 // Diagnostic: re-fetch and log iCloud's per-attendee
                 // SCHEDULE-STATUS so we can see whether it attempted delivery
                 // (1.x delivered / 5.x failed / absent = not attempted).
-                if !input.attendees.is_empty() {
-                    if let Ok((raw, _)) = client.get_ics(&cal.remote_id, &uid).await {
-                        let statuses: Vec<&str> = raw
-                            .lines()
-                            .filter(|l| l.to_ascii_uppercase().contains("SCHEDULE-STATUS"))
-                            .collect();
-                        // iCloud's implicit scheduling (on PUT) delivers invites
-                        // to genuinely-external attendees; SCHEDULE-STATUS 1.x
-                        // confirms delivery. (Self-alias attendees are correctly
-                        // skipped — nothing to send.)
-                        for s in &statuses {
-                            log::info!("icloud schedule [{uid}]: {}", s.trim());
-                        }
+                if !input.attendees.is_empty()
+                    && let Ok((raw, _)) = client.get_ics(&cal.remote_id, &uid).await
+                {
+                    let statuses: Vec<&str> = raw
+                        .lines()
+                        .filter(|l| l.to_ascii_uppercase().contains("SCHEDULE-STATUS"))
+                        .collect();
+                    // iCloud's implicit scheduling (on PUT) delivers invites
+                    // to genuinely-external attendees; SCHEDULE-STATUS 1.x
+                    // confirms delivery. (Self-alias attendees are correctly
+                    // skipped — nothing to send.)
+                    for s in &statuses {
+                        log::info!("icloud schedule [{uid}]: {}", s.trim());
                     }
                 }
                 let mut rec = super::caldav::ical::parse_vevents(&ics)
@@ -502,20 +724,79 @@ impl Engine {
                         .or_else(|| updated["id"].as_str())
                         .unwrap_or(&input.id);
                     self.store.delete_event(&cal.id, uid, None)?;
-                    self.sync_google_account(&account).await?;
+                    self.sync_google_account(&account, &[]).await?;
                     return Ok(());
                 }
                 super::google::api::map_event(&updated, &cal.id, &cal.default_reminders)
                     .ok_or_else(|| anyhow!("could not map updated event"))?
             }
+            Provider::Local => {
+                let (uid, rid) = split_occurrence_id(&input.id);
+                let dtstamp = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
+                let ics = match (rid, self.store.local_master(&cal.id, uid)?) {
+                    // "This event" on a local series: upsert an override into
+                    // the stored master document.
+                    (Some(rid), Some(master_ics)) => {
+                        edit::upsert_override(&master_ics, uid, rid, &create_like, &dtstamp, None)
+                    }
+                    // "All events": rebuild the master, keeping overrides.
+                    (None, Some(master_ics)) => {
+                        edit::rebuild_master(&master_ics, uid, &create_like, &dtstamp, None)
+                    }
+                    // Plain non-recurring event (possibly gaining a recurrence).
+                    (_, None) => write::build_ics(uid, &create_like, &dtstamp, None),
+                };
+                self.store_local_event(&cal, uid, &ics)?;
+                return Ok(());
+            }
             Provider::ICloud => {
                 let password = self.icloud_password(&account)?;
                 let client = CalDavClient::icloud(icloud_login(&account), &password);
                 let dtstamp = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
-                // iCloud resources we can address are named "<uid>.ics"; input.id
-                // is the UID for iCloud events.
-                let ics = write::build_ics(&input.id, &create_like, &dtstamp, Some(&account.email));
-                let etag = client.put_ics(&cal.remote_id, &input.id, &ics).await?;
+                let (uid, rid) = split_occurrence_id(&input.id);
+
+                // A recurring series needs a structural edit of the existing
+                // resource, never a whole-document replace (which would erase
+                // the RRULE and the other occurrences).
+                let existing = client.get_ics(&cal.remote_id, uid).await.ok();
+                let is_series = existing
+                    .as_ref()
+                    .map(|(raw, _)| ical::parse_vevents(raw).iter().any(|v| v.rrule.is_some()))
+                    .unwrap_or(false);
+                if is_series {
+                    let (raw, etag) = existing.unwrap();
+                    let updated_ics = match rid {
+                        // "This event": override VEVENT with RECURRENCE-ID.
+                        Some(rid) => edit::upsert_override(
+                            &raw,
+                            uid,
+                            rid,
+                            &create_like,
+                            &dtstamp,
+                            Some(&account.email),
+                        ),
+                        // "All events": rebuild the master, keep overrides.
+                        None => edit::rebuild_master(
+                            &raw,
+                            uid,
+                            &create_like,
+                            &dtstamp,
+                            Some(&account.email),
+                        ),
+                    };
+                    client
+                        .put_ics_if_match(&cal.remote_id, uid, &updated_ics, etag.as_deref())
+                        .await?;
+                    // Re-pull this calendar so stored occurrences match the
+                    // edited series (expansion, overrides, exdates).
+                    self.resync_icloud_calendar(&client, &cal).await?;
+                    return Ok(());
+                }
+
+                // Non-recurring: whole-resource PUT, as before. input.id is the
+                // UID for iCloud events.
+                let ics = write::build_ics(uid, &create_like, &dtstamp, Some(&account.email));
+                let etag = client.put_ics(&cal.remote_id, uid, &ics).await?;
                 let mut rec = super::caldav::ical::parse_vevents(&ics)
                     .first()
                     .and_then(|v| super::caldav::ical::to_record(v, &cal.id))
@@ -528,7 +809,9 @@ impl Engine {
         Ok(())
     }
 
-    /// Delete an event (Google delete / iCloud DELETE) and drop it from the store.
+    /// Delete an event (Google delete / iCloud DELETE / local store removal)
+    /// and drop it from the store. A composite occurrence id ("<uid>#<rid>")
+    /// on iCloud/local deletes just that instance by EXDATE-ing the master.
     pub async fn delete_event(&self, calendar_slug: &str, event_id: &str) -> Result<()> {
         let cal = self.calendar_by_slug(calendar_slug)?;
         let account = self.account_of(&cal)?;
@@ -537,10 +820,39 @@ impl Engine {
                 let client = GoogleClient::new(self.access_token(&account.id).await?);
                 client.delete_event(&cal.remote_id, event_id).await
             }
+            Provider::Local => {
+                let (uid, rid) = split_occurrence_id(event_id);
+                match (rid, self.store.local_master(&cal.id, uid)?) {
+                    (Some(rid), Some(master_ics)) => {
+                        // Delete one occurrence: EXDATE it on the stored master
+                        // and re-expand.
+                        let updated = edit::exdate_occurrence(&master_ics, rid);
+                        self.store_local_event(&cal, uid, &updated)?;
+                    }
+                    _ => {
+                        // Whole event / whole series.
+                        self.store.delete_event(&cal.id, uid, None)?;
+                        self.store.delete_local_master(&cal.id, uid)?;
+                    }
+                }
+                return Ok(());
+            }
             Provider::ICloud => {
                 let password = self.icloud_password(&account)?;
                 let client = CalDavClient::icloud(icloud_login(&account), &password);
-                client.delete_resource(&cal.remote_id, event_id).await
+                let (uid, rid) = split_occurrence_id(event_id);
+                if let Some(rid) = rid {
+                    // Delete one occurrence of a series: EXDATE it on the
+                    // master (dropping any override), then PUT the resource.
+                    let (raw, etag) = client.get_ics(&cal.remote_id, uid).await?;
+                    let updated = edit::exdate_occurrence(&raw, rid);
+                    client
+                        .put_ics_if_match(&cal.remote_id, uid, &updated, etag.as_deref())
+                        .await?;
+                    self.store.delete_event(&cal.id, uid, Some(rid))?;
+                    return Ok(());
+                }
+                client.delete_resource(&cal.remote_id, uid).await
             }
         };
         // A 404/410 (already gone) or 403 (a read-only room/resource calendar
@@ -584,10 +896,31 @@ impl Engine {
                 ev.master_recurrence = ev.recurrence.clone();
                 ev
             }
+            Provider::Local => {
+                let (uid, _) = split_occurrence_id(event_id);
+                if let Some(ics) = self.store.local_master(&cal.id, uid)? {
+                    let vevents = super::caldav::ical::parse_vevents(&ics);
+                    let Some(master) = vevents.iter().find(|v| v.recurrence_id.is_none()) else {
+                        return Ok(None);
+                    };
+                    let Some(rec) = super::caldav::ical::to_record(master, &cal.id) else {
+                        return Ok(None);
+                    };
+                    let mut ev = to_rpc_event(&rec, &cal.id.0);
+                    ev.recurrence = vevent_recurrence(master);
+                    ev.master_recurrence = ev.recurrence.clone();
+                    ev
+                } else if let Some(rec) = self.store.get_event(&cal.id, uid, None)? {
+                    to_rpc_event(&rec, &cal.id.0)
+                } else {
+                    return Ok(None);
+                }
+            }
             Provider::ICloud => {
                 let password = self.icloud_password(&account)?;
                 let client = CalDavClient::icloud(icloud_login(&account), &password);
-                let (raw, _) = client.get_ics(&cal.remote_id, event_id).await?;
+                let (uid, _) = split_occurrence_id(event_id);
+                let (raw, _) = client.get_ics(&cal.remote_id, uid).await?;
                 let vevents = super::caldav::ical::parse_vevents(&raw);
                 // The master is the VEVENT without a RECURRENCE-ID override.
                 let Some(master) = vevents.iter().find(|v| v.recurrence_id.is_none()) else {
@@ -597,14 +930,11 @@ impl Engine {
                     return Ok(None);
                 };
                 let mut ev = to_rpc_event(&rec, &cal.id.0);
-                if let Some(rrule) = &master.rrule {
-                    let r = RpcRecurrence {
-                        rrule: rrule.clone(),
-                        exdates: vec![],
-                    };
-                    ev.recurrence = Some(r.clone());
-                    ev.master_recurrence = Some(r);
-                }
+                // Include EXDATEs: an "all events" edit rewrites the series'
+                // recurrence, and dropping the exclusions would resurrect
+                // cancelled occurrences.
+                ev.recurrence = vevent_recurrence(master);
+                ev.master_recurrence = ev.recurrence.clone();
                 ev
             }
         };
@@ -614,16 +944,26 @@ impl Engine {
 
     /// "This and future events": truncate the original series to end before
     /// `split_start`, then create a new series starting there. Returns the new
-    /// master (the caller applies the edited fields to it). Google only for now.
+    /// master (the caller applies the edited fields to it).
     pub async fn split_recurring_series_at(
         &self,
         input: SplitRecurringSeriesInput,
     ) -> Result<CalendarEvent> {
         let cal = self.calendar_by_slug(&input.calendar_slug)?;
         let account = self.account_of(&cal)?;
-        let Provider::Google = account.provider else {
-            return Err(anyhow!("series split isn't supported for this provider yet"));
-        };
+        match account.provider {
+            Provider::Google => self.split_google_series(&cal, &account, input).await,
+            Provider::ICloud => self.split_ics_series(&cal, &account, input, false).await,
+            Provider::Local => self.split_ics_series(&cal, &account, input, true).await,
+        }
+    }
+
+    async fn split_google_series(
+        &self,
+        cal: &Calendar,
+        account: &Account,
+        input: SplitRecurringSeriesInput,
+    ) -> Result<CalendarEvent> {
         let client = GoogleClient::new(self.access_token(&account.id).await?);
 
         // Read the master for its content + current RRULE.
@@ -667,6 +1007,145 @@ impl Engine {
         ev.recurrence = google_recurrence(&created);
         ev.master_recurrence = ev.recurrence.clone();
         Ok(ev)
+    }
+
+    /// Split an ICS-backed series (iCloud resource or local master): truncate
+    /// the original master's RRULE with UNTIL just before the split, drop
+    /// overrides the new series supersedes, and create the new going-forward
+    /// series as its own resource/master.
+    async fn split_ics_series(
+        &self,
+        cal: &Calendar,
+        account: &Account,
+        input: SplitRecurringSeriesInput,
+        local: bool,
+    ) -> Result<CalendarEvent> {
+        let uid = input.master_uid.clone();
+        let dtstamp = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
+
+        // Read the current resource: iCloud via GET, local from the store.
+        let (raw, etag) = if local {
+            let ics = self
+                .store
+                .local_master(&cal.id, &uid)?
+                .ok_or_else(|| anyhow!("series not found: {uid}"))?;
+            (ics, None)
+        } else {
+            let password = self.icloud_password(account)?;
+            let client = CalDavClient::icloud(icloud_login(account), &password);
+            let (raw, etag) = client.get_ics(&cal.remote_id, &uid).await?;
+            (raw, etag)
+        };
+
+        let vevents = ical::parse_vevents(&raw);
+        let master = vevents
+            .iter()
+            .find(|v| v.recurrence_id.is_none())
+            .ok_or_else(|| anyhow!("series master not found"))?;
+        let orig_rrule = master
+            .rrule
+            .clone()
+            .ok_or_else(|| anyhow!("event is not recurring"))?;
+
+        // 1. Truncate the original: stop it one second before the split.
+        let until = until_stamp_before(&input.split_start);
+        let truncated_rule = rrule_with_until(&orig_rrule, &until);
+        let split_stamp = ical_stamp_of(&input.split_start);
+        let truncated_ics = edit::truncate_series(&raw, &truncated_rule, &split_stamp);
+
+        // 2. Build the new series from the master's content at the split times.
+        let new_uid = format!("{:016x}-local", rand::random::<u64>());
+        let new_input = CreateEventInput {
+            calendar_slug: input.calendar_slug.clone(),
+            summary: master.summary.clone().unwrap_or_default(),
+            description: master.description.clone(),
+            location: master.location.clone(),
+            start: input.split_start.clone(),
+            end: input.split_end.clone(),
+            recurrence: input.new_recurrence.clone(),
+            reminders: master.reminders.clone(),
+            attendees: master
+                .attendees
+                .iter()
+                .map(|a| EventAttendee {
+                    name: a.cn.clone(),
+                    email: a.email.clone(),
+                    response_status: None,
+                })
+                .collect(),
+            conference_url: None,
+            create_google_meet: false,
+        };
+        let organizer = (!local).then_some(account.email.as_str());
+        let new_ics = write::build_ics(&new_uid, &new_input, &dtstamp, organizer);
+
+        if local {
+            self.store_local_event(cal, &uid, &truncated_ics)?;
+            return self.store_local_event(cal, &new_uid, &new_ics);
+        }
+
+        let password = self.icloud_password(account)?;
+        let client = CalDavClient::icloud(icloud_login(account), &password);
+        client
+            .put_ics_if_match(&cal.remote_id, &uid, &truncated_ics, etag.as_deref())
+            .await?;
+        client.put_ics(&cal.remote_id, &new_uid, &new_ics).await?;
+        // Refresh stored occurrences to the post-split state (bypasses the
+        // mass-delete guard — this change is the user's own).
+        self.resync_icloud_calendar(&client, cal).await?;
+
+        let rec = ical::parse_vevents(&new_ics)
+            .first()
+            .and_then(|v| ical::to_record(v, &cal.id))
+            .ok_or_else(|| anyhow!("could not map new series master"))?;
+        let mut ev = to_rpc_event(&rec, &cal.id.0);
+        ev.recurrence = input.new_recurrence.clone();
+        ev.master_recurrence = input.new_recurrence;
+        Ok(ev)
+    }
+
+    /// Persist a local event/series from its authoritative ICS: wipes the uid's
+    /// rows, re-expands a recurring master (applying overrides and EXDATEs),
+    /// and stores/clears the master document. Returns the stored event (first
+    /// occurrence for a series).
+    fn store_local_event(&self, cal: &Calendar, uid: &str, ics: &str) -> Result<CalendarEvent> {
+        let vevents = ical::parse_vevents(ics);
+        let master = vevents
+            .iter()
+            .find(|v| v.recurrence_id.is_none())
+            .ok_or_else(|| anyhow!("could not parse local event"))?;
+
+        // Replace whatever rows the uid had (an edit re-expands from scratch).
+        self.store.delete_event(&cal.id, uid, None)?;
+
+        if master.rrule.is_some() {
+            let now = Utc::now();
+            let from_ms = (now - Duration::days(WINDOW_DAYS)).timestamp_millis();
+            let to_ms = (now + Duration::days(WINDOW_DAYS)).timestamp_millis();
+            let occurrences = recur::expand(master, &cal.id, from_ms, to_ms);
+            for rec in &occurrences {
+                self.store.upsert_event(rec)?;
+            }
+            // Overrides replace the plain expansion at their instant (same PK).
+            for v in vevents.iter().filter(|v| v.recurrence_id.is_some()) {
+                if let Some(rec) = ical::to_record(v, &cal.id) {
+                    self.store.upsert_event(&rec)?;
+                }
+            }
+            self.store.put_local_master(&cal.id, uid, ics)?;
+            let first = occurrences
+                .first()
+                .cloned()
+                .or_else(|| ical::to_record(master, &cal.id))
+                .ok_or_else(|| anyhow!("series has no occurrences in the window"))?;
+            return Ok(to_rpc_event(&first, &cal.id.0));
+        }
+
+        self.store.delete_local_master(&cal.id, uid)?;
+        let rec = ical::to_record(master, &cal.id)
+            .ok_or_else(|| anyhow!("could not build event record"))?;
+        self.store.upsert_event(&rec)?;
+        Ok(to_rpc_event(&rec, &cal.id.0))
     }
 
     // --- lookups ---------------------------------------------------------
@@ -713,16 +1192,20 @@ impl Engine {
                     .respond(&cal.remote_id, event_id, self_email, response)
                     .await
             }
+            // A local event has no organizer to answer.
+            Provider::Local => Err(anyhow!("local events don't take RSVPs")),
             // iCloud (RFC 6638): fetch the event, flip our PARTSTAT, PUT it back;
             // iCloud's server emails the reply to the organizer.
             Provider::ICloud => {
                 let password = self.icloud_password(&account)?;
                 let client = CalDavClient::icloud(icloud_login(&account), &password);
-                let (ics, etag) = client.get_ics(&cal.remote_id, event_id).await?;
+                // RSVP applies to the whole resource; strip an occurrence part.
+                let (uid, _) = split_occurrence_id(event_id);
+                let (ics, etag) = client.get_ics(&cal.remote_id, uid).await?;
                 let updated =
                     super::caldav::ical::set_attendee_partstat(&ics, self_email, partstat(response));
                 client
-                    .put_ics_if_match(&cal.remote_id, event_id, &updated, etag.as_deref())
+                    .put_ics_if_match(&cal.remote_id, uid, &updated, etag.as_deref())
                     .await?;
                 Ok(())
             }
@@ -815,6 +1298,56 @@ fn rrule_with_until(rrule: &str, until: &str) -> String {
         .collect();
     parts.push(format!("UNTIL={until}"));
     parts.join(";")
+}
+
+/// Recurrence of a parsed VEVENT master (iCloud/local), with its EXDATEs
+/// mapped into RPC times so an "all events" edit round-trips the exclusions.
+fn vevent_recurrence(master: &ical::VEvent) -> Option<RpcRecurrence> {
+    let rrule = master.rrule.clone()?;
+    let exdates = master
+        .exdates
+        .iter()
+        .filter_map(|raw| {
+            let raw = raw.trim();
+            if raw.len() == 8 && !raw.contains('T') {
+                ical_date(raw).map(|date| RpcEventTime::Date { date })
+            } else if let Some(body) = raw.strip_suffix('Z') {
+                ical_datetime(body).map(|w| RpcEventTime::DatetimeUtc { instant: format!("{w}Z") })
+            } else {
+                ical_datetime(raw).map(|wallclock| RpcEventTime::DatetimeFloating { wallclock })
+            }
+        })
+        .collect();
+    Some(RpcRecurrence { rrule, exdates })
+}
+
+/// UTC iCal stamp of an event time — the RECURRENCE-ID form used to key an
+/// occurrence at that instant.
+fn ical_stamp_of(t: &RpcEventTime) -> String {
+    use chrono::{NaiveDateTime, TimeZone};
+    match t {
+        RpcEventTime::Date { date } => date.replace('-', ""),
+        RpcEventTime::DatetimeUtc { instant } => chrono::DateTime::parse_from_rfc3339(instant)
+            .map(|dt| dt.with_timezone(&Utc).format("%Y%m%dT%H%M%SZ").to_string())
+            .unwrap_or_default(),
+        RpcEventTime::DatetimeZoned { wallclock, tzid } => {
+            NaiveDateTime::parse_from_str(wallclock, "%Y-%m-%dT%H:%M:%S")
+                .ok()
+                .and_then(|naive| {
+                    tzid.parse::<chrono_tz::Tz>()
+                        .ok()
+                        .and_then(|tz| tz.from_local_datetime(&naive).single())
+                })
+                .map(|dt| dt.with_timezone(&Utc).format("%Y%m%dT%H%M%SZ").to_string())
+                .unwrap_or_default()
+        }
+        RpcEventTime::DatetimeFloating { wallclock } => {
+            NaiveDateTime::parse_from_str(wallclock, "%Y-%m-%dT%H:%M:%S")
+                .ok()
+                .map(|naive| Utc.from_utc_datetime(&naive).format("%Y%m%dT%H%M%SZ").to_string())
+                .unwrap_or_default()
+        }
+    }
 }
 
 /// Extract the RRULE from a Google event's `recurrence` array (the frontend

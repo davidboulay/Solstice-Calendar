@@ -92,7 +92,7 @@ async fn main() -> anyhow::Result<()> {
 
     println!("\n== Syncing (incremental) ==");
     let t0 = Utc::now();
-    engine.sync_all().await?;
+    engine.sync_all(&[]).await?;
     println!("Sync took {} ms", (Utc::now() - t0).num_milliseconds());
 
     let now = Utc::now();

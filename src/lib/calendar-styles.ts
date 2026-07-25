@@ -1,4 +1,4 @@
-import { Calendar } from "@/rpc/bindings"
+import type { Calendar } from "@/lib/cal-source"
 
 const DEFAULT_CALENDAR_COLOR = "var(--primary)"
 

@@ -12,18 +12,16 @@ import {
 import { z } from "zod"
 
 import { rpc } from "@/rpc"
-import type { Calendar } from "@/rpc/bindings"
 import {
-  ACCOUNT_NAME_OVERRIDES_CHANGED,
-  CALDIR_CHANGED,
   CALENDAR_COLOR_OVERRIDES_CHANGED,
-  CALENDAR_DIR_CHANGED,
+  CALENDAR_DATA_CHANGED,
   CALENDAR_NAME_OVERRIDES_CHANGED,
   CALENDAR_ORDER_CHANGED,
   SIDEBAR_HIDDEN_CHANGED,
 } from "@/rpc/events"
 
 import { useLocalStorage } from "@/hooks/useLocalStorage"
+import type { Calendar } from "@/lib/cal-source"
 import { loadCalendars } from "@/lib/cal-source"
 import { logger } from "@/lib/logger"
 
@@ -55,10 +53,9 @@ interface CalendarsContextType {
   calendarNameOverrides: Record<string, string>
   setCalendarName: (slug: string, name: string) => void
   resetCalendarName: (slug: string) => void
-  /** Local display-name overrides for accounts, keyed by account identifier. */
-  accountNameOverrides: Record<string, string>
-  setAccountName: (account: string, name: string) => void
-  resetAccountName: (account: string) => void
+  /** Set an account's display name (persisted on the account itself; shown as
+   * the sidebar group label). An empty name resets to the account's address. */
+  setAccountName: (accountId: string, name: string) => Promise<void>
   /** Persisted sidebar order (calendar slugs). `calendars` is sorted by it;
    * unknown slugs fall to the end in their natural order. */
   calendarOrder: string[]
@@ -245,40 +242,26 @@ export function CalendarStateProvider({
     [calendarNameOverrides, setNameOverrides],
   )
 
-  // Local, user-set display names for accounts (keyed by account identifier).
-  const [accountNameOverrides, setAccountNameOverrides] = useLocalStorage(
-    "accountNameOverrides",
-    z.record(z.string(), z.string()),
-    {} as Record<string, string>,
-  )
+  // Account display names live on the engine account (they survive
+  // reconnects and are what the sidebar group headers show). An empty name
+  // resets to the account's address.
   const setAccountName = useCallback(
-    (account: string, name: string) => {
-      const next = { ...accountNameOverrides }
+    async (accountId: string, name: string) => {
       const trimmed = name.trim()
-      if (trimmed) next[account] = trimmed
-      else delete next[account]
-      setAccountNameOverrides(next)
-      void emit(ACCOUNT_NAME_OVERRIDES_CHANGED, next)
+      const fallback = baseCalendars.find((c) => c.account === accountId)?.email ?? accountId
+      await rpc.engine.rename_account(accountId, trimmed || fallback)
+      // Names flow through the calendar list; nudge every window to reload it.
+      await loadCalendarsFromStore()
+      await emit(CALENDAR_DATA_CHANGED, null)
     },
-    [accountNameOverrides, setAccountNameOverrides],
-  )
-  const resetAccountName = useCallback(
-    (account: string) => {
-      const next = { ...accountNameOverrides }
-      delete next[account]
-      setAccountNameOverrides(next)
-      void emit(ACCOUNT_NAME_OVERRIDES_CHANGED, next)
-    },
-    [accountNameOverrides, setAccountNameOverrides],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [baseCalendars],
   )
 
   // These overrides are edited in the separate Settings window but must be
   // reflected live in the main window's sidebar/views. localStorage alone
   // doesn't notify other webview windows, so mirror changes over Tauri events.
   useEffect(() => {
-    const unlistenNames = listen<Record<string, string>>(ACCOUNT_NAME_OVERRIDES_CHANGED, (event) =>
-      setAccountNameOverrides(event.payload),
-    )
     const unlistenColors = listen<Record<string, string>>(
       CALENDAR_COLOR_OVERRIDES_CHANGED,
       (event) => setColorOverrides(event.payload),
@@ -294,19 +277,12 @@ export function CalendarStateProvider({
       setSidebarHiddenList(event.payload),
     )
     return () => {
-      void unlistenNames.then((fn) => fn())
       void unlistenColors.then((fn) => fn())
       void unlistenCalNames.then((fn) => fn())
       void unlistenOrder.then((fn) => fn())
       void unlistenSidebarHidden.then((fn) => fn())
     }
-  }, [
-    setAccountNameOverrides,
-    setColorOverrides,
-    setNameOverrides,
-    setCalendarOrder,
-    setSidebarHiddenList,
-  ])
+  }, [setColorOverrides, setNameOverrides, setCalendarOrder, setSidebarHiddenList])
 
   // The user's real, persisted visibility choices.
   const [hiddenSlugs, setHiddenSlugs] = useLocalStorage("hiddenCalendars", z.array(z.string()), [])
@@ -378,16 +354,34 @@ export function CalendarStateProvider({
       void loadCalendarsFromStore()
     }
 
-    const unlistenCalendarDir = listen(CALENDAR_DIR_CHANGED, () => {
-      void loadCalendarsFromStore()
-    })
-    const unlistenCaldir = listen(CALDIR_CHANGED, () => {
+    // One-time migration: account names used to live in localStorage; push
+    // them onto the engine accounts (where they now persist) and clear the key.
+    const legacy = localStorage.getItem("accountNameOverrides")
+    if (legacy) {
+      localStorage.removeItem("accountNameOverrides")
+      try {
+        const parsed: unknown = JSON.parse(legacy)
+        if (parsed && typeof parsed === "object") {
+          void (async () => {
+            for (const [account, name] of Object.entries(parsed as Record<string, unknown>)) {
+              if (typeof name === "string" && name.trim()) {
+                await rpc.engine.rename_account(account, name.trim()).catch(() => {})
+              }
+            }
+            await loadCalendarsFromStore()
+          })()
+        }
+      } catch {
+        /* malformed legacy value — nothing to migrate */
+      }
+    }
+
+    const unlistenReload = listen(CALENDAR_DATA_CHANGED, () => {
       void loadCalendarsFromStore()
     })
 
     return () => {
-      unlistenCalendarDir.then((fn) => fn())
-      unlistenCaldir.then((fn) => fn())
+      unlistenReload.then((fn) => fn())
     }
   }, [])
 
@@ -459,9 +453,7 @@ export function CalendarStateProvider({
       calendarNameOverrides,
       setCalendarName,
       resetCalendarName,
-      accountNameOverrides,
       setAccountName,
-      resetAccountName,
       calendarOrder,
       reorderCalendars,
       sidebarHiddenSlugs,
@@ -481,9 +473,7 @@ export function CalendarStateProvider({
       calendarNameOverrides,
       setCalendarName,
       resetCalendarName,
-      accountNameOverrides,
       setAccountName,
-      resetAccountName,
       calendarOrder,
       reorderCalendars,
       sidebarHiddenSlugs,

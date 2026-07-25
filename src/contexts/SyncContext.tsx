@@ -1,4 +1,4 @@
-import { emit, listen } from "@tauri-apps/api/event"
+import { emit } from "@tauri-apps/api/event"
 import { getCurrentWindow } from "@tauri-apps/api/window"
 import {
   ReactNode,
@@ -11,57 +11,26 @@ import {
   useState,
 } from "react"
 
-import { rpc } from "@/rpc"
-import { SyncPreview } from "@/rpc/bindings"
-import { CALDIR_CHANGED } from "@/rpc/events"
+import { EngineSyncBlocked } from "@/rpc/bindings"
+import { CALENDAR_DATA_CHANGED } from "@/rpc/events"
 
 import { useCalendars } from "@/contexts/CalendarStateContext"
 import { useSettings } from "@/contexts/SettingsContext"
 
-const MASS_DELETE_THRESHOLD = 10
-
-/** One calendar's live phase during a reload, mirrored from backend
- * `sync-progress` events. */
-export type SyncPhase =
-  | "pending"
-  | "checking"
-  | "checked"
-  | "pulling"
-  | "pushing"
-  | "done"
-  | "error"
-
-export interface CalendarSyncStatus {
-  phase: SyncPhase
-  toPull?: number
-  toPush?: number
-  error?: string
-}
-
-/** Shape of the backend `sync-progress` event payload. */
-interface SyncProgressEvent {
-  calendar_slug: string
-  phase: SyncPhase
-  to_pull: number | null
-  to_push: number | null
-  detail: string | null
-}
+import { syncActiveSource } from "@/lib/cal-source"
 
 interface SyncContextType {
   requestSync: () => Promise<void>
   syncNow: () => Promise<void>
-  /** Push/pull only the given calendars — used after a local mutation so we
-   * don't loop every account. Falls back to a full check when auto-sync is off. */
+  /** Refresh after a local mutation. The engine's incremental sync is cheap,
+   * so this simply runs a full pass. */
   syncCalendars: (slugs: string[]) => Promise<void>
-  isChecking: boolean
   isSyncing: boolean
   syncError: string | null
-  pendingPreviews: SyncPreview[]
-  /** Per-calendar live status for the in-flight reload, keyed by slug. */
-  calendarStatuses: Record<string, CalendarSyncStatus>
-  pendingMassDelete: SyncPreview[] | null
+  /** Server-side deletions held back by the mass-delete guard, awaiting the
+   * user's confirmation. */
+  pendingMassDelete: EngineSyncBlocked[] | null
   confirmMassDelete: () => Promise<void>
-  discardMassDelete: () => Promise<void>
   cancelMassDelete: () => void
 }
 
@@ -73,39 +42,18 @@ export function useSync() {
 
 export function SyncProvider({ children }: { children: ReactNode }) {
   const { calendars } = useCalendars()
-  const { autoSyncEnabled, settingsLoaded, syncIntervalMinutes, engineEnabled } = useSettings()
+  const { autoSyncEnabled, settingsLoaded, syncIntervalMinutes } = useSettings()
 
-  // Read the engine flag in the stable callbacks without changing their identity.
-  const engineEnabledRef = useRef(engineEnabled)
-  useEffect(() => {
-    engineEnabledRef.current = engineEnabled
-  }, [engineEnabled])
-
-  const [isChecking, setIsChecking] = useState(false)
   const [isSyncing, setIsSyncing] = useState(false)
   const [syncError, setSyncError] = useState<string | null>(null)
-  const [pendingPreviews, setPendingPreviews] = useState<SyncPreview[]>([])
-  const [calendarStatuses, setCalendarStatuses] = useState<Record<string, CalendarSyncStatus>>({})
-  const [pendingMassDelete, setPendingMassDelete] = useState<SyncPreview[] | null>(null)
+  const [pendingMassDelete, setPendingMassDelete] = useState<EngineSyncBlocked[] | null>(null)
   const isSyncingRef = useRef(false)
-  // Timestamp of the last full sweep, to throttle focus-triggered syncs.
+  // Timestamp of the last sweep, to throttle focus-triggered syncs.
   const lastFullSyncRef = useRef(0)
-  // Read in the stable `requestSync` callback so post-edit/post-create calls
-  // honor the current toggle without changing `requestSync`'s identity.
   const autoSyncEnabledRef = useRef(autoSyncEnabled)
   useEffect(() => {
     autoSyncEnabledRef.current = autoSyncEnabled
   }, [autoSyncEnabled])
-
-  // Read calendars through a ref so `runSync`'s identity stays stable. If it
-  // depended on the `calendars` array, every calendar reload (which fires on
-  // CALDIR_CHANGED — emitted by sync's own file writes) would change runSync,
-  // re-fire the sync effect, and trigger another sync → an endless sync/reload
-  // loop, especially when a stuck change keeps work pending.
-  const calendarsRef = useRef(calendars)
-  useEffect(() => {
-    calendarsRef.current = calendars
-  }, [calendars])
 
   // A stable key for the *set* of calendars (their slugs). Reloads that return
   // the same calendars produce the same key, so they don't re-trigger sync;
@@ -119,16 +67,16 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     [calendars],
   )
 
-  // Engine path: no preview/mass-delete machinery — sync then fire
-  // CALDIR_CHANGED so the existing reload listeners refresh calendars/events.
-  const runEngineSync = useCallback(async () => {
+  const runSync = useCallback(async (allowMassDelete: string[] = []) => {
     if (isSyncingRef.current) return
     isSyncingRef.current = true
+    lastFullSyncRef.current = Date.now()
     setIsSyncing(true)
     setSyncError(null)
     try {
-      await rpc.engine.sync()
-      await emit(CALDIR_CHANGED, null)
+      const blocked = await syncActiveSource(allowMassDelete)
+      setPendingMassDelete(blocked.length > 0 ? blocked : null)
+      await emit(CALENDAR_DATA_CHANGED, null)
     } catch (e) {
       setSyncError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -137,165 +85,31 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const runSync = useCallback(
-    async (apply: boolean) => {
-      if (engineEnabledRef.current) return runEngineSync()
-      const calendarSlugs = calendarsRef.current
-        .filter((c) => c.provider !== null)
-        .map((c) => c.slug)
-      if (calendarSlugs.length === 0 || isSyncingRef.current) return
+  const requestSync = useCallback(() => runSync(), [runSync])
+  const syncNow = useCallback(() => runSync(), [runSync])
+  const syncCalendars = useCallback((_slugs: string[]) => runSync(), [runSync])
 
-      lastFullSyncRef.current = Date.now()
-      isSyncingRef.current = true
-      setIsChecking(true)
-      setSyncError(null)
-      // Seed every syncing calendar as "pending"; backend sync-progress events
-      // then advance each one through checking → checked/pulling/pushing → done.
-      setCalendarStatuses(
-        Object.fromEntries(calendarSlugs.map((slug) => [slug, { phase: "pending" as const }])),
-      )
-      try {
-        const previews = await rpc.caldir.sync_preview()
-        const withWork = previews.filter((p) => p.to_push_count > 0 || p.to_pull_count > 0)
-        setPendingPreviews(withWork)
-        setIsChecking(false)
-
-        if (!apply) {
-          isSyncingRef.current = false
-          return
-        }
-
-        const tripped = previews.filter((p) => p.to_push_delete_count >= MASS_DELETE_THRESHOLD)
-
-        if (withWork.length > 0) {
-          setIsSyncing(true)
-          await rpc.caldir.sync([])
-          setIsSyncing(false)
-        }
-
-        if (tripped.length > 0) {
-          setPendingMassDelete(tripped)
-          // Keep isSyncingRef true while the dialog is open so auto-syncs don't
-          // pile up. confirmMassDelete / cancelMassDelete release it.
-          // Leave pendingPreviews as-is so the count still reflects what's outstanding.
-          return
-        }
-
-        setPendingPreviews([])
-      } catch (e) {
-        setSyncError(e instanceof Error ? e.message : String(e))
-      }
-      isSyncingRef.current = false
-      setIsChecking(false)
-      setIsSyncing(false)
-    },
-    [runEngineSync],
-  )
-
-  const requestSync = useCallback(() => runSync(autoSyncEnabledRef.current), [runSync])
-  const syncNow = useCallback(() => runSync(true), [runSync])
-
-  // Targeted sync after a mutation: push/pull just the affected calendar(s).
-  // When auto-sync is off we instead run a full check so the pending-change
-  // counter still updates (the user applies changes manually).
-  const syncCalendars = useCallback(
-    async (slugs: string[]) => {
-      if (engineEnabledRef.current) return runEngineSync()
-      const unique = [...new Set(slugs.filter(Boolean))]
-      if (unique.length === 0) return
-      if (!autoSyncEnabledRef.current) {
-        void runSync(false)
-        return
-      }
-      if (isSyncingRef.current) return
-      isSyncingRef.current = true
-      setIsSyncing(true)
-      setSyncError(null)
-      setCalendarStatuses(
-        Object.fromEntries(unique.map((slug) => [slug, { phase: "pending" as const }])),
-      )
-      try {
-        for (const slug of unique) {
-          await rpc.caldir.sync_calendar(slug)
-        }
-      } catch (e) {
-        setSyncError(e instanceof Error ? e.message : String(e))
-      } finally {
-        isSyncingRef.current = false
-        setIsSyncing(false)
-      }
-    },
-    [runSync, runEngineSync],
-  )
-
+  // The user confirmed the held-back deletions: re-sync with those calendars
+  // allowed so the guard lets them through.
   const confirmMassDelete = useCallback(async () => {
-    const tripped = pendingMassDelete
-    if (tripped === null) return
-
+    const blocked = pendingMassDelete
+    if (blocked === null) return
     setPendingMassDelete(null)
-    setIsSyncing(true)
-    setSyncError(null)
-    try {
-      const slugs = tripped.map((t) => t.calendar_slug)
-      await rpc.caldir.sync(slugs)
-      setPendingPreviews((prev) => prev.filter((p) => !slugs.includes(p.calendar_slug)))
-    } catch (e) {
-      setSyncError(e instanceof Error ? e.message : String(e))
-    } finally {
-      isSyncingRef.current = false
-      setIsSyncing(false)
-    }
-  }, [pendingMassDelete])
+    await runSync(blocked.map((b) => b.calendar_slug))
+  }, [pendingMassDelete, runSync])
 
-  const discardMassDelete = useCallback(async () => {
-    const tripped = pendingMassDelete
-    if (tripped === null) return
-
-    setPendingMassDelete(null)
-    setIsSyncing(true)
-    setSyncError(null)
-    try {
-      const slugs = tripped.map((t) => t.calendar_slug)
-      await rpc.caldir.discard()
-      setPendingPreviews((prev) => prev.filter((p) => !slugs.includes(p.calendar_slug)))
-    } catch (e) {
-      setSyncError(e instanceof Error ? e.message : String(e))
-    } finally {
-      isSyncingRef.current = false
-      setIsSyncing(false)
-    }
-  }, [pendingMassDelete])
-
+  // "Not now": keep the local copies. The guard will ask again if the provider
+  // still omits those events on a later sync.
   const cancelMassDelete = useCallback(() => {
     setPendingMassDelete(null)
-    isSyncingRef.current = false
-  }, [])
-
-  // Mirror backend per-calendar sync progress into `calendarStatuses` so the
-  // reload status bubble can show what each account is doing live.
-  useEffect(() => {
-    const unlisten = listen<SyncProgressEvent>("sync-progress", ({ payload }) => {
-      setCalendarStatuses((prev) => ({
-        ...prev,
-        [payload.calendar_slug]: {
-          phase: payload.phase,
-          toPull: payload.to_pull ?? undefined,
-          toPush: payload.to_push ?? undefined,
-          error: payload.detail ?? undefined,
-        },
-      }))
-    })
-    return () => {
-      unlisten.then((fn) => fn())
-    }
   }, [])
 
   useEffect(() => {
     if (!settingsLoaded || !calendarKey) return
-    void runSync(autoSyncEnabled)
+    void runSync()
     // Keyed on the calendar *set*, not the array reference, so a content-only
-    // reload (CALDIR_CHANGED) doesn't kick off another sync.
-  }, [runSync, autoSyncEnabled, settingsLoaded, calendarKey])
+    // reload (CALENDAR_DATA_CHANGED) doesn't kick off another sync.
+  }, [runSync, settingsLoaded, calendarKey])
 
   // Refresh when the window regains focus, but throttled — otherwise routine
   // focus changes (closing a dialog, alt-tabbing) would re-run the whole sweep
@@ -306,13 +120,13 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const unlisten = getCurrentWindow().onFocusChanged(({ payload: focused }) => {
       if (focused && settingsLoaded && Date.now() - lastFullSyncRef.current > focusThrottleMs) {
-        void runSync(autoSyncEnabled)
+        void runSync()
       }
     })
     return () => {
       unlisten.then((fn) => fn())
     }
-  }, [runSync, autoSyncEnabled, settingsLoaded, focusThrottleMs])
+  }, [runSync, settingsLoaded, focusThrottleMs])
 
   // Gentle periodic refresh so calendars stay current even if the window is
   // never refocused and nothing is edited. Cadence is user-configurable
@@ -321,7 +135,9 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!settingsLoaded) return
     const periodMs = syncIntervalMinutes * 60_000
-    const id = setInterval(() => void runSync(autoSyncEnabledRef.current), periodMs)
+    const id = setInterval(() => {
+      if (autoSyncEnabledRef.current) void runSync()
+    }, periodMs)
     return () => clearInterval(id)
   }, [runSync, settingsLoaded, syncIntervalMinutes])
 
@@ -330,28 +146,20 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       requestSync,
       syncNow,
       syncCalendars,
-      isChecking,
       isSyncing,
       syncError,
-      pendingPreviews,
-      calendarStatuses,
       pendingMassDelete,
       confirmMassDelete,
-      discardMassDelete,
       cancelMassDelete,
     }),
     [
       requestSync,
       syncNow,
       syncCalendars,
-      isChecking,
       isSyncing,
       syncError,
-      pendingPreviews,
-      calendarStatuses,
       pendingMassDelete,
       confirmMassDelete,
-      discardMassDelete,
       cancelMassDelete,
     ],
   )

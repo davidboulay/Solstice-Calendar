@@ -190,7 +190,12 @@ pub fn check_and_notify(
     icon: Option<&Path>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let now = Utc::now();
-    let notifications_enabled = RencalConfig::load().notifications_enabled;
+    let config = RencalConfig::load();
+    let notifications_enabled = config.notifications_enabled;
+    let time_format = match config.time_format.as_str() {
+        "12h" => TimeFormat::H12,
+        _ => TimeFormat::H24,
+    };
 
     let cache_path = delivered_cache_path();
     let mut cache = cache_path
@@ -224,7 +229,7 @@ pub fn check_and_notify(
         notifier,
         notifications_enabled,
         icon,
-        TimeFormat::H24,
+        time_format,
     );
 
     log::debug!("fired={fired}");

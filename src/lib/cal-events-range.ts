@@ -18,7 +18,6 @@ export async function getCalendarEventsForRange(
   start: Date,
   end: Date,
 ): Promise<CalendarEvent[]> {
-  // Routes to the engine or caldir depending on the use_engine flag.
   const events = await listEventsRange(calendarSlugs, start, end)
   return events.map(rpcToCalendarEvent)
 }

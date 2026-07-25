@@ -1,10 +1,11 @@
 //! CalDAV discovery for iCloud: principal → calendar-home-set → calendars.
 //!
 //! iCloud (like RFC 6764) doesn't hand you calendar URLs directly. We:
-//!   1. PROPFIND the well-known root for `current-user-principal`,
-//!   2. PROPFIND the principal for `calendar-home-set`,
-//!   3. PROPFIND (Depth: 1) the home for each calendar collection —
-//!      display name, color, whether it holds VEVENTs, and its CTag.
+//! 1. PROPFIND the well-known root for `current-user-principal`,
+//! 2. PROPFIND the principal for `calendar-home-set`,
+//! 3. PROPFIND (Depth: 1) the home for each calendar collection —
+//!    display name, color, whether it holds VEVENTs, and its CTag.
+//!
 //! The XML parsing lives here and is unit-tested against representative iCloud
 //! payloads; the HTTP glue is thin and lives with the client.
 

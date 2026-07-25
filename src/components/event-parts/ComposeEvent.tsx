@@ -18,7 +18,6 @@ import { rpc } from "@/rpc"
 import { useCalendars } from "@/contexts/CalendarStateContext"
 import { useEventDraft } from "@/contexts/EventDraftContext"
 
-import { isEngineEnabled } from "@/lib/cal-source"
 import {
   addMinutes,
   DEFAULT_DURATION_MINS,
@@ -45,14 +44,8 @@ export const ComposeEventInner = ({
   onCancel?: () => void
 }) => {
   const { calendars } = useCalendars()
-  const {
-    draftEvent,
-    setDraftEvent,
-    draftReminders,
-    setDraftReminders,
-    createDraftEvent,
-    createDraftEventWithMeet,
-  } = useEventDraft()
+  const { draftEvent, setDraftEvent, draftReminders, setDraftReminders, createDraftEvent } =
+    useEventDraft()
   const [confirmCancelOpen, setConfirmCancelOpen] = useState(false)
   const [meetAvailable, setMeetAvailable] = useState(false)
 
@@ -81,48 +74,28 @@ export const ComposeEventInner = ({
   }, [calendarId, canCreateMeet])
 
   useEffect(() => {
-    if (isEngineEnabled()) {
-      // The engine mints Meet links for any connected Google account.
-      rpc.engine
-        .list_accounts()
-        .then((accts) => setMeetAvailable(accts.some((a) => a.provider === "google")))
-        .catch(() => setMeetAvailable(false))
-      return
-    }
-    rpc.caldir
-      .google_meet_status()
-      // Connected AND the Meet feature isn't disabled in Settings → Google Features.
-      .then((s) => setMeetAvailable(s.connected && s.meet_enabled))
-      .catch(() => setMeetAvailable(false))
+    // The engine mints Meet links for any connected Google account, gated by
+    // the Meet feature toggle in Settings → Google Features.
+    void (async () => {
+      try {
+        const [accts, status] = await Promise.all([
+          rpc.engine.list_accounts(),
+          rpc.google.meet_status(),
+        ])
+        setMeetAvailable(status.meet_enabled && accts.some((a) => a.provider === "google"))
+      } catch {
+        setMeetAvailable(false)
+      }
+    })()
   }, [])
 
   const onCreate = useCallback(async () => {
-    // Google Meet auto-create. On the engine, createDraftEvent carries the
-    // create_google_meet flag straight through to the Google client. On caldir,
-    // the Meet link is minted via a dedicated REST call, then synced in.
-    if (
-      draftEvent.createGoogleMeet &&
-      canCreateMeet &&
-      draftEvent.calendarId &&
-      !isEngineEnabled()
-    ) {
-      onBeforeCreate?.(draftEvent.start)
-      createDraftEventWithMeet()
-      onCreated()
-      return
-    }
-
+    // Google Meet auto-create: createDraftEvent carries the create_google_meet
+    // flag straight through to the Google client.
     onBeforeCreate?.(draftEvent.start)
     await createDraftEvent()
     onCreated()
-  }, [
-    draftEvent,
-    canCreateMeet,
-    createDraftEvent,
-    createDraftEventWithMeet,
-    onCreated,
-    onBeforeCreate,
-  ])
+  }, [draftEvent, canCreateMeet, createDraftEvent, onCreated, onBeforeCreate])
 
   // Anything worth confirming before discarding?
   const hasContent = !!(

@@ -1,15 +1,19 @@
-//! renCal-specific user preferences at ~/.config/rencal/config.toml.
+//! App-specific user preferences at ~/.config/rencal/config.toml.
 //!
 //! Lives in its own workspace crate so both the Tauri app and the standalone
-//! `rencal-notifierd` daemon (via `reminder-core`) can read/write the same
-//! file without dragging Tauri/taurpc into a long-lived systemd service.
+//! notifier daemon (via `reminder-core`) can read/write the same file without
+//! dragging Tauri/taurpc into a long-lived systemd service.
 
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-fn default_theme() -> String {
-    "cosmic-light".to_string()
+fn default_appearance() -> String {
+    "system".to_string()
+}
+
+fn default_time_format() -> String {
+    "24h".to_string()
 }
 
 fn default_notifications_enabled() -> bool {
@@ -26,8 +30,20 @@ fn default_true() -> bool {
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct RencalConfig {
-    #[serde(default = "default_theme")]
-    pub theme: String,
+    /// "light" | "dark" | "system" — which Solstice appearance the UI uses.
+    /// "system" follows the OS dark-mode setting live.
+    #[serde(default = "default_appearance")]
+    pub appearance: String,
+    /// "24h" | "12h" — how times render throughout the app and notifications.
+    #[serde(default = "default_time_format")]
+    pub time_format: String,
+    /// Minutes-before-start applied to newly created events when the user
+    /// hasn't picked reminders explicitly.
+    #[serde(default)]
+    pub default_reminders: Vec<i32>,
+    /// Calendar slug newly created events default to.
+    #[serde(default)]
+    pub default_calendar_slug: Option<String>,
     #[serde(default = "default_notifications_enabled")]
     pub notifications_enabled: bool,
     #[serde(default = "default_auto_sync_enabled")]
@@ -36,40 +52,31 @@ pub struct RencalConfig {
     /// tray instead of opening the window. Only affects autostart launches.
     #[serde(default = "default_true")]
     pub start_minimized: bool,
-    /// Google OAuth client (Desktop) used for creating Google Meet links via the
-    /// Calendar REST API. The user supplies their own client; the refresh token
-    /// is obtained via a one-time consent. All optional (feature is off until set).
-    #[serde(default)]
-    pub google_meet_client_id: Option<String>,
-    #[serde(default)]
-    pub google_meet_client_secret: Option<String>,
+    /// Refresh token for the app-level Google connection (Meet links + contact
+    /// autocomplete). Engine accounts hold their own tokens; this one remains as
+    /// a fallback for contacts when no engine Google account exists.
     #[serde(default)]
     pub google_meet_refresh_token: Option<String>,
-    /// Per-feature toggles for the connected Google account (both on by default).
+    /// Per-feature toggles for Google integrations (both on by default).
     #[serde(default = "default_true")]
     pub google_meet_enabled: bool,
     #[serde(default = "default_true")]
     pub google_contacts_enabled: bool,
-    /// Flag-gated cutover: when true, the app reads/syncs through the new native
-    /// engine (engine/*) instead of caldir. Default ON as of the engine cutover;
-    /// fully reversible via Settings (caldir remains as a fallback).
-    #[serde(default = "default_true")]
-    pub use_engine: bool,
 }
 
 impl Default for RencalConfig {
     fn default() -> Self {
         Self {
-            theme: default_theme(),
+            appearance: default_appearance(),
+            time_format: default_time_format(),
+            default_reminders: Vec::new(),
+            default_calendar_slug: None,
             notifications_enabled: default_notifications_enabled(),
             auto_sync_enabled: default_auto_sync_enabled(),
             start_minimized: true,
-            google_meet_client_id: None,
-            google_meet_client_secret: None,
             google_meet_refresh_token: None,
             google_meet_enabled: true,
             google_contacts_enabled: true,
-            use_engine: true,
         }
     }
 }
@@ -87,7 +94,8 @@ impl RencalConfig {
     }
 
     /// Infallible by design: missing or malformed file falls back to defaults
-    /// so callers don't need an error path on every read.
+    /// so callers don't need an error path on every read. Unknown keys from
+    /// older versions (theme, use_engine, …) are ignored.
     pub fn load() -> Self {
         let Ok(path) = Self::config_path() else {
             return Self::default();

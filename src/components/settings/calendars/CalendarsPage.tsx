@@ -20,12 +20,11 @@ import {
 import { Input } from "@/components/ui/input"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
-import { Calendar } from "@/rpc/bindings"
-
 import { useCalendars } from "@/contexts/CalendarStateContext"
 import { useSettings } from "@/contexts/SettingsContext"
 
 import { useCalendarReorder } from "@/hooks/useCalendarReorder"
+import type { Calendar } from "@/lib/cal-source"
 import { getProviderDisplayName } from "@/lib/providers"
 import { cn } from "@/lib/utils"
 

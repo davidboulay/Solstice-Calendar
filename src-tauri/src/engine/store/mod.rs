@@ -55,10 +55,20 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS events_by_range ON events (calendar_id, start_ms, end_ms);
 
 CREATE TABLE IF NOT EXISTS sync_state (
-    calendar_id    TEXT PRIMARY KEY REFERENCES calendars(id) ON DELETE CASCADE,
-    sync_token     TEXT,
-    ctag           TEXT,
-    last_synced_ms INTEGER
+    calendar_id      TEXT PRIMARY KEY REFERENCES calendars(id) ON DELETE CASCADE,
+    sync_token       TEXT,
+    ctag             TEXT,
+    last_synced_ms   INTEGER,
+    last_full_sync_ms INTEGER
+);
+
+-- The authoritative ICS for a recurring event on a LOCAL calendar (no remote
+-- holds it for us). Occurrence rows in `events` are expanded from this.
+CREATE TABLE IF NOT EXISTS local_masters (
+    calendar_id TEXT NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
+    uid         TEXT NOT NULL,
+    ics         TEXT NOT NULL,
+    PRIMARY KEY (calendar_id, uid)
 );
 
 CREATE TABLE IF NOT EXISTS outbox (
@@ -83,6 +93,7 @@ fn migrate(conn: &Connection) {
         "ALTER TABLE calendars ADD COLUMN default_reminders TEXT NOT NULL DEFAULT '[]'",
         [],
     );
+    let _ = conn.execute("ALTER TABLE sync_state ADD COLUMN last_full_sync_ms INTEGER", []);
 
     // Versioned one-time backfills. Bump TARGET and add an arm when the stored
     // event shape changes in a way that needs a full re-fetch.
@@ -129,13 +140,14 @@ impl Store {
     // --- accounts --------------------------------------------------------
 
     pub fn upsert_account(&self, account: &Account, created_at_ms: i64) -> Result<()> {
+        // On reconnect, keep the stored display_name: it may be a custom label
+        // the user chose (rename_account), which a re-auth must not clobber.
         self.lock().execute(
             "INSERT INTO accounts (id, provider, email, display_name, created_at_ms)
              VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT(id) DO UPDATE SET
                provider = excluded.provider,
-               email = excluded.email,
-               display_name = excluded.display_name",
+               email = excluded.email",
             params![
                 account.id.0,
                 provider_str(account.provider),
@@ -143,6 +155,15 @@ impl Store {
                 account.display_name,
                 created_at_ms,
             ],
+        )?;
+        Ok(())
+    }
+
+    /// Set a user-chosen label on an account (shown in the sidebar and settings).
+    pub fn rename_account(&self, id: &AccountId, display_name: &str) -> Result<()> {
+        self.lock().execute(
+            "UPDATE accounts SET display_name = ?2 WHERE id = ?1",
+            params![id.0, display_name],
         )?;
         Ok(())
     }
@@ -224,6 +245,13 @@ impl Store {
             "UPDATE calendars SET selected = ?2 WHERE id = ?1",
             params![id.0, selected as i64],
         )?;
+        Ok(())
+    }
+
+    /// Remove one calendar (events/sync state/outbox/local masters cascade).
+    pub fn remove_calendar(&self, id: &CalendarId) -> Result<()> {
+        self.lock()
+            .execute("DELETE FROM calendars WHERE id = ?1", params![id.0])?;
         Ok(())
     }
 
@@ -347,19 +375,41 @@ impl Store {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
+    /// One event row, if present. `recurrence_id: None` matches the base row
+    /// (empty recurrence_id).
+    pub fn get_event(
+        &self,
+        cal: &CalendarId,
+        uid: &str,
+        recurrence_id: Option<&str>,
+    ) -> Result<Option<EventRecord>> {
+        let conn = self.lock();
+        let rec = conn
+            .query_row(
+                "SELECT calendar_id, uid, recurrence_id, etag, updated_ms, start_ms, end_ms, status, payload
+                 FROM events WHERE calendar_id = ?1 AND uid = ?2 AND recurrence_id = ?3",
+                params![cal.0, uid, recurrence_id.unwrap_or("")],
+                row_to_event,
+            )
+            .optional()?;
+        Ok(rec)
+    }
+
     // --- sync state ------------------------------------------------------
 
     pub fn sync_state(&self, cal: &CalendarId) -> Result<SyncState> {
         let conn = self.lock();
         let state = conn
             .query_row(
-                "SELECT sync_token, ctag, last_synced_ms FROM sync_state WHERE calendar_id = ?1",
+                "SELECT sync_token, ctag, last_synced_ms, last_full_sync_ms
+                 FROM sync_state WHERE calendar_id = ?1",
                 params![cal.0],
                 |r| {
                     Ok(SyncState {
                         sync_token: r.get(0)?,
                         ctag: r.get(1)?,
                         last_synced_ms: r.get(2)?,
+                        last_full_sync_ms: r.get(3)?,
                     })
                 },
             )
@@ -369,13 +419,51 @@ impl Store {
 
     pub fn put_sync_state(&self, cal: &CalendarId, state: &SyncState) -> Result<()> {
         self.lock().execute(
-            "INSERT INTO sync_state (calendar_id, sync_token, ctag, last_synced_ms)
-             VALUES (?1, ?2, ?3, ?4)
+            "INSERT INTO sync_state (calendar_id, sync_token, ctag, last_synced_ms, last_full_sync_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT(calendar_id) DO UPDATE SET
                sync_token = excluded.sync_token,
                ctag = excluded.ctag,
-               last_synced_ms = excluded.last_synced_ms",
-            params![cal.0, state.sync_token, state.ctag, state.last_synced_ms],
+               last_synced_ms = excluded.last_synced_ms,
+               last_full_sync_ms = excluded.last_full_sync_ms",
+            params![
+                cal.0,
+                state.sync_token,
+                state.ctag,
+                state.last_synced_ms,
+                state.last_full_sync_ms
+            ],
+        )?;
+        Ok(())
+    }
+
+    // --- local recurring masters ------------------------------------------
+
+    pub fn put_local_master(&self, cal: &CalendarId, uid: &str, ics: &str) -> Result<()> {
+        self.lock().execute(
+            "INSERT INTO local_masters (calendar_id, uid, ics) VALUES (?1, ?2, ?3)
+             ON CONFLICT(calendar_id, uid) DO UPDATE SET ics = excluded.ics",
+            params![cal.0, uid, ics],
+        )?;
+        Ok(())
+    }
+
+    pub fn local_master(&self, cal: &CalendarId, uid: &str) -> Result<Option<String>> {
+        let conn = self.lock();
+        let ics = conn
+            .query_row(
+                "SELECT ics FROM local_masters WHERE calendar_id = ?1 AND uid = ?2",
+                params![cal.0, uid],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(ics)
+    }
+
+    pub fn delete_local_master(&self, cal: &CalendarId, uid: &str) -> Result<()> {
+        self.lock().execute(
+            "DELETE FROM local_masters WHERE calendar_id = ?1 AND uid = ?2",
+            params![cal.0, uid],
         )?;
         Ok(())
     }
@@ -469,11 +557,13 @@ fn provider_str(p: Provider) -> &'static str {
     match p {
         Provider::Google => "google",
         Provider::ICloud => "icloud",
+        Provider::Local => "local",
     }
 }
 fn provider_from_str(s: &str) -> Provider {
     match s {
         "icloud" => Provider::ICloud,
+        "local" => Provider::Local,
         _ => Provider::Google,
     }
 }

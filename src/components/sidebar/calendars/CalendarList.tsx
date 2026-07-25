@@ -9,11 +9,10 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu"
 
-import type { Calendar } from "@/rpc/bindings"
-
 import { useCalendars } from "@/contexts/CalendarStateContext"
 
 import { useCalendarReorder } from "@/hooks/useCalendarReorder"
+import type { Calendar } from "@/lib/cal-source"
 import { getCalendarColor } from "@/lib/calendar-styles"
 import { cn } from "@/lib/utils"
 
@@ -49,7 +48,6 @@ export function CalendarList() {
     toggleCalendarVisibility,
     isolatedSlug,
     toggleIsolate,
-    accountNameOverrides,
     sidebarHiddenSlugs,
     removeFromSidebar,
     reorderCalendars,
@@ -132,7 +130,7 @@ export function CalendarList() {
                   )}
                 />
                 <span className="truncate">
-                  {accountNameOverrides[account] ?? cals[0]?.email ?? account}
+                  {cals[0]?.account_name || cals[0]?.email || account}
                 </span>
               </button>
             )}

@@ -2,15 +2,20 @@ use rencal_config::RencalConfig;
 use tauri::{AppHandle, Runtime};
 use tauri_plugin_autostart::ManagerExt;
 
+use crate::routes::types::TimeFormat;
 use crate::routes::TauResult;
 
-// `get_theme` returns `Some(theme)` if the config file exists, `None` if it
-// has never been written. The frontend uses the `None` case to migrate a
-// pre-existing `localStorage["theme"]` value up to TOML on first run.
 #[taurpc::procedures(path = "config", export_to = "../src/rpc/bindings.ts")]
 pub trait ConfigApi {
-    async fn get_theme() -> TauResult<Option<String>>;
-    async fn set_theme(theme: String) -> TauResult<()>;
+    // "light" | "dark" | "system" — the Solstice appearance.
+    async fn get_appearance() -> TauResult<String>;
+    async fn set_appearance(appearance: String) -> TauResult<()>;
+    async fn get_time_format() -> TauResult<TimeFormat>;
+    async fn set_time_format(format: TimeFormat) -> TauResult<()>;
+    async fn get_default_reminders() -> TauResult<Vec<i32>>;
+    async fn set_default_reminders(minutes: Vec<i32>) -> TauResult<()>;
+    async fn get_default_calendar() -> TauResult<Option<String>>;
+    async fn set_default_calendar(calendar_slug: Option<String>) -> TauResult<()>;
     async fn get_notifications_enabled() -> TauResult<bool>;
     async fn set_notifications_enabled(enabled: bool) -> TauResult<()>;
     async fn get_auto_sync_enabled() -> TauResult<bool>;
@@ -29,16 +34,53 @@ pub struct ConfigApiImpl;
 
 #[taurpc::resolvers]
 impl ConfigApi for ConfigApiImpl {
-    async fn get_theme(self) -> TauResult<Option<String>> {
-        if !RencalConfig::exists() {
-            return Ok(None);
-        }
-        Ok(Some(RencalConfig::load().theme))
+    async fn get_appearance(self) -> TauResult<String> {
+        Ok(RencalConfig::load().appearance)
     }
 
-    async fn set_theme(self, theme: String) -> TauResult<()> {
+    async fn set_appearance(self, appearance: String) -> TauResult<()> {
+        if !matches!(appearance.as_str(), "light" | "dark" | "system") {
+            return Err(format!("invalid appearance: {appearance}"));
+        }
         let mut config = RencalConfig::load();
-        config.theme = theme;
+        config.appearance = appearance;
+        config.save()
+    }
+
+    async fn get_time_format(self) -> TauResult<TimeFormat> {
+        Ok(match RencalConfig::load().time_format.as_str() {
+            "12h" => TimeFormat::H12,
+            _ => TimeFormat::H24,
+        })
+    }
+
+    async fn set_time_format(self, format: TimeFormat) -> TauResult<()> {
+        let mut config = RencalConfig::load();
+        config.time_format = match format {
+            TimeFormat::H12 => "12h",
+            TimeFormat::H24 => "24h",
+        }
+        .to_string();
+        config.save()
+    }
+
+    async fn get_default_reminders(self) -> TauResult<Vec<i32>> {
+        Ok(RencalConfig::load().default_reminders)
+    }
+
+    async fn set_default_reminders(self, minutes: Vec<i32>) -> TauResult<()> {
+        let mut config = RencalConfig::load();
+        config.default_reminders = minutes;
+        config.save()
+    }
+
+    async fn get_default_calendar(self) -> TauResult<Option<String>> {
+        Ok(RencalConfig::load().default_calendar_slug)
+    }
+
+    async fn set_default_calendar(self, calendar_slug: Option<String>) -> TauResult<()> {
+        let mut config = RencalConfig::load();
+        config.default_calendar_slug = calendar_slug.filter(|s| !s.trim().is_empty());
         config.save()
     }
 

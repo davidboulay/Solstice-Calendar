@@ -3,9 +3,9 @@
 
 @import "./animations.css";
 
-/* Themes */
-@import "./themes/cosmic-light.css";
-@import "./themes/cosmic-generated.css";
+/* The two Solstice appearances (Settings → Appearance picks light/dark/system). */
+@import "./themes/solstice-day.css";
+@import "./themes/solstice-night.css";
 
 @font-face {
   font-family: "Geist Mono";
@@ -24,47 +24,58 @@
   --breakpoint-xs: 380px;
 }
 
-/* Default theme (ren). Applied to :root so other themes inherit any primitives
-   they don't override, and to [data-theme="ren"] so a scoped subtree (e.g.
-   the theme preview tile) resolves to ren even when body uses a different
-   theme. */
-:root,
-[data-theme="ren"] {
-  --font-heading: var(--mono);
-  --font-button: var(--mono);
-  --font-numerical: var(--mono);
+/* Defaults on :root mirror Solstice Day, so anything rendered before the
+   theme attribute lands (or a subtree without one) resolves sensibly. The
+   flash-prevention script in index.html sets body[data-theme] immediately. */
+:root {
+  --font-heading: var(--sans);
+  --font-button: var(--sans);
+  --font-numerical: var(--sans);
 
-  --font-heading-transform: uppercase;
-  --font-button-transform: uppercase;
-  --font-numerical-transform: uppercase;
+  --font-heading-transform: none;
+  --font-button-transform: none;
+  --font-numerical-transform: none;
 
-  --radius-base: 0;
-  --radius-circle: 0;
-  --control-height: 34px;
+  --radius-base: 6px;
+  --radius-circle: 50%;
+  --control-height: 30px;
 
-  --background: #131313;
-  --foreground: white;
-  --muted: rgba(255, 255, 255, 0.5);
+  --background: #f6f4f1;
+  --foreground: #2b2318;
+  --muted: #8a8073;
 
-  --primary: #f56313;
+  --primary: #2b2318;
+  --primary-foreground: #f6f4f1;
 
-  --today: #3a93ff;
-  --highlight: #ff610b; /* year */
+  --today: #b0392a;
+  --highlight: #bbaa95;
 
   --ring: oklch(0.552 0.016 285.938);
 
-  --success: #4caf50;
-  --warning: #fd8742;
-  --error: #e25252;
+  --success: #4c8055;
+  --warning: #93803a;
+  --error: #b0392a;
 
-  --hover-tint: white;
+  --hover-tint: #2b2318;
   --hover-mix: 5%;
 
-  --tab-gap: 0;
+  --divider: #e9e4dd;
+  --border-button: #ded7ce;
+
+  --tab-gap: 2px;
   --tab-list-shadow: none;
+
+  --surface-sidebar: #f1ede8;
+  --surface-toolbar: #efebe6;
+  --surface-grid: #fbfaf8;
+  --surface-today: #ede7dc;
+  --surface-track: #e4ded6;
+  --text-faint: #b6ab9b;
 }
 
-/* variables computed from other variables */
+/* Variables computed from other variables. Tokens the theme files set
+   explicitly (--divider, --primary-foreground, --tab-list-shadow) are NOT
+   re-derived here — same-specificity source order would let this block win. */
 body {
   --hover: color-mix(in srgb, var(--hover-tint) var(--hover-mix), transparent);
   --secondary: var(--hover);
@@ -73,8 +84,6 @@ body {
   --accent: color-mix(in srgb, var(--hover-tint) var(--hover-mix), var(--secondary-hover));
   --weekend: var(--hover);
 
-  --divider: color-mix(in srgb, var(--hover-tint) var(--hover-mix), var(--secondary-hover));
-
   /* same as hover, but solid color: */
   --card: color-mix(in srgb, var(--hover-tint) var(--hover-mix), var(--background));
 
@@ -82,14 +91,11 @@ body {
   --input: color-mix(in srgb, var(--hover-tint) var(--hover-mix), var(--divider));
 
   --primary-hover: color-mix(in srgb, white var(--hover-mix), var(--primary));
-  --primary-foreground: var(--background);
 
   --popover: var(--card);
   --popover-foreground: var(--foreground);
 
   --destructive: var(--error);
-
-  --tab-list-shadow: inset 0 0 0 1px var(--secondary);
 }
 
 @theme inline {
@@ -125,6 +131,15 @@ body {
 
   --color-ring: var(--ring);
   --color-highlight: var(--highlight);
+
+  /* Solstice surfaces (design handoff §1) */
+  --color-surface-sidebar: var(--surface-sidebar);
+  --color-surface-toolbar: var(--surface-toolbar);
+  --color-surface-grid: var(--surface-grid);
+  --color-surface-today: var(--surface-today);
+  --color-surface-track: var(--surface-track);
+  --color-faint: var(--text-faint);
+  --color-border-button: var(--border-button);
 
   /* Attendee status */
   --color-success: var(--success);

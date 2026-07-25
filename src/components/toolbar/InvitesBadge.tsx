@@ -50,7 +50,7 @@ export function InvitesBadge({ persistent = false }: { persistent?: boolean }) {
     try {
       // Responding from the invites list applies to the whole invitation
       // (the series for a recurring event).
-      await rsvpActiveSource(invite.calendar_slug, invite.id, response, "all")
+      await rsvpActiveSource(invite.calendar_slug, invite.id, response)
       void syncCalendars([invite.calendar_slug])
     } catch (e) {
       console.error("RSVP failed:", e)

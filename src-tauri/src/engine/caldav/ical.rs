@@ -66,10 +66,10 @@ pub fn parse_vevents(ics: &str) -> Vec<VEvent> {
         match (name.as_str(), value.as_str()) {
             ("BEGIN", "VEVENT") => cur = Some(VEvent::default()),
             ("END", "VEVENT") => {
-                if let Some(ev) = cur.take() {
-                    if !ev.uid.is_empty() {
-                        events.push(ev);
-                    }
+                if let Some(ev) = cur.take()
+                    && !ev.uid.is_empty()
+                {
+                    events.push(ev);
                 }
             }
             ("BEGIN", _) if cur.is_some() => depth_other += 1,
@@ -78,12 +78,11 @@ pub fn parse_vevents(ics: &str) -> Vec<VEvent> {
                 if depth_other > 0 {
                     // Inside a VALARM (or other sub-component): capture the alarm
                     // offset so it becomes an event reminder; ignore the rest.
-                    if name == "TRIGGER" {
-                        if let (Some(ev), Some(mins)) =
+                    if name == "TRIGGER"
+                        && let (Some(ev), Some(mins)) =
                             (cur.as_mut(), parse_trigger_minutes(&value))
-                        {
-                            ev.reminders.push(mins);
-                        }
+                    {
+                        ev.reminders.push(mins);
                     }
                     continue;
                 }
@@ -130,9 +129,17 @@ pub fn to_record(ev: &VEvent, cal: &CalendarId) -> Option<EventRecord> {
                     })
                 })
                 .collect();
+            // iCloud has no separate event id; the UID is the resource handle.
+            // A single overridden instance gets a composite "<uid>#<rid>" id so
+            // every occurrence the UI sees is individually addressable (the
+            // engine splits it back apart; see engine::split_occurrence_id).
+            let (payload_id, recurring) = match ev.recurrence_id.as_ref() {
+                Some(rid) => (format!("{}#{}", ev.uid, rid.raw), Some(ev.uid.as_str())),
+                None => (ev.uid.clone(), None),
+            };
             normalized_payload(
-                &ev.uid, // iCloud has no separate event id; the UID is the handle
-                None,
+                &payload_id,
+                recurring,
                 ev.summary.as_deref(),
                 ev.description.as_deref(),
                 ev.location.as_deref(),
@@ -255,10 +262,10 @@ fn replace_partstat(line: &str, partstat: &str) -> String {
 /// parameter; a plain `mailto:` value is the common case elsewhere. Prefer the
 /// EMAIL parameter, then strip a `mailto:` value.
 fn caladdress_email(params: &[(String, String)], value: &str) -> String {
-    if let Some(email) = param(params, "EMAIL") {
-        if !email.trim().is_empty() {
-            return strip_mailto(&email);
-        }
+    if let Some(email) = param(params, "EMAIL")
+        && !email.trim().is_empty()
+    {
+        return strip_mailto(&email);
     }
     strip_mailto(value)
 }
@@ -267,23 +274,26 @@ fn caladdress_email(params: &[(String, String)], value: &str) -> String {
 
 /// Unfold RFC 5545 continuation lines (a line beginning with space/tab is a
 /// continuation of the previous one).
-fn unfold(ics: &str) -> Vec<String> {
+pub(crate) fn unfold(ics: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for raw in ics.split('\n') {
         let line = raw.strip_suffix('\r').unwrap_or(raw);
-        if line.starts_with(' ') || line.starts_with('\t') {
-            if let Some(last) = out.last_mut() {
-                last.push_str(&line[1..]);
-                continue;
-            }
+        if (line.starts_with(' ') || line.starts_with('\t'))
+            && let Some(last) = out.last_mut()
+        {
+            last.push_str(&line[1..]);
+            continue;
         }
         out.push(line.to_string());
     }
     out
 }
 
+/// A property's parameters: (name, value) pairs.
+type Params = Vec<(String, String)>;
+
 /// Split `NAME;PARAM=VAL;PARAM2=VAL2:VALUE` into (name, params, value).
-fn parse_line(line: &str) -> Option<(String, Vec<(String, String)>, String)> {
+fn parse_line(line: &str) -> Option<(String, Params, String)> {
     let colon = find_value_colon(line)?;
     let (head, value) = (&line[..colon], &line[colon + 1..]);
     let mut parts = head.split(';');

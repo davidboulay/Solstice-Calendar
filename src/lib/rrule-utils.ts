@@ -43,7 +43,7 @@ export function recurrenceToRRuleSet(recurrence: Recurrence): RRuleSet {
 }
 
 /**
- * Strip the "RRULE:" prefix that rrule.js adds, since caldir
+ * Strip the "RRULE:" prefix that rrule.js adds, since the backend
  * expects just the value (e.g. "FREQ=WEEKLY;BYDAY=MO").
  */
 function stripRRulePrefix(s: string): string {

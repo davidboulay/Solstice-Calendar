@@ -11,11 +11,12 @@ import { ReminderSelect } from "@/components/event-parts/inputs/ReminderSelect"
 import { RepeatSelect } from "@/components/event-parts/inputs/RepeatSelect"
 import { Textarea } from "@/components/ui/textarea"
 
-import type { Calendar, EventAttendee, ResponseStatus } from "@/rpc/bindings"
+import type { EventAttendee, ResponseStatus } from "@/rpc/bindings"
 
 import { useCalendars } from "@/contexts/CalendarStateContext"
 import { useSettings } from "@/contexts/SettingsContext"
 
+import type { Calendar } from "@/lib/cal-source"
 import { formatTimeInZone, getZoneAbbr, type EventTime } from "@/lib/event-time"
 import { isRoomAttendee } from "@/lib/event-utils"
 import { cn } from "@/lib/utils"

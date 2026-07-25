@@ -1,25 +1,19 @@
-mod caldir_watcher;
 pub mod engine;
-mod event_cache;
 mod google_meet;
 #[cfg(target_os = "linux")]
 mod linux_reminders;
 mod notifications;
 mod oauth;
-mod omarchy;
 mod routes;
 #[cfg(target_os = "linux")]
 mod single_instance;
 mod tray;
 mod updater;
 
-use routes::caldir::{CaldirApi, CaldirApiImpl};
 use routes::config::{ConfigApi, ConfigApiImpl};
 use routes::engine::{EngineApi, EngineApiImpl};
-use routes::omarchy::{OmarchyApi, OmarchyApiImpl};
+use routes::google::{GoogleApi, GoogleApiImpl};
 use routes::platform::{PlatformApi, PlatformApiImpl, needs_native_decorations};
-use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use tauri::{Emitter, Manager};
 use taurpc::Router;
 
@@ -41,75 +35,13 @@ fn open_event_token() -> Option<String> {
 const MIN_WINDOW_WIDTH: f64 = 300.0;
 const MIN_WINDOW_HEIGHT: f64 = 600.0;
 
-static BUNDLED_PROVIDERS_DIR: OnceLock<PathBuf> = OnceLock::new();
-
-/// Directory of the providers bundled with this build, resolved at startup.
-pub fn bundled_providers_dir() -> Option<&'static Path> {
-    BUNDLED_PROVIDERS_DIR.get().map(PathBuf::as_path)
-}
-
 /// Creates the taurpc router. Exposed for type generation.
 pub fn create_router() -> Router<tauri::Wry> {
     Router::new()
-        .merge(CaldirApiImpl.into_handler())
-        .merge(OmarchyApiImpl.into_handler())
         .merge(PlatformApiImpl.into_handler())
         .merge(ConfigApiImpl.into_handler())
+        .merge(GoogleApiImpl.into_handler())
         .merge(EngineApiImpl.into_handler())
-}
-
-/// Resolve the bundled providers directory and remember it for `load_caldir`.
-fn setup_bundled_providers(app: &tauri::App) {
-    let providers_dir = if cfg!(debug_assertions) {
-        // In dev mode, Tauri doesn't copy resources — use the build output directly.
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("providers")
-    } else {
-        app.path()
-            .resolve("providers", tauri::path::BaseDirectory::Resource)
-            .expect("failed to resolve bundled providers directory")
-    };
-
-    // Ensure bundled binaries are executable (unix only).
-    #[cfg(unix)]
-    if let Ok(entries) = std::fs::read_dir(&providers_dir) {
-        use std::os::unix::fs::PermissionsExt;
-        for entry in entries.flatten() {
-            if let Ok(metadata) = entry.metadata() {
-                let mut perms = metadata.permissions();
-                perms.set_mode(perms.mode() | 0o111);
-                let _ = std::fs::set_permissions(entry.path(), perms);
-            }
-        }
-    }
-
-    let _ = BUNDLED_PROVIDERS_DIR.set(providers_dir);
-}
-
-/// On a fresh install, default the calendar store to an app-owned data folder
-/// (the platform per-user data dir, e.g. `~/.local/share/CosmiCal/calendars`)
-/// instead of caldir's visible `~/caldir`. Runs only when caldir has never been
-/// configured (no config file yet) — existing setups are left untouched, and
-/// the location remains overridable in Settings → General.
-fn init_default_data_dir() {
-    let Some(config_dir) = dirs::config_dir() else {
-        return;
-    };
-    // caldir writes its config here on first use; presence means an existing setup.
-    if config_dir.join("caldir").join("config.toml").exists() {
-        return;
-    }
-    let Some(data_dir) = dirs::data_dir() else {
-        return;
-    };
-    let calendars_dir = data_dir.join("CosmiCal").join("calendars");
-    if std::fs::create_dir_all(&calendars_dir).is_err() {
-        return;
-    }
-    if let Ok(mut caldir) = caldir_core::Caldir::load() {
-        let mut config = caldir.config().clone();
-        config.set_data_dir(calendars_dir);
-        let _ = caldir.save_config(config);
-    }
 }
 
 fn spawn_reminder_loop_if_needed(app: &tauri::App) {
@@ -201,12 +133,6 @@ pub async fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
-            // Pick an app-owned calendar store on first run (before any sync).
-            init_default_data_dir();
-
-            // Bundle default providers (google, icloud, caldav...)
-            setup_bundled_providers(app);
-
             // Enable systemd notifications:
             #[cfg(target_os = "linux")]
             {
@@ -220,7 +146,7 @@ pub async fn run() {
                         let _ = window.set_focus();
                     }
                 };
-                let focus_window2 = focus_window.clone();
+                let focus_window2 = focus_window;
                 single_instance::spawn_listener(
                     &mut instance_guard,
                     move || focus_window(&focus_handle),
@@ -241,12 +167,6 @@ pub async fn run() {
             }
 
             spawn_reminder_loop_if_needed(app);
-
-            // Handle changing Omarchy theme:
-            tokio::spawn(omarchy::run_watcher(app.handle().clone()));
-
-            // Handle caldir file changes:
-            tokio::spawn(caldir_watcher::run_watcher(app.handle().clone()));
 
             // System-tray icon showing today's date + a pending-notification dot.
             {
@@ -293,12 +213,11 @@ pub async fn run() {
                             button_state: tauri::tray::MouseButtonState::Up,
                             ..
                         } = event
+                            && let Some(w) = tray.app_handle().get_webview_window("main")
                         {
-                            if let Some(w) = tray.app_handle().get_webview_window("main") {
-                                let _ = w.unminimize();
-                                let _ = w.show();
-                                let _ = w.set_focus();
-                            }
+                            let _ = w.unminimize();
+                            let _ = w.show();
+                            let _ = w.set_focus();
                         }
                     })
                     .build(app)
@@ -306,7 +225,7 @@ pub async fn run() {
                     Ok(_) => log::info!("Tray icon created"),
                     Err(e) => log::error!("Failed to create tray icon: {e}"),
                 }
-                tray::init(&app.handle());
+                tray::init(app.handle());
                 // Keep the day number current (also rolls over at midnight).
                 let h = app.handle().clone();
                 tokio::spawn(async move {

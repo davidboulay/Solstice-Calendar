@@ -23,7 +23,9 @@ pub struct EngineEvent {
     pub reminders: Vec<i32>,
     /// The user declined this event → suppress its reminder.
     pub declined: bool,
-    /// Video-call link, if any (used by the "meeting starting" overlay).
+    /// Video-call link, if any. Part of the row shape; the daemon itself
+    /// doesn't read it (the app's Meet overlay path does its own query).
+    #[allow(dead_code)]
     pub conference_url: Option<String>,
 }
 

@@ -5,7 +5,6 @@ import { rpc } from "@/rpc"
 import type { TimeFormat } from "@/rpc/bindings"
 import {
   AUTO_SYNC_ENABLED_CHANGED,
-  CALENDAR_DIR_CHANGED,
   DEFAULT_CALENDAR_CHANGED,
   DEFAULT_REMINDERS_CHANGED,
   EXTRA_TIMEZONES_CHANGED,
@@ -15,8 +14,6 @@ import {
   TIME_FORMAT_CHANGED,
   WEATHER_SETTINGS_CHANGED,
 } from "@/rpc/events"
-
-import { isEngineEnabled, setEngineEnabledLocal } from "@/lib/cal-source"
 
 // Up to two additional timezones shown alongside the local zone in the week
 // view gutter and event details. Persisted in localStorage (no backend), kept
@@ -88,10 +85,6 @@ function loadWeatherAuto(): boolean {
 const AUTO_UPDATE_KEY = "autoUpdate"
 const AUTO_UPDATE_ENABLED_CHANGED = "auto-update-enabled-changed"
 
-/** Fired when the use-engine flag flips; windows reload to re-read from the new
- * data source. */
-export const USE_ENGINE_CHANGED = "use-engine-changed"
-
 function loadAutoUpdate(): boolean {
   return localStorage.getItem(AUTO_UPDATE_KEY) !== "false"
 }
@@ -139,8 +132,6 @@ interface SettingsContextType {
   setDefaultReminders: (mins: number[]) => Promise<void>
   defaultCalendar: string | null
   setDefaultCalendar: (slug: string | null) => Promise<void>
-  calendarDir: string
-  setCalendarDir: (path: string) => Promise<void>
   notificationsEnabled: boolean
   setNotificationsEnabled: (enabled: boolean) => Promise<void>
   autoSyncEnabled: boolean
@@ -168,9 +159,6 @@ interface SettingsContextType {
   /** Minutes between automatic background polls for incoming changes. */
   syncIntervalMinutes: number
   setSyncIntervalMinutes: (minutes: number) => Promise<void>
-  /** Beta: read/sync through the new native engine instead of caldir. */
-  engineEnabled: boolean
-  setEngineEnabled: (enabled: boolean) => Promise<void>
   reloadSettings: () => Promise<void>
   // False until persisted settings load, so startup consumers don't act on defaults.
   settingsLoaded: boolean
@@ -186,7 +174,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [timeFormat, setTimeFormatState] = useState<TimeFormat>("24h")
   const [defaultReminders, setDefaultRemindersState] = useState<number[]>([])
   const [defaultCalendar, setDefaultCalendarState] = useState<string | null>(null)
-  const [calendarDir, setCalendarDirState] = useState<string>("")
   const [notificationsEnabled, setNotificationsEnabledState] = useState<boolean>(true)
   const [autoSyncEnabled, setAutoSyncEnabledState] = useState<boolean>(true)
   const [startAtLogin, setStartAtLoginState] = useState<boolean>(false)
@@ -202,32 +189,23 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [allDayVisibleCount, setAllDayVisibleCountState] = useState<number>(loadAllDayVisibleCount)
   const [syncIntervalMinutes, setSyncIntervalMinutesState] =
     useState<number>(loadSyncIntervalMinutes)
-  const [engineEnabled, setEngineEnabledState] = useState<boolean>(isEngineEnabled)
   const [settingsLoaded, setSettingsLoaded] = useState<boolean>(false)
 
   const reloadSettings = useCallback(async () => {
     try {
-      const [tf, reminders, cal, dir, notifs, autoSync, startLogin, startMin, engineOn] =
-        await Promise.all([
-          rpc.caldir.get_time_format(),
-          rpc.caldir.get_default_reminders(),
-          rpc.caldir.get_default_calendar(),
-          rpc.caldir.get_calendar_dir(),
-          rpc.config.get_notifications_enabled(),
-          rpc.config.get_auto_sync_enabled(),
-          rpc.config.get_start_at_login(),
-          rpc.config.get_start_minimized(),
-          rpc.engine.get_enabled(),
-        ])
+      const [tf, reminders, cal, notifs, autoSync, startLogin, startMin] = await Promise.all([
+        rpc.config.get_time_format(),
+        rpc.config.get_default_reminders(),
+        rpc.config.get_default_calendar(),
+        rpc.config.get_notifications_enabled(),
+        rpc.config.get_auto_sync_enabled(),
+        rpc.config.get_start_at_login(),
+        rpc.config.get_start_minimized(),
+      ])
       setTimeFormatState(tf)
       setDefaultRemindersState(reminders)
       setDefaultCalendarState(cal)
-      setCalendarDirState(dir)
       setNotificationsEnabledState(notifs)
-      // Keep the localStorage mirror (read by the synchronous source helpers) in
-      // step with the backend flag.
-      setEngineEnabledState(engineOn)
-      setEngineEnabledLocal(engineOn)
       setAutoSyncEnabledState(autoSync)
       setStartAtLoginState(startLogin)
       setStartMinimizedState(startMin)
@@ -248,9 +226,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     })
     const unlistenDefaultCalendar = listen<string | null>(DEFAULT_CALENDAR_CHANGED, (event) => {
       setDefaultCalendarState(event.payload)
-    })
-    const unlistenCalendarDir = listen<string>(CALENDAR_DIR_CHANGED, (event) => {
-      setCalendarDirState(event.payload)
     })
     const unlistenNotifications = listen<boolean>(NOTIFICATIONS_ENABLED_CHANGED, (event) => {
       setNotificationsEnabledState(event.payload)
@@ -292,7 +267,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       unlistenTimeFormat.then((fn) => fn())
       unlistenReminders.then((fn) => fn())
       unlistenDefaultCalendar.then((fn) => fn())
-      unlistenCalendarDir.then((fn) => fn())
       unlistenNotifications.then((fn) => fn())
       unlistenAutoSync.then((fn) => fn())
       unlistenStartAtLogin.then((fn) => fn())
@@ -307,27 +281,20 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
   const setTimeFormat = async (tf: TimeFormat) => {
     setTimeFormatState(tf)
-    await rpc.caldir.set_time_format(tf)
+    await rpc.config.set_time_format(tf)
     await emit(TIME_FORMAT_CHANGED, tf)
   }
 
   const setDefaultReminders = async (mins: number[]) => {
     setDefaultRemindersState(mins)
-    await rpc.caldir.set_default_reminders(mins)
+    await rpc.config.set_default_reminders(mins)
     await emit(DEFAULT_REMINDERS_CHANGED, mins)
   }
 
   const setDefaultCalendar = async (slug: string | null) => {
     setDefaultCalendarState(slug)
-    await rpc.caldir.set_default_calendar(slug)
+    await rpc.config.set_default_calendar(slug)
     await emit(DEFAULT_CALENDAR_CHANGED, slug)
-  }
-
-  const setCalendarDir = async (path: string) => {
-    await rpc.caldir.set_calendar_dir(path)
-    const stored = await rpc.caldir.get_calendar_dir()
-    setCalendarDirState(stored)
-    await emit(CALENDAR_DIR_CHANGED, stored)
   }
 
   const setNotificationsEnabled = async (enabled: boolean) => {
@@ -424,15 +391,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     await emit(SYNC_INTERVAL_CHANGED, next)
   }
 
-  const setEngineEnabled = async (enabled: boolean) => {
-    setEngineEnabledState(enabled)
-    setEngineEnabledLocal(enabled)
-    await rpc.engine.set_enabled(enabled)
-    // Switching the data source changes what preload/reload return, so ask all
-    // windows to reload cleanly rather than reconcile two sources live.
-    await emit(USE_ENGINE_CHANGED, enabled)
-  }
-
   return (
     <SettingsContext.Provider
       value={{
@@ -442,8 +400,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         setDefaultReminders,
         defaultCalendar,
         setDefaultCalendar,
-        calendarDir,
-        setCalendarDir,
         notificationsEnabled,
         setNotificationsEnabled,
         autoSyncEnabled,
@@ -470,8 +426,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         setAllDayVisibleCount,
         syncIntervalMinutes,
         setSyncIntervalMinutes,
-        engineEnabled,
-        setEngineEnabled,
         reloadSettings,
         settingsLoaded,
       }}

@@ -23,7 +23,7 @@ import { useSync } from "@/contexts/SyncContext"
 
 import { useDeleteEvent } from "@/hooks/useDeleteEvent"
 import { eventKey, rpcToCalendarEvent, withDates, type CalendarEvent } from "@/lib/cal-events"
-import { getEventActiveSource, isEngineEnabled, rsvpActiveSource } from "@/lib/cal-source"
+import { getEventActiveSource, rsvpActiveSource } from "@/lib/cal-source"
 import {
   addMinutes,
   DEFAULT_DURATION_MINS,
@@ -116,17 +116,17 @@ export const EditEvent = ({
   }, [createGoogleMeet])
 
   useEffect(() => {
-    if (isEngineEnabled()) {
-      rpc.engine
-        .list_accounts()
-        .then((accts) => setMeetAvailable(accts.some((a) => a.provider === "google")))
-        .catch(() => setMeetAvailable(false))
-      return
-    }
-    rpc.caldir
-      .google_meet_status()
-      .then((s) => setMeetAvailable(s.connected && s.meet_enabled))
-      .catch(() => setMeetAvailable(false))
+    void (async () => {
+      try {
+        const [accts, status] = await Promise.all([
+          rpc.engine.list_accounts(),
+          rpc.google.meet_status(),
+        ])
+        setMeetAvailable(status.meet_enabled && accts.some((a) => a.provider === "google"))
+      } catch {
+        setMeetAvailable(false)
+      }
+    })()
   }, [])
 
   // Delete key shortcut: open delete dialog when no field is focused
@@ -169,7 +169,7 @@ export const EditEvent = ({
     onRequestSaveRef.current = onRequestSave
   })
 
-  // Save to caldir only when the popover/sheet closes (component unmounts)
+  // Save only when the popover/sheet closes (component unmounts)
   useEffect(() => {
     return () => {
       const current = dirtyEventRef.current
@@ -229,7 +229,9 @@ export const EditEvent = ({
     void doRsvp(response, "instance")
   }
 
-  const doRsvp = async (response: ResponseStatus, scope: "instance" | "all") => {
+  // The engine's RSVP always applies to the whole invitation (the series for a
+  // recurring event) — the second arg only names the caller's intent.
+  const doRsvp = async (response: ResponseStatus, _scope: "instance" | "all") => {
     if (!dirtyEvent) return
 
     // Optimistically reflect the new response on this event so the grid updates
@@ -259,7 +261,7 @@ export const EditEvent = ({
     setRsvpOverride(response)
 
     try {
-      await rsvpActiveSource(dirtyEvent.calendar_slug, dirtyEvent.id, response, scope)
+      await rsvpActiveSource(dirtyEvent.calendar_slug, dirtyEvent.id, response)
       void syncCalendars([dirtyEvent.calendar_slug])
     } catch (err) {
       setRsvpOverride(null)

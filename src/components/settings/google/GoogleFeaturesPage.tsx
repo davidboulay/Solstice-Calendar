@@ -14,8 +14,8 @@ export function GoogleFeaturesPage() {
   const [busy, setBusy] = useState(false)
 
   const refresh = () =>
-    rpc.caldir
-      .google_meet_status()
+    rpc.google
+      .meet_status()
       .then((s) => {
         setConnected(s.connected)
         setMeetEnabled(s.meet_enabled)
@@ -30,7 +30,7 @@ export function GoogleFeaturesPage() {
   const connect = async () => {
     setBusy(true)
     try {
-      await rpc.caldir.google_meet_connect()
+      await rpc.google.connect()
       await refresh()
       toast.success("Connected your Google account")
     } catch (e) {
@@ -43,7 +43,7 @@ export function GoogleFeaturesPage() {
   }
 
   const disconnect = async () => {
-    await rpc.caldir.google_meet_disconnect()
+    await rpc.google.disconnect()
     await refresh()
   }
 
@@ -53,7 +53,7 @@ export function GoogleFeaturesPage() {
     const prevContacts = contactsEnabled
     setMeetEnabled(meet)
     setContactsEnabled(contacts)
-    rpc.caldir.set_google_features(meet, contacts).catch((e) => {
+    rpc.google.set_features(meet, contacts).catch((e: unknown) => {
       setMeetEnabled(prevMeet)
       setContactsEnabled(prevContacts)
       toast.error("Couldn't update Google features", {

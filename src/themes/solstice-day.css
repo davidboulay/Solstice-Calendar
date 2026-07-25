@@ -1,0 +1,40 @@
+/* Solstice Day — the light appearance. Warm paper neutrals, one red accent
+ * (--today) shared by the now-line, today markers, and the logo mark. */
+[data-theme="solstice-day"] {
+  --font-heading: var(--sans);
+  --font-button: var(--sans);
+  --font-numerical: var(--sans);
+  --font-heading-transform: none;
+  --font-button-transform: none;
+  --font-numerical-transform: none;
+
+  --radius-base: 6px; /* softly squared — never pills except the invites badge */
+  --radius-circle: 50%; /* the invites badge is a true circle */
+  --control-height: 30px;
+
+  --background: #f6f4f1;
+  --foreground: #2b2318;
+  --muted: #8a8073;
+  --primary: #2b2318;
+  --primary-foreground: #f6f4f1;
+  --today: #b0392a;
+  --highlight: #bbaa95;
+  --success: #4c8055;
+  --warning: #93803a;
+  --error: #b0392a;
+  --hover-tint: #2b2318;
+  --hover-mix: 5%;
+  --divider: #e9e4dd;
+  --border-button: #ded7ce;
+  --tab-gap: 2px;
+  --tab-list-shadow: none;
+
+  /* Surfaces (design handoff §1): each major region gets its own tint so 1px
+   * dividers + surface changes do the separating — no shadows in-window. */
+  --surface-sidebar: #f1ede8;
+  --surface-toolbar: #efebe6;
+  --surface-grid: #fbfaf8;
+  --surface-today: #ede7dc; /* today-column tint */
+  --surface-track: #e4ded6; /* segmented-control track */
+  --text-faint: #b6ab9b;
+}

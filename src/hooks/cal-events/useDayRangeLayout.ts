@@ -1,9 +1,8 @@
 import { startOfDay } from "date-fns"
 import { useMemo } from "react"
 
-import type { Calendar } from "@/rpc/bindings"
-
 import { eventKey, type CalendarEvent } from "@/lib/cal-events"
+import type { Calendar } from "@/lib/cal-source"
 import { getCalendarColor } from "@/lib/calendar-styles"
 import { isAllDay } from "@/lib/event-time"
 import { DAY_MINUTES, daysDiff, MS_PER_DAY } from "@/lib/time"

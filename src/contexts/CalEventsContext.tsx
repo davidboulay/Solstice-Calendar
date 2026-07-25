@@ -14,7 +14,7 @@ import {
   useState,
 } from "react"
 
-import { CALDIR_CHANGED } from "@/rpc/events"
+import { CALENDAR_DATA_CHANGED } from "@/rpc/events"
 
 import { useCalendarNavigation, useCalendars } from "@/contexts/CalendarStateContext"
 
@@ -105,7 +105,7 @@ export function CalEventsProvider({
   }, [])
 
   // Single-in-flight + loop-on-stale-range. Without this, two failure modes appear:
-  //   (1) Multiple concurrent reloads (e.g. CALDIR_CHANGED fires several times during startup,
+  //   (1) Multiple concurrent reloads (e.g. CALENDAR_DATA_CHANGED fires several times during startup,
   //       plus the visibleCalendarKey effect) each await independently and each unconditionally
   //       replaces calendarEvents at the end — clobbering each other.
   //   (2) A reload captures `range` before its await, then onNearTop/onNearBottom extends
@@ -113,7 +113,7 @@ export function CalEventsProvider({
   //       (extended) state with events for the *old* range, removing the prepended/appended
   //       events. The user sees the EventList drift as the prepend-shift effect reacts.
   // Optimistic events awaiting their real synced counterpart. Re-merged into
-  // every reload so intermediate reloads (mid-sync CALDIR_CHANGED, focus, range
+  // every reload so intermediate reloads (mid-sync CALENDAR_DATA_CHANGED, focus, range
   // changes) never make a just-created event flicker out of existence.
   const pendingEventsRef = useRef<CalendarEvent[]>([])
 
@@ -194,7 +194,7 @@ export function CalEventsProvider({
   }, [visibleCalendarKey, isLoadingCalendars])
 
   useEffect(() => {
-    const unlisten = listen(CALDIR_CHANGED, () => {
+    const unlisten = listen(CALENDAR_DATA_CHANGED, () => {
       void reloadEvents()
     })
     return () => {

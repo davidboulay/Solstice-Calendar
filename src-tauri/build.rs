@@ -7,10 +7,10 @@ fn main() {
     // binary — that lives only on the proxy.
     for key in ["COSMICAL_GOOGLE_CLIENT_ID", "COSMICAL_OAUTH_PROXY_URL"] {
         println!("cargo:rerun-if-env-changed={key}");
-        if let Ok(val) = std::env::var(key) {
-            if !val.is_empty() {
-                println!("cargo:rustc-env={key}={val}");
-            }
+        if let Ok(val) = std::env::var(key)
+            && !val.is_empty()
+        {
+            println!("cargo:rustc-env={key}={val}");
         }
     }
     tauri_build::build()

@@ -1,8 +1,8 @@
 import { rpc } from "@/rpc"
-import type { Calendar } from "@/rpc/bindings"
 
 import type { CalendarEvent } from "@/lib/cal-events"
 import { getCalendarEventsForRange, getStartRangeForDate } from "@/lib/cal-events-range"
+import type { Calendar } from "@/lib/cal-source"
 import { loadCalendars } from "@/lib/cal-source"
 import { logger } from "@/lib/logger"
 import type { DateRange } from "@/lib/types"

@@ -1,0 +1,39 @@
+/* Solstice Night — the dark appearance. Same warm hue family as Day, same
+ * --today red (it reads on both). */
+[data-theme="solstice-night"] {
+  --font-heading: var(--sans);
+  --font-button: var(--sans);
+  --font-numerical: var(--sans);
+  --font-heading-transform: none;
+  --font-button-transform: none;
+  --font-numerical-transform: none;
+
+  --radius-base: 6px;
+  --radius-circle: 50%;
+  --control-height: 30px;
+
+  --background: #201b14;
+  --foreground: #f2eee8;
+  --muted: #968c7f;
+  --primary: #f2eee8;
+  --primary-foreground: #201b14;
+  --today: #b0392a;
+  --highlight: #bbaa95;
+  --success: #4c8055;
+  --warning: #93803a;
+  --error: #b0392a;
+  --hover-tint: #f6f4f1;
+  --hover-mix: 5%;
+  --divider: #302921;
+  --border-button: #372f25;
+  --tab-gap: 2px;
+  --tab-list-shadow: none;
+
+  /* Surfaces (design handoff §1). */
+  --surface-sidebar: #1c1712;
+  --surface-toolbar: #262019;
+  --surface-grid: #221d16;
+  --surface-today: #2a2419;
+  --surface-track: #171309;
+  --text-faint: #6e6455;
+}
