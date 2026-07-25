@@ -1090,9 +1090,11 @@ function NowLine({
         }}
       />
 
-      {/* Live time labels in the gutters (sticky, above the gutter surface). */}
+      {/* Live time labels in the gutters (sticky, above the gutter surface at
+          z-10 but below the sticky header band at z-20, so they slide under
+          the all-day section instead of drawing over it). */}
       <div
-        className="absolute inset-x-0 z-30 flex items-center pointer-events-none"
+        className="absolute inset-x-0 z-[11] flex items-center pointer-events-none"
         style={{ top: lineTop, height: 1 }}
       >
         <span
@@ -1126,7 +1128,7 @@ function NowLine({
 /** The 11px disc marking "now" — rendered INSIDE today's column (which is
  * position: relative), sitting 65% inside today and 35% over
  * yesterday's edge, stable no matter how the column pitch rounds. Vertically it centres on the 1px now-line:
- * top = lineTop - (D - 1) / 2. One z above the line, same band. */
+ * top = lineTop - (D - 1) / 2. Same z band as the line, below sticky chrome. */
 function NowDot({ hourHeight }: { hourHeight: number }) {
   const D = 11
   const [minutes, setMinutes] = useState(() => {
@@ -1157,7 +1159,7 @@ function NowDot({ hourHeight }: { hourHeight: number }) {
         [0, 650, 1300].map((delay) => (
           <span
             key={`${pulse}-${delay}`}
-            className="absolute z-[29] pointer-events-none"
+            className="absolute z-[8] pointer-events-none"
             style={{
               ...box,
               backgroundColor: NOW_LINE_COLOR,
@@ -1166,8 +1168,11 @@ function NowDot({ hourHeight }: { hourHeight: number }) {
             }}
           />
         ))}
+      {/* Same z band as the 1px rule: above every tile, but below the sticky
+          gutters (z-10) and the header/all-day band (z-20) so the dot hides
+          when the current time scrolls under them. */}
       <span
-        className="absolute z-[30] pointer-events-none"
+        className="absolute z-[9] pointer-events-none"
         style={{ ...box, backgroundColor: NOW_LINE_COLOR }}
       />
     </>

@@ -13,7 +13,7 @@ import { installUpdate, restartApp, type UpdateInfo } from "@/lib/updates"
 
 import { BugIcon } from "@/icons/bug"
 
-const ISSUES_URL = "https://github.com/davidboulay/Solstice/issues/new"
+const ISSUES_URL = "https://github.com/davidboulay/solstice-calendar/issues/new"
 
 export function AboutPage() {
   return (

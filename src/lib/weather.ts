@@ -1,6 +1,7 @@
 // Weather via Open-Meteo (https://open-meteo.com) — free, no API key required,
-// CORS-enabled. Location is auto-detected from the user's IP (ipapi.co) unless
-// they set a manual location (city name or "lat,lon") in settings.
+// CORS-enabled. Location is auto-detected from the user's IP (ipwho.is, with
+// geojs.io and ipapi.co as fallbacks) unless they set a manual location (city
+// name or "lat,lon") in settings.
 
 export type DailyWeather = {
   dateKey: string // "YYYY-MM-DD", matches formatDateKey()
@@ -56,23 +57,50 @@ export async function resolveWeatherLocation(manual: string): Promise<Located | 
     return null
   }
 
-  // No manual location — geolocate from IP.
-  try {
-    const r = await fetch("https://ipapi.co/json/")
-    const j = await r.json()
-    if (typeof j?.latitude === "number" && typeof j?.longitude === "number") {
-      return {
-        lat: j.latitude,
-        lon: j.longitude,
-        label: joinParts(j.city, j.region, j.country_name),
-        source: "auto",
-      }
+  // No manual location — geolocate from IP. All providers are keyless and
+  // CORS-enabled; tried in order because their free tiers rate-limit per IP
+  // (ipapi.co in particular 429s after ~1k requests/day).
+  for (const locate of IP_GEO_PROVIDERS) {
+    try {
+      const located = await locate()
+      if (located) return located
+    } catch {
+      // try the next provider
     }
-  } catch {
-    // fall through
   }
   return null
 }
+
+const IP_GEO_PROVIDERS: Array<() => Promise<Located | null>> = [
+  async () => {
+    const j = await (await fetch("https://ipwho.is/")).json()
+    if (j?.success === false || typeof j?.latitude !== "number") return null
+    return {
+      lat: j.latitude,
+      lon: j.longitude,
+      label: joinParts(j.city, j.region, j.country),
+      source: "auto",
+    }
+  },
+  async () => {
+    // geojs returns coordinates as strings.
+    const j = await (await fetch("https://get.geojs.io/v1/ip/geo.json")).json()
+    const lat = Number(j?.latitude)
+    const lon = Number(j?.longitude)
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null
+    return { lat, lon, label: joinParts(j.city, j.region, j.country), source: "auto" }
+  },
+  async () => {
+    const j = await (await fetch("https://ipapi.co/json/")).json()
+    if (typeof j?.latitude !== "number" || typeof j?.longitude !== "number") return null
+    return {
+      lat: j.latitude,
+      lon: j.longitude,
+      label: joinParts(j.city, j.region, j.country_name),
+      source: "auto",
+    }
+  },
+]
 
 async function fetchForecast(lat: number, lon: number, unit: WeatherUnit): Promise<DailyWeather[]> {
   const url =
@@ -83,12 +111,15 @@ async function fetchForecast(lat: number, lon: number, unit: WeatherUnit): Promi
   const j = await r.json()
   const d = j?.daily
   if (!Array.isArray(d?.time)) return []
-  return d.time.map((t: string, i: number) => ({
-    dateKey: t,
-    tempMax: Math.round(d.temperature_2m_max[i]),
-    tempMin: Math.round(d.temperature_2m_min[i]),
-    code: d.weather_code[i],
-  }))
+  // The tail of the 16-day window can come back as nulls; drop those days so
+  // the UI hides them instead of rendering a bogus 0°.
+  return d.time.flatMap((t: string, i: number) => {
+    const max = d.temperature_2m_max[i]
+    const min = d.temperature_2m_min[i]
+    const code = d.weather_code[i]
+    if (typeof max !== "number" || typeof min !== "number" || typeof code !== "number") return []
+    return [{ dateKey: t, tempMax: Math.round(max), tempMin: Math.round(min), code }]
+  })
 }
 
 export type Forecast = {

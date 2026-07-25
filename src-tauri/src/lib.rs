@@ -245,10 +245,15 @@ pub async fn run() {
                 && solstice_config::SolsticeConfig::load().start_minimized;
 
             if let Some(window) = app.get_webview_window("main") {
+                // The window is created decorated (tauri.conf.json) so stacking
+                // WMs get GTK's well-tested "decorated from birth" path — adding
+                // the header bar after realization left its buttons with flaky
+                // hit regions on GTK/Wayland. Tiling WMs strip it here instead.
                 if needs_native_decorations() {
-                    let _ = window.set_decorations(true);
                     // Let the titlebar/chrome follow the OS light/dark setting.
                     let _ = window.set_theme(None);
+                } else {
+                    let _ = window.set_decorations(false);
                 }
                 let _ = window.set_min_size(Some(tauri::LogicalSize::new(
                     MIN_WINDOW_WIDTH,
