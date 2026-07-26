@@ -68,6 +68,19 @@ pub async fn run() {
         if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
             std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
         }
+        // tao's custom Wayland CSD blocks mouse events on the titlebar
+        // buttons (clicks need several tries — tauri-apps/tao#1218, fixed in
+        // unreleased tao 0.36). Until that ships in a Tauri release, run GTK
+        // through XWayland, where the buttons work. Scoped to desktops where
+        // we show native decorations, gated on an X server being available,
+        // and skipped when the user set GDK_BACKEND themselves.
+        // TODO: remove once the workspace resolves tao >= 0.36.
+        if needs_native_decorations()
+            && std::env::var_os("GDK_BACKEND").is_none()
+            && std::env::var_os("DISPLAY").is_some()
+        {
+            std::env::set_var("GDK_BACKEND", "x11");
+        }
     }
 
     // Single-instance: on Linux we use a Unix socket because
