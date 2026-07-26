@@ -1,3 +1,4 @@
+import { openUrl } from "@tauri-apps/plugin-opener"
 import { useEffect, useId, useState } from "react"
 import { toast } from "sonner"
 
@@ -5,6 +6,8 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
 
 import { rpc } from "@/rpc"
+
+const GOOGLE_SYNCSELECT_URL = "https://www.google.com/calendar/syncselect"
 
 /**
  * Provider-specific feature toggles, shown as a fold-out under the account's
@@ -52,6 +55,17 @@ function GoogleFeatures() {
 
   return (
     <div className="flex flex-col gap-3">
+      <p className="text-xs text-muted-foreground">
+        Missing calendars? Google only syncs the calendars selected at{" "}
+        <button
+          type="button"
+          className="underline underline-offset-2 hover:text-foreground cursor-pointer"
+          onClick={() => void openUrl(GOOGLE_SYNCSELECT_URL)}
+        >
+          google.com/calendar/syncselect
+        </button>
+        .
+      </p>
       <FeatureToggle
         checked={meetEnabled}
         onChange={(v) => update(v, contactsEnabled)}

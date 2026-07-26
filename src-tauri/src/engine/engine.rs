@@ -267,6 +267,12 @@ impl Engine {
             Provider::Google => {
                 let client = GoogleClient::new(self.access_token(&account.id).await?);
                 for rc in client.list_calendars().await? {
+                    // Skip Google's synthetic contacts-birthdays calendar —
+                    // noise for a work calendar, and its events can't be
+                    // edited or responded to anyway.
+                    if rc.remote_id.ends_with("#contacts@group.v.calendar.google.com") {
+                        continue;
+                    }
                     let id = CalendarId(format!("{}::{}", account.id.0, rc.remote_id));
                     self.store.upsert_calendar(&Calendar {
                         id: id.clone(),
