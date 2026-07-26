@@ -123,7 +123,9 @@ export function AddAccountModal({
                 Connect an account, or create a calendar that lives only on this device.
               </DialogDescription>
             </DialogHeader>
-            <div className="flex flex-col gap-2">
+            {/* min-w-0: DialogContent is a grid; without it this item's
+                min-width is the widest row's text and it overflows the card. */}
+            <div className="flex min-w-0 flex-col gap-2">
               <ProviderRow
                 icon={<GoogleIcon className="size-5" />}
                 label="Google"
