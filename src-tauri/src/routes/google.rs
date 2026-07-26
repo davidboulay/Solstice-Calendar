@@ -95,6 +95,7 @@ impl GoogleApi for GoogleApiImpl {
         let callback = crate::oauth::server::handle_oauth_callback(listener, port, "Google")
             .await
             .map_err(|e| format!("OAuth callback failed: {e}"))?;
+        crate::routes::engine::refocus_app(&app);
         if callback.state != state {
             return Err("OAuth state mismatch".to_string());
         }

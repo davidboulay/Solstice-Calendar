@@ -19,11 +19,27 @@ export async function openSettingsWindow(tab?: string) {
 
   const width = 780
   const height = 560
-  const monitor = await currentMonitor()
-  const scale = monitor?.scaleFactor ?? 1
-  const screenW = (monitor?.size.width ?? width) / scale
-  const screenH = (monitor?.size.height ?? height) / scale
   const needsNative = await rpc.platform.needs_native_decorations()
+
+  // Centre on the app window; fall back to centring on the monitor when the
+  // window's position isn't available.
+  let x: number
+  let y: number
+  try {
+    const main = getCurrentWindow()
+    const scale = await main.scaleFactor()
+    const pos = (await main.outerPosition()).toLogical(scale)
+    const size = (await main.outerSize()).toLogical(scale)
+    x = Math.max(0, Math.round(pos.x + (size.width - width) / 2))
+    y = Math.max(0, Math.round(pos.y + (size.height - height) / 2))
+  } catch {
+    const monitor = await currentMonitor()
+    const mScale = monitor?.scaleFactor ?? 1
+    const screenW = (monitor?.size.width ?? width) / mScale
+    const screenH = (monitor?.size.height ?? height) / mScale
+    x = Math.round((screenW - width) / 2)
+    y = Math.round((screenH - height) / 2)
+  }
 
   new WebviewWindow("settings", {
     url: `/?appWindow=settings${tab ? `&tab=${encodeURIComponent(tab)}` : ""}`,
@@ -34,8 +50,8 @@ export async function openSettingsWindow(tab?: string) {
     resizable: false,
     decorations: isMacOS || needsNative,
     // Window chrome follows the OS light/dark setting (theme omitted = system).
-    x: Math.round((screenW - width) / 2),
-    y: Math.round((screenH - height) / 2),
+    x,
+    y,
     parent: getCurrentWindow(),
   })
 }

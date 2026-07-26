@@ -119,6 +119,7 @@ impl EngineApi for EngineApiImpl {
             .connect_google(&app_handle)
             .await
             .map_err(|e| e.to_string())?;
+        refocus_app(&app_handle);
         apply_name(&account.id, display_name)?;
         account_dto_fresh(&account.id)
     }
@@ -148,6 +149,7 @@ impl EngineApi for EngineApiImpl {
             .connect_outlook(&app_handle)
             .await
             .map_err(|e| e.to_string())?;
+        refocus_app(&app_handle);
         apply_name(&account.id, display_name)?;
         account_dto_fresh(&account.id)
     }
@@ -448,6 +450,22 @@ impl EngineApi for EngineApiImpl {
 
     async fn search_places(self, query: String) -> TauResult<Vec<String>> {
         crate::routes::places::search(query).await
+    }
+}
+
+/// Bring the app back to the front after a browser OAuth round-trip — the
+/// return page is a dead-end tab that can't raise us, so we raise ourselves
+/// the moment the flow completes. Prefers the Settings window (where connect
+/// flows start), falls back to the main window. Best-effort: Wayland
+/// compositors may downgrade focus-stealing to an attention hint.
+pub(crate) fn refocus_app<R: Runtime>(app: &AppHandle<R>) {
+    use tauri::Manager;
+    if let Some(w) = app
+        .get_webview_window("settings")
+        .or_else(|| app.get_webview_window("main"))
+    {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
     }
 }
 
