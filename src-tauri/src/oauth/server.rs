@@ -46,7 +46,7 @@ fn landing_html(success: bool, provider: &str, error_detail: Option<&str>) -> St
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Solstice Calendar</title>
+<title>Solstice</title>
 <style>
   :root {{
     --background: #F6F4F1;

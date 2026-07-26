@@ -2,7 +2,7 @@
   <img src="src-tauri/icons/128x128.png" width="96" alt="Solstice" />
 </p>
 
-<h1 align="center">Solstice Calendar</h1>
+<h1 align="center">Solstice</h1>
 
 <p align="center">
   <b>A fast, native-feeling calendar for Linux.</b><br>
