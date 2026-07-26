@@ -185,9 +185,15 @@ function WeekTimedEventImpl({
   // slivers. The RIGHT column draws on top, covering the left tile's right
   // edge — so every title's left side (where it starts) stays visible.
   const MAX_SIDE_BY_SIDE = 2
-  const OVERLAP = 0.3
+  // Overlap is clamped in PIXELS so the covered (left) tile always keeps a
+  // visible strip, whatever the column pitch — percent-only overlap buried
+  // tiles in 3-Day view and narrow windows.
+  const MIN_VISIBLE_PX = 30
   const hasRightNeighbor = layout.column + span < cols
-  const overlapBonus = cols > MAX_SIDE_BY_SIDE && hasRightNeighbor ? OVERLAP * colStep : 0
+  const colPx = dayWidth / cols
+  const overlapPx = Math.min(colPx * 0.3, Math.max(0, colPx - MIN_VISIBLE_PX))
+  const overlapBonus =
+    cols > MAX_SIDE_BY_SIDE && hasRightNeighbor && dayWidth > 0 ? (overlapPx / dayWidth) * 100 : 0
   const widthPercent = span * colStep + overlapBonus
   const stackZ = layout.column + 1
 
@@ -282,11 +288,11 @@ function WeekTimedEventImpl({
       data-event-clickable={!isDraft || draggable || undefined}
       className={cn(
         getEventBlockClasses(highlighted, struck),
-        "absolute overflow-hidden rounded-md px-1",
+        "absolute overflow-hidden rounded-[4px] px-1",
         hasStripe && "pl-2",
         !isDraft && dimmed && "opacity-50",
         isDraft && "font-medium",
-        draggable && "cursor-move",
+        dragDelta && "cursor-grabbing",
         dragDelta && "shadow-lg ring-1 ring-black/10 z-50",
       )}
       style={{
@@ -298,8 +304,9 @@ function WeekTimedEventImpl({
         transform: dragDelta?.days ? `translateX(${dragDelta.days * dayWidth}px)` : undefined,
         // A selected/hovered tile lifts above its neighbours so a partially
         // covered one pops fully into view when clicked; dragging wins over all.
-        zIndex: dragDelta ? 50 : highlighted ? 40 : stackZ,
-        border: "1px solid var(--background)",
+        // Tiles stay below the now-line/dot band (41/42).
+        zIndex: dragDelta ? 40 : highlighted ? 39 : Math.min(stackZ, 38),
+        border: "1px solid transparent",
         ...getEventBlockStyle({
           calendarColor: layout.calendarColor,
           eventColor: layout.event.color,

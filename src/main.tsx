@@ -44,8 +44,24 @@ function suppressNativeContextMenu() {
   })
 }
 
+/** Kill the webview's native drag-a-ghost behaviour outside editable fields.
+ * The app's own event dragging is pointer-based, so any HTML5 dragstart (a
+ * selected label, an image, a link) is an accident that lets UI elements be
+ * "picked up" and dropped anywhere — including outside the grid. */
+function suppressNativeDrag() {
+  document.addEventListener("dragstart", (e) => {
+    const target = e.target as HTMLElement | null
+    const editable =
+      !!target &&
+      typeof target.closest === "function" &&
+      !!target.closest("input, textarea, [contenteditable='true']")
+    if (!editable) e.preventDefault()
+  })
+}
+
 async function bootstrap() {
   suppressNativeContextMenu()
+  suppressNativeDrag()
 
   const rootEl = document.getElementById("root")
   if (!rootEl) return null

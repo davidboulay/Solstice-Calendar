@@ -537,7 +537,7 @@ export function WeekTimeGrid({
   const openCreatePopover = (
     day: Date,
     el: HTMLElement,
-    opts: { allDay: boolean; startMinutes?: number; endMinutes?: number; clickY?: number },
+    opts: { allDay: boolean; startMinutes?: number; endMinutes?: number },
   ) => {
     if (!canCreate) {
       promptToConnect()
@@ -572,10 +572,19 @@ export function WeekTimeGrid({
       attendees: [],
     })
 
-    if (opts.clickY != null) {
-      const { left, width } = el.getBoundingClientRect()
-      const y = opts.clickY
-      setDraftAnchor({ getBoundingClientRect: () => new DOMRect(left, y, width, 0) })
+    if (!opts.allDay) {
+      // Anchor the quick-create card to the SLOT's real rect (the column's
+      // width, the slot's top and height) — never a zero-height point at the
+      // pointer, which defeats Radix's collision logic and lands the card on
+      // top of the slot it just made.
+      const rect = el.getBoundingClientRect()
+      const startMin = opts.startMinutes ?? 0
+      const endMin = opts.endMinutes ?? startMin + DEFAULT_SLOT_MINUTES
+      const top = rect.top + (startMin / 60) * hourHeight
+      const height = Math.max(8, ((endMin - startMin) / 60) * hourHeight)
+      setDraftAnchor({
+        getBoundingClientRect: () => new DOMRect(rect.left, top, rect.width, height),
+      })
     } else {
       setDraftAnchor(el)
     }
@@ -700,7 +709,6 @@ export function WeekTimeGrid({
         allDay: false,
         startMinutes: d.startMin,
         endMinutes: d.endMin,
-        clickY: d.clickY,
       })
     }
 
@@ -718,7 +726,7 @@ export function WeekTimeGrid({
     }
     const el = e.currentTarget
     const startMinutes = snapMinutesAtY(el, e.clientY, DAY_MINUTES - DEFAULT_SLOT_MINUTES)
-    openCreatePopover(day, el, { allDay: false, startMinutes, clickY: e.clientY })
+    openCreatePopover(day, el, { allDay: false, startMinutes })
   }
 
   const totalContentWidth = leftGutterWidth + N * dayWidth + rightGutterWidth
@@ -891,7 +899,7 @@ export function WeekTimeGrid({
               key={day.dateKey}
               onCreateEvent={(el, clickY) => {
                 const startMinutes = snapMinutesAtY(el, clickY, DAY_MINUTES - DEFAULT_SLOT_MINUTES)
-                openCreatePopover(day.date, el, { allDay: false, startMinutes, clickY })
+                openCreatePopover(day.date, el, { allDay: false, startMinutes })
               }}
             >
               <div
@@ -1022,7 +1030,7 @@ function DragCreatePreview({
     `${formatWallclockTime(Math.floor(endMin / 60) % 24, endMin % 60, timeFormat)}`
   return (
     <div
-      className="absolute left-0.5 right-1 z-10 rounded-md px-1.5 py-1 overflow-hidden pointer-events-none border border-dashed text-foreground"
+      className="absolute left-0.5 right-1 z-30 rounded-[4px] px-1.5 py-1 overflow-hidden pointer-events-none border border-dashed text-foreground"
       style={{
         top: `${top}%`,
         height: `${height}%`,
@@ -1077,11 +1085,11 @@ function NowLine({
     <>
       {/* The 1px rule lives in the same layer/box as the day columns (the
           gutters and rails are excluded via left/right), pixel-positioned in
-          the hour-rule coordinate system. z-[9]: above the tile cascade, below
+          the hour-rule coordinate system. z-[41]: above the whole tile cascade (capped at 40), below
           the sticky gutters so its ends never draw over the rails. The dot is
           NOT here — it's a child of today's column (see NowDot). */}
       <div
-        className="absolute z-[9] pointer-events-none border-t"
+        className="absolute z-[41] pointer-events-none border-t"
         style={{
           top: lineTop,
           height: 1,
@@ -1160,7 +1168,7 @@ function NowDot({ hourHeight }: { hourHeight: number }) {
         [0, 650, 1300].map((delay) => (
           <span
             key={`${pulse}-${delay}`}
-            className="absolute z-[8] pointer-events-none"
+            className="absolute z-[41] pointer-events-none"
             style={{
               ...box,
               backgroundColor: NOW_LINE_COLOR,
@@ -1169,11 +1177,11 @@ function NowDot({ hourHeight }: { hourHeight: number }) {
             }}
           />
         ))}
-      {/* Same z band as the 1px rule: above every tile, but below the sticky
+      {/* One above the 1px rule (41): above every tile, but below the sticky
           gutters (z-10) and the header/all-day band (z-20) so the dot hides
           when the current time scrolls under them. */}
       <span
-        className="absolute z-[9] pointer-events-none"
+        className="absolute z-[42] pointer-events-none"
         style={{ ...box, backgroundColor: NOW_LINE_COLOR }}
       />
     </>

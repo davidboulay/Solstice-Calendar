@@ -3,12 +3,10 @@ import type { CSSProperties } from "react"
 import { solsticeCalendarColor } from "@/lib/calendar-styles"
 import { cn } from "@/lib/utils"
 
-export function getEventBlockClasses(highlighted: boolean, isDeclined: boolean) {
-  return cn(
-    "text-xs cursor-default",
-    !highlighted && "hover:brightness-105",
-    isDeclined && "line-through",
-  )
+// Hover/highlight change nothing but the cursor (a click opens details); the
+// param stays because the colours fn still keys off highlight state.
+export function getEventBlockClasses(_highlighted: boolean, isDeclined: boolean) {
+  return cn("text-xs cursor-pointer", isDeclined && "line-through")
 }
 
 interface EventBlockColors {
@@ -131,7 +129,7 @@ export function getEventBlockStyle({
     return {
       backgroundColor,
       color: textColor,
-      opacity: 0.7,
+      opacity: 0.5,
     }
   }
 

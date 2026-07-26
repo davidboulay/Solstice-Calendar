@@ -203,7 +203,7 @@ export function CalendarList() {
                           {/* 12px color chip, 2px radius (design §3): solid when
                               visible, outline-only when hidden. */}
                           <span
-                            className="block size-3.5 rounded-[3px] border transition-colors"
+                            className="block size-3 rounded-[2px] border transition-colors"
                             style={{
                               borderColor: solsticeCalendarColor(color),
                               backgroundColor: isHidden

@@ -228,6 +228,20 @@ body {
     border-radius: 0 0 12px 12px;
   }
 
+  /* This is an app, not a document: nothing is text-selectable (or natively
+     draggable as selected text) except genuinely editable fields. The app's
+     own event drag is pointer-based and unaffected. */
+  body {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  input,
+  textarea,
+  [contenteditable="true"] {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+
   input[disabled]::-webkit-datetime-edit-year-field,
   input[disabled]::-webkit-datetime-edit-month-field,
   input[disabled]::-webkit-datetime-edit-day-field,

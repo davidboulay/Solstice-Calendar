@@ -33,7 +33,7 @@ export function PopoverNewEvent() {
   const anchorRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const summaryRef = useRef<HTMLTextAreaElement>(null)
-  const [pos, setPos] = useState({ top: 0, left: 0, width: 0 })
+  const [pos, setPos] = useState({ top: 0, left: 0, width: 0, height: 0 })
 
   useLayoutEffect(() => {
     if (!draftPopoverOpen) return
@@ -41,8 +41,10 @@ export function PopoverNewEvent() {
     const anchor = getDraftAnchor()
     if (!anchor) return
 
+    // Keep the anchor's full rect: a real width/height is what lets Radix
+    // place the card beside the slot and flip sides at the viewport edge.
     const rect = anchor.getBoundingClientRect()
-    setPos({ top: rect.top + rect.height / 2, left: rect.left, width: rect.width })
+    setPos({ top: rect.top, left: rect.left, width: rect.width, height: rect.height })
   }, [draftPopoverOpen])
 
   // Focus the summary textarea after the context menu finishes restoring focus
@@ -74,14 +76,14 @@ export function PopoverNewEvent() {
         <PopoverAnchor
           ref={anchorRef}
           className="fixed pointer-events-none"
-          style={{ top: pos.top, left: pos.left, width: pos.width, height: 0 }}
+          style={{ top: pos.top, left: pos.left, width: pos.width, height: pos.height }}
         />
         <PopoverContent
           ref={contentRef}
           className="w-[350px] max-h-[80vh] overflow-y-auto p-0 shadow-2xl"
           side="right"
-          align="center"
-          sideOffset={8}
+          align="start"
+          sideOffset={12}
           collisionPadding={16}
           onOpenAutoFocus={(e) => e.preventDefault()}
           onPointerDownOutside={(e) => {
