@@ -50,8 +50,8 @@ Solstice is a desktop calendar built with Tauri v2 (Rust) and React. Sync runs o
 Add the Solstice repository once and get every update through your normal `apt upgrade`:
 
 ```sh
-curl -fsSL https://davidboulay.github.io/solstice-site/solstice.gpg | sudo tee /usr/share/keyrings/solstice.gpg >/dev/null
-echo 'deb [signed-by=/usr/share/keyrings/solstice.gpg] https://davidboulay.github.io/solstice-site ./' | sudo tee /etc/apt/sources.list.d/solstice.list
+curl -fsSL https://solstice.davidboulay.com/solstice.gpg | sudo tee /usr/share/keyrings/solstice.gpg >/dev/null
+echo 'deb [signed-by=/usr/share/keyrings/solstice.gpg] https://solstice.davidboulay.com ./' | sudo tee /etc/apt/sources.list.d/solstice.list
 sudo apt update && sudo apt install solstice
 ```
 
