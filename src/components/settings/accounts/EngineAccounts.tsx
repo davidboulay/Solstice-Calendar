@@ -20,10 +20,13 @@ import { CALENDAR_DATA_CHANGED } from "@/rpc/events"
 import { useCalendars } from "@/contexts/CalendarStateContext"
 
 import { getProviderDisplayName, getProviderIcon } from "@/lib/providers"
+import { cn } from "@/lib/utils"
 
+import { ChevronDownIcon } from "@/icons/chevron-down"
 import { PlusIcon } from "@/icons/plus"
 
 import { AddAccountModal } from "./AddAccountModal"
+import { ProviderFeatures, providerHasFeatures } from "./ProviderFeatures"
 
 /**
  * Account management: list, rename, and remove connected accounts; add new
@@ -38,6 +41,8 @@ export function EngineAccounts() {
   const [removing, setRemoving] = useState(false)
   const [renameTarget, setRenameTarget] = useState<EngineAccount | null>(null)
   const [renameValue, setRenameValue] = useState("")
+  // Account id whose provider-feature fold-out is open (one at a time).
+  const [expandedId, setExpandedId] = useState<string | null>(null)
 
   const refresh = async () => {
     try {
@@ -93,37 +98,56 @@ export function EngineAccounts() {
             const isLocal = a.provider === "local"
             const Icon = getProviderIcon(a.provider)
             const hasCustomName = a.display_name !== a.email && a.display_name.trim() !== ""
+            const hasFeatures = providerHasFeatures(a.provider)
+            const expanded = expandedId === a.id
             return (
-              <div
-                key={a.id}
-                className="flex items-center gap-3 rounded-md border border-divider px-3 py-2 text-sm"
-              >
-                {Icon && <Icon className="size-5 shrink-0" />}
-                <div className="min-w-0 grow">
-                  <div className="truncate">
-                    {a.display_name || a.email || (isLocal ? "On this device" : "")}
+              <div key={a.id} className="rounded-md border border-divider text-sm">
+                <div className="flex items-center gap-3 px-3 py-2">
+                  {Icon && <Icon className="size-5 shrink-0" />}
+                  <div className="min-w-0 grow">
+                    <div className="truncate">
+                      {a.display_name || a.email || (isLocal ? "On this device" : "")}
+                    </div>
+                    <div className="text-xs text-muted-foreground truncate">
+                      {isLocal
+                        ? "Local calendars — manage them in the Calendars tab"
+                        : getProviderDisplayName(a.provider)}
+                      {!isLocal && hasCustomName ? ` · ${a.email}` : ""}
+                    </div>
                   </div>
-                  <div className="text-xs text-muted-foreground truncate">
-                    {isLocal
-                      ? "Local calendars — manage them in the Calendars tab"
-                      : getProviderDisplayName(a.provider)}
-                    {!isLocal && hasCustomName ? ` · ${a.email}` : ""}
-                  </div>
-                </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    setRenameTarget(a)
-                    setRenameValue(hasCustomName ? a.display_name : "")
-                  }}
-                >
-                  Rename
-                </Button>
-                {!isLocal && (
-                  <Button variant="ghost" size="sm" onClick={() => setRemoveTarget(a)}>
-                    Remove
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setRenameTarget(a)
+                      setRenameValue(hasCustomName ? a.display_name : "")
+                    }}
+                  >
+                    Rename
                   </Button>
+                  {!isLocal && (
+                    <Button variant="ghost" size="sm" onClick={() => setRemoveTarget(a)}>
+                      Remove
+                    </Button>
+                  )}
+                  {hasFeatures && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="gap-1"
+                      onClick={() => setExpandedId(expanded ? null : a.id)}
+                    >
+                      Options
+                      <ChevronDownIcon
+                        className={cn("size-3.5 transition-transform", expanded && "rotate-180")}
+                      />
+                    </Button>
+                  )}
+                </div>
+                {expanded && hasFeatures && (
+                  <div className="border-t border-divider px-3 py-3 pl-11">
+                    <ProviderFeatures provider={a.provider} />
+                  </div>
                 )}
               </div>
             )

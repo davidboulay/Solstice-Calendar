@@ -14,6 +14,9 @@ use tauri_plugin_opener::OpenerExt;
 pub trait GoogleApi {
     async fn meet_status() -> TauResult<GoogleMeetStatus>;
     async fn set_features(meet_enabled: bool, contacts_enabled: bool) -> TauResult<()>;
+    // Microsoft (Outlook) per-feature toggles: (teams_enabled, contacts_enabled).
+    async fn outlook_features() -> TauResult<(bool, bool)>;
+    async fn set_outlook_features(teams_enabled: bool, contacts_enabled: bool) -> TauResult<()>;
     async fn connect<R: Runtime>(app_handle: AppHandle<R>) -> TauResult<()>;
     async fn disconnect() -> TauResult<()>;
 }
@@ -45,6 +48,23 @@ impl GoogleApi for GoogleApiImpl {
         let mut cfg = SolsticeConfig::load();
         cfg.google_meet_enabled = meet_enabled;
         cfg.google_contacts_enabled = contacts_enabled;
+        cfg.save()
+    }
+
+    async fn outlook_features(self) -> TauResult<(bool, bool)> {
+        let cfg = SolsticeConfig::load();
+        Ok((cfg.outlook_teams_enabled, cfg.outlook_contacts_enabled))
+    }
+
+    /// Enable/disable individual Microsoft (Outlook) features.
+    async fn set_outlook_features(
+        self,
+        teams_enabled: bool,
+        contacts_enabled: bool,
+    ) -> TauResult<()> {
+        let mut cfg = SolsticeConfig::load();
+        cfg.outlook_teams_enabled = teams_enabled;
+        cfg.outlook_contacts_enabled = contacts_enabled;
         cfg.save()
     }
 

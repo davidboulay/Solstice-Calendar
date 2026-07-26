@@ -1,14 +1,7 @@
-import { GoogleFeaturesPage } from "@/components/settings/google/GoogleFeaturesPage"
-
 import { EngineAccounts } from "./EngineAccounts"
 
-/** The Accounts tab: connected accounts (Google/Microsoft/iCloud/local),
- * plus the Google feature toggles that ride the Google account's consent. */
+/** The Accounts tab: connected accounts (Google/Microsoft/iCloud/local).
+ * Provider-specific feature toggles live in each account's Options fold-out. */
 export function AccountsPage() {
-  return (
-    <div className="flex flex-col gap-8">
-      <EngineAccounts />
-      <GoogleFeaturesPage />
-    </div>
-  )
+  return <EngineAccounts />
 }

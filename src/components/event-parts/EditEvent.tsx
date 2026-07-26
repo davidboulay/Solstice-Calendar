@@ -65,6 +65,7 @@ export const EditEvent = ({
   const [createGoogleMeet, setCreateGoogleMeet] = useState(false)
   const createMeetRef = useRef(false)
   const [meetAvailable, setMeetAvailable] = useState(false)
+  const [teamsEnabled, setTeamsEnabled] = useState(true)
   // Optimistic RSVP selection for the buttons. Kept separate from dirtyEvent so
   // it doesn't count as an edit (which would save on close and recreate a
   // stuck push); RSVP goes to the server on its own path.
@@ -122,11 +123,13 @@ export const EditEvent = ({
   useEffect(() => {
     void (async () => {
       try {
-        const [accts, status] = await Promise.all([
+        const [accts, status, [teams]] = await Promise.all([
           rpc.engine.list_accounts(),
           rpc.google.meet_status(),
+          rpc.google.outlook_features(),
         ])
         setMeetAvailable(status.meet_enabled && accts.some((a) => a.provider === "google"))
+        setTeamsEnabled(teams)
       } catch {
         setMeetAvailable(false)
       }
@@ -415,7 +418,7 @@ export const EditEvent = ({
         onCreateGoogleMeetChange={setCreateGoogleMeet}
         canCreateMeet={
           !isReadonly &&
-          (meetingProviderFor(calendar?.provider) === "teams" ||
+          ((meetingProviderFor(calendar?.provider) === "teams" && teamsEnabled) ||
             (meetingProviderFor(calendar?.provider) === "meet" && meetAvailable))
         }
         recurrence={recurrenceRRule}

@@ -463,10 +463,14 @@ impl Engine {
 
     /// People search across every connected Outlook account, for contact
     /// autocomplete. One account failing never hides the others' results.
+    /// Gated by the Outlook contacts feature toggle.
     pub async fn search_outlook_contacts(
         &self,
         query: &str,
     ) -> Result<Vec<(Option<String>, String)>> {
+        if !solstice_config::SolsticeConfig::load().outlook_contacts_enabled {
+            return Ok(Vec::new());
+        }
         let mut out = Vec::new();
         for account in self.store.accounts()? {
             if account.provider != Provider::Outlook {

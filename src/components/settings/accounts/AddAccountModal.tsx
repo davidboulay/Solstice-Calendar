@@ -302,7 +302,7 @@ function ProviderRow({
     <button
       type="button"
       onClick={onClick}
-      className="flex items-center gap-3 rounded-md border border-divider px-3 py-2.5 text-left hover:bg-hover cursor-pointer"
+      className="flex w-full min-w-0 items-center gap-3 rounded-md border border-divider px-3 py-2.5 text-left hover:bg-hover cursor-pointer"
     >
       <div className="size-9 rounded-lg bg-secondary flex items-center justify-center shrink-0">
         {icon}

@@ -62,6 +62,11 @@ pub struct SolsticeConfig {
     pub google_meet_enabled: bool,
     #[serde(default = "default_true")]
     pub google_contacts_enabled: bool,
+    /// Per-feature toggles for Microsoft (Outlook) integrations.
+    #[serde(default = "default_true")]
+    pub outlook_teams_enabled: bool,
+    #[serde(default = "default_true")]
+    pub outlook_contacts_enabled: bool,
 }
 
 impl Default for SolsticeConfig {
@@ -77,6 +82,8 @@ impl Default for SolsticeConfig {
             google_meet_refresh_token: None,
             google_meet_enabled: true,
             google_contacts_enabled: true,
+            outlook_teams_enabled: true,
+            outlook_contacts_enabled: true,
         }
     }
 }

@@ -49,6 +49,7 @@ export const ComposeEventInner = ({
     useEventDraft()
   const [confirmCancelOpen, setConfirmCancelOpen] = useState(false)
   const [meetAvailable, setMeetAvailable] = useState(false)
+  const [teamsEnabled, setTeamsEnabled] = useState(true)
 
   const { summary, description, start, end, location, calendarId, recurrence } = draftEvent
   const allDay = isAllDay(start)
@@ -59,7 +60,8 @@ export const ComposeEventInner = ({
   // Meet needs the feature toggle + a Google account; Teams rides the Outlook
   // account's own consent, nothing extra to check.
   const meetingKind = meetingProviderFor(calendar?.provider)
-  const canCreateMeet = meetingKind === "teams" || (meetingKind === "meet" && meetAvailable)
+  const canCreateMeet =
+    (meetingKind === "teams" && teamsEnabled) || (meetingKind === "meet" && meetAvailable)
 
   // Default "add a meeting link" ON for a capable calendar — a new Google or
   // Outlook event gets a Meet/Teams link unless you toggle it off.
@@ -82,11 +84,13 @@ export const ComposeEventInner = ({
     // the Meet feature toggle in Settings → Google Features.
     void (async () => {
       try {
-        const [accts, status] = await Promise.all([
+        const [accts, status, [teams]] = await Promise.all([
           rpc.engine.list_accounts(),
           rpc.google.meet_status(),
+          rpc.google.outlook_features(),
         ])
         setMeetAvailable(status.meet_enabled && accts.some((a) => a.provider === "google"))
+        setTeamsEnabled(teams)
       } catch {
         setMeetAvailable(false)
       }
