@@ -72,11 +72,16 @@ pub async fn run() {
         // buttons (clicks need several tries — tauri-apps/tao#1218, fixed in
         // unreleased tao 0.36). Until that ships in a Tauri release, run GTK
         // through XWayland, where the buttons work. Scoped to desktops where
-        // we show native decorations, gated on an X server being available,
-        // and skipped when the user set GDK_BACKEND themselves.
+        // we show native decorations, and gated on a Wayland session with an
+        // X server available. Deliberately overrides GDK_BACKEND even when
+        // set: sessions (COSMIC exports "wayland,x11" globally) predefine it,
+        // so it can't be read as a user choice — the app-specific
+        // SOLSTICE_GDK_BACKEND is the explicit override instead.
         // TODO: remove once the workspace resolves tao >= 0.36.
-        if needs_native_decorations()
-            && std::env::var_os("GDK_BACKEND").is_none()
+        if let Ok(forced) = std::env::var("SOLSTICE_GDK_BACKEND") {
+            std::env::set_var("GDK_BACKEND", forced);
+        } else if needs_native_decorations()
+            && std::env::var_os("WAYLAND_DISPLAY").is_some()
             && std::env::var_os("DISPLAY").is_some()
         {
             std::env::set_var("GDK_BACKEND", "x11");

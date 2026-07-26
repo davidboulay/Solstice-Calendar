@@ -4,13 +4,13 @@ pkgver=VERSION_PLACEHOLDER
 pkgrel=1
 pkgdesc="A fast, native-feeling calendar for Linux — Google + iCloud on a local-first engine"
 arch=('x86_64')
-url="https://github.com/davidboulay/solstice-calendar"
+url="https://github.com/davidboulay/Solstice-Calendar"
 license=('MIT')
 depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'libnotify')
 provides=('solstice-calendar')
 conflicts=('solstice-calendar')
 options=('!debug' '!strip')
-source=("solstice-$pkgver.deb::https://github.com/davidboulay/solstice-calendar/releases/download/v$pkgver/Solstice_${pkgver}_amd64.deb")
+source=("solstice-$pkgver.deb::https://github.com/davidboulay/Solstice-Calendar/releases/download/v$pkgver/Solstice_${pkgver}_amd64.deb")
 sha256sums=('SKIP')
 
 package() {

@@ -5,7 +5,7 @@
 
 use serde::Serialize;
 
-const REPO: &str = "davidboulay/solstice-calendar";
+const REPO: &str = "davidboulay/Solstice-Calendar";
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Debug, Clone, Serialize, specta::Type)]

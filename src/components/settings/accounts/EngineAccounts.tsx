@@ -40,8 +40,13 @@ export function EngineAccounts() {
   const refresh = async () => {
     try {
       const all = await rpc.engine.list_accounts()
-      // The synthetic local account is managed via the Calendars tab.
-      setAccounts(all.filter((a) => a.provider !== "local"))
+      // Providers first, then the synthetic local account. It's listed so its
+      // sidebar group can be renamed here like any other; its calendars are
+      // created/deleted in the Calendars tab, so it has no Remove.
+      setAccounts([
+        ...all.filter((a) => a.provider !== "local"),
+        ...all.filter((a) => a.provider === "local"),
+      ])
     } catch {
       /* engine store may be empty */
     }
@@ -80,6 +85,7 @@ export function EngineAccounts() {
       ) : (
         <div className="flex flex-col gap-1">
           {accounts.map((a) => {
+            const isLocal = a.provider === "local"
             const Icon = getProviderIcon(a.provider)
             const hasCustomName = a.display_name !== a.email && a.display_name.trim() !== ""
             return (
@@ -89,10 +95,14 @@ export function EngineAccounts() {
               >
                 {Icon && <Icon className="size-5 shrink-0" />}
                 <div className="min-w-0 grow">
-                  <div className="truncate">{a.display_name || a.email}</div>
+                  <div className="truncate">
+                    {a.display_name || a.email || (isLocal ? "On this device" : "")}
+                  </div>
                   <div className="text-xs text-muted-foreground truncate">
-                    {getProviderDisplayName(a.provider)}
-                    {hasCustomName ? ` · ${a.email}` : ""}
+                    {isLocal
+                      ? "Local calendars — manage them in the Calendars tab"
+                      : getProviderDisplayName(a.provider)}
+                    {!isLocal && hasCustomName ? ` · ${a.email}` : ""}
                   </div>
                 </div>
                 <Button
@@ -105,9 +115,11 @@ export function EngineAccounts() {
                 >
                   Rename
                 </Button>
-                <Button variant="ghost" size="sm" onClick={() => setRemoveTarget(a)}>
-                  Remove
-                </Button>
+                {!isLocal && (
+                  <Button variant="ghost" size="sm" onClick={() => setRemoveTarget(a)}>
+                    Remove
+                  </Button>
+                )}
               </div>
             )
           })}
@@ -121,6 +133,7 @@ export function EngineAccounts() {
 
       {showAdd && (
         <AddAccountModal
+          showLocalOnlyOption
           onClose={() => {
             setShowAdd(false)
             void refresh()

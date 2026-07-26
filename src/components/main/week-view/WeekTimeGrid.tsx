@@ -1230,8 +1230,11 @@ function TimeGutter({
       {Array.from({ length: 23 }, (_, i) => i + 1).map((h) => {
         const d = new Date()
         d.setHours(h, 0, 0, 0)
-        // Hide the label whose gridline sits within ~14px of the now-line.
-        if (Math.abs(h * 60 - nowMinutes) * (hourHeight / 60) < 14) return null
+        // Hide any label near the now-line: the red live time is ~10px tall
+        // centred on the line, so a label is only shown once it clears the
+        // red pill entirely plus breathing room — a half-covered gray label
+        // peeking out reads as a glitch.
+        if (Math.abs(h * 60 - nowMinutes) * (hourHeight / 60) < 22) return null
         return (
           <span
             key={h}

@@ -50,14 +50,14 @@ Solstice is a desktop calendar built with Tauri v2 (Rust) and React. Sync runs o
 Add the Solstice repository once and get every update through your normal `apt upgrade`:
 
 ```sh
-curl -fsSL https://davidboulay.github.io/solstice-calendar/solstice.gpg | sudo tee /usr/share/keyrings/solstice.gpg >/dev/null
-echo 'deb [signed-by=/usr/share/keyrings/solstice.gpg] https://davidboulay.github.io/solstice-calendar ./' | sudo tee /etc/apt/sources.list.d/solstice.list
+curl -fsSL https://davidboulay.github.io/Solstice-Calendar/solstice.gpg | sudo tee /usr/share/keyrings/solstice.gpg >/dev/null
+echo 'deb [signed-by=/usr/share/keyrings/solstice.gpg] https://davidboulay.github.io/Solstice-Calendar ./' | sudo tee /etc/apt/sources.list.d/solstice.list
 sudo apt update && sudo apt install solstice
 ```
 
 ### 2. Direct download
 
-Download the `.deb` from the [latest release](https://github.com/davidboulay/solstice-calendar/releases/latest) and install it:
+Download the `.deb` from the [latest release](https://github.com/davidboulay/Solstice-Calendar/releases/latest) and install it:
 
 ```sh
 sudo apt install ./Solstice_*_amd64.deb
@@ -85,4 +85,4 @@ The turnkey Google sign-in uses a public OAuth client id and an OAuth proxy URL 
 
 Solstice began as a fork of [rencal](https://github.com/t4t5/rencal) by [@t4t5](https://github.com/t4t5) — huge thanks to that project for the foundation.
 
-Licensed under the [MIT License](./LICENSE) (© 2026 t4t5 and contributors), in keeping with the upstream project.
+Licensed under the [MIT License](./LICENSE) (© 2026 David Boulay; portions © 2026 t4t5), in keeping with the upstream project.
