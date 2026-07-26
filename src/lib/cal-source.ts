@@ -23,9 +23,34 @@ export interface Calendar {
   read_only: boolean | null
 }
 
+/** Providers by calendar slug, refreshed on every loadCalendars — lets the
+ * write wrappers route the UI's single "add a meeting link" intent to the
+ * right provider field (Meet on Google, Teams on Outlook). */
+const providerBySlug = new Map<string, string | null>()
+
+/** Which auto-provisioned meeting a calendar can mint, if any. */
+export function meetingProviderFor(provider: string | null | undefined): "meet" | "teams" | null {
+  if (provider === "google") return "meet"
+  if (provider === "outlook") return "teams"
+  return null
+}
+
+function routeMeetingFlags<
+  T extends { create_google_meet?: boolean; create_teams_meeting?: boolean },
+>(input: T, targetSlug: string): T {
+  const wanted = !!input.create_google_meet || !!input.create_teams_meeting
+  const meeting = meetingProviderFor(providerBySlug.get(targetSlug))
+  return {
+    ...input,
+    create_google_meet: wanted && meeting === "meet",
+    create_teams_meeting: wanted && meeting === "teams",
+  }
+}
+
 /** Load calendars, normalized to the `Calendar` shape the whole UI consumes. */
 export async function loadCalendars(): Promise<Calendar[]> {
   const cals = await rpc.engine.list_calendars()
+  cals.forEach((c) => providerBySlug.set(c.slug, c.provider))
   return cals.map((c) => ({
     slug: c.slug,
     name: DEMO_MODE ? demoCalendarName(c.name) : c.name,
@@ -94,12 +119,14 @@ export async function searchPlacesActiveSource(query: string): Promise<string[]>
 
 /** Create an event. */
 export async function createEventActiveSource(input: CreateEventInput): Promise<RpcCalendarEvent> {
-  return rpc.engine.create_event(input)
+  return rpc.engine.create_event(routeMeetingFlags(input, input.calendar_slug))
 }
 
 /** Update (or move) an event. */
 export async function updateEventActiveSource(input: UpdateEventInput): Promise<void> {
-  await rpc.engine.update_event(input)
+  await rpc.engine.update_event(
+    routeMeetingFlags(input, input.new_calendar_slug ?? input.calendar_slug),
+  )
 }
 
 /** Delete a single event (an occurrence id deletes just that instance). */

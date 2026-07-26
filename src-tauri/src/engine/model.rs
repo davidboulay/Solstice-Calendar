@@ -25,14 +25,16 @@ pub struct Account {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct AccountId(pub String);
 
-/// The supported backends. Outlook/generic-CalDAV are intentionally dropped in
-/// the modernized engine. `Local` calendars live only in the store — no remote,
+/// The supported backends. Generic CalDAV is intentionally dropped in the
+/// modernized engine. `Local` calendars live only in the store — no remote,
 /// no sync.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Provider {
     Google,
     ICloud,
+    /// Microsoft (Outlook.com / Microsoft 365) via Microsoft Graph.
+    Outlook,
     Local,
 }
 

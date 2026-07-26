@@ -7,13 +7,16 @@ import { Label } from "@/components/ui/label"
 import { cn } from "@/lib/utils"
 
 import { GoogleMeetIcon } from "@/icons/google-meet"
+import { MicrosoftIcon } from "@/icons/microsoft"
 import { VideoIcon } from "@/icons/video"
 
 import { ConferenceLink } from "./ConferenceLink"
 
-function isMeetUrl(url: string): boolean {
+/** A provider-minted meeting link (Google Meet or Microsoft Teams). */
+function isMintedMeetingUrl(url: string): boolean {
   try {
-    return new URL(url).hostname.includes("meet.google.com")
+    const host = new URL(url).hostname
+    return host.includes("meet.google.com") || host.includes("teams.microsoft.com")
   } catch {
     return false
   }
@@ -55,6 +58,7 @@ export const ConferenceInput = ({
   createGoogleMeet,
   onCreateGoogleMeetChange,
   canCreateMeet,
+  meetingKind = "meet",
 }: {
   value?: string | null
   onChange: (url: string) => void
@@ -63,18 +67,24 @@ export const ConferenceInput = ({
   createGoogleMeet?: boolean
   onCreateGoogleMeetChange?: (create: boolean) => void
   canCreateMeet?: boolean
+  /** Which meeting the target calendar can mint — labels/icon only; the
+   * engine routes the actual request per provider. */
+  meetingKind?: "meet" | "teams"
 }) => {
   const id = useId()
   // Only surface the "not a link" prompt once the field has been left, and clear
   // it again while the user is actively editing.
   const [touched, setTouched] = useState(false)
 
+  const meetingName = meetingKind === "teams" ? "Microsoft Teams" : "Google Meet"
+  const MeetingIcon = meetingKind === "teams" ? MicrosoftIcon : GoogleMeetIcon
+
   if (readOnly) return null
 
-  // An existing conference link (auto-created Meet or pasted Meet URL) is shown
-  // as the same Join button as the read view, with a Remove action. `isMeetUrl`
-  // only matches a complete URL, so this never triggers while typing below.
-  if (value && isMeetUrl(value)) {
+  // An existing minted link (auto-created or pasted Meet/Teams URL) is shown
+  // as the same Join button as the read view, with a Remove action. The
+  // matcher only accepts complete URLs, so this never triggers while typing.
+  if (value && isMintedMeetingUrl(value)) {
     return (
       <div className="flex flex-col gap-1">
         <ConferenceLink url={value} />
@@ -86,7 +96,7 @@ export const ConferenceInput = ({
           }}
           className="self-start px-3 text-left text-xs text-muted-foreground hover:text-foreground"
         >
-          Remove Google Meet
+          Remove meeting link
         </button>
       </div>
     )
@@ -116,14 +126,14 @@ export const ConferenceInput = ({
                 meetOn && "text-foreground",
               )}
             >
-              <GoogleMeetIcon className="size-4 shrink-0" />
-              Google Meet
+              <MeetingIcon className="size-4 shrink-0" />
+              {meetingName}
             </Label>
           </div>
 
           {meetOn && (
             <span className="px-3 pl-9 text-xs text-muted-foreground">
-              A Meet link will be created on save and shared with guests.
+              A {meetingName} link will be created on save and shared with guests.
             </span>
           )}
         </>
@@ -170,7 +180,7 @@ export const ConferenceInput = ({
 
       {meetOn && value && (
         <span className="px-3 pl-9 text-xs text-muted-foreground">
-          This URL won’t be used — the Google Meet link is shared instead.
+          This URL won’t be used — the {meetingName} link is shared instead.
         </span>
       )}
     </div>

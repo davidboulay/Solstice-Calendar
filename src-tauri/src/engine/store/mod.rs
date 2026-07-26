@@ -557,12 +557,14 @@ fn provider_str(p: Provider) -> &'static str {
     match p {
         Provider::Google => "google",
         Provider::ICloud => "icloud",
+        Provider::Outlook => "outlook",
         Provider::Local => "local",
     }
 }
 fn provider_from_str(s: &str) -> Provider {
     match s {
         "icloud" => Provider::ICloud,
+        "outlook" => Provider::Outlook,
         "local" => Provider::Local,
         _ => Provider::Google,
     }

@@ -1,4 +1,5 @@
-//! Native sync engine for Google (Calendar API) and Apple iCloud (CalDAV).
+//! Native sync engine for Google (Calendar API), Apple iCloud (CalDAV), and
+//! Microsoft Outlook (MS Graph).
 //!
 //! Replaces the `caldir-core` subprocess/pull engine with an incremental,
 //! per-account engine backed by a local SQLite store. Built alongside the
@@ -14,6 +15,7 @@ pub mod caldav;
 pub mod credentials;
 pub mod google;
 pub mod model;
+pub mod ms;
 pub mod normalize;
 pub mod store;
 pub mod sync;

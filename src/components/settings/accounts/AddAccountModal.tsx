@@ -20,7 +20,7 @@ import { getProviderDisplayName, getProviderIcon } from "@/lib/providers"
 import { CalendarIcon } from "@/icons/calendar"
 import { ChevronLeftIcon } from "@/icons/chevron-left"
 
-type Step = "pick" | "google" | "icloud" | "local"
+type Step = "pick" | "google" | "outlook" | "icloud" | "local"
 
 /**
  * The add-account flow: pick a provider, name the account, connect. Naming is
@@ -62,6 +62,18 @@ export function AddAccountModal({
     }
   }
 
+  const connectOutlook = async () => {
+    setBusy(true)
+    try {
+      await rpc.engine.connect_outlook(name.trim() || null)
+      await finish("Microsoft account connected")
+    } catch (e) {
+      toast.error("Couldn't connect Microsoft", { description: String(e) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const connectICloud = async () => {
     setBusy(true)
     try {
@@ -92,6 +104,7 @@ export function AddAccountModal({
   }
 
   const GoogleIcon = getProviderIcon("google")
+  const MicrosoftIcon = getProviderIcon("outlook")
   const AppleIcon = getProviderIcon("icloud")
 
   return (
@@ -111,6 +124,12 @@ export function AddAccountModal({
                 label="Google"
                 description="Sign in with your browser"
                 onClick={() => pick("google")}
+              />
+              <ProviderRow
+                icon={<MicrosoftIcon className="size-5" />}
+                label="Microsoft Outlook"
+                description="Microsoft 365 or Outlook.com — sign in with your browser"
+                onClick={() => pick("outlook")}
               />
               <ProviderRow
                 icon={<AppleIcon className="size-5" />}
@@ -149,6 +168,29 @@ export function AddAccountModal({
             />
             <Button disabled={busy} onClick={() => void connectGoogle()}>
               {busy ? "Waiting for browser…" : "Connect Google"}
+            </Button>
+          </>
+        )}
+
+        {step === "outlook" && (
+          <>
+            <StepHeader
+              title={`Connect ${getProviderDisplayName("outlook")}`}
+              onBack={() => setStep("pick")}
+            />
+            <DialogDescription>
+              A browser window opens for Microsoft sign-in (works for Microsoft 365 and personal
+              Outlook.com accounts). The name below is how this account appears in the sidebar.
+            </DialogDescription>
+            <Input
+              ghost={false}
+              autoFocus
+              placeholder="Account name (e.g. Work) — optional"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <Button disabled={busy} onClick={() => void connectOutlook()}>
+              {busy ? "Waiting for browser…" : "Connect Microsoft"}
             </Button>
           </>
         )}

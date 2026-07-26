@@ -16,7 +16,7 @@ import type { EventAttendee, ResponseStatus } from "@/rpc/bindings"
 import { useCalendars } from "@/contexts/CalendarStateContext"
 import { useSettings } from "@/contexts/SettingsContext"
 
-import type { Calendar } from "@/lib/cal-source"
+import { meetingProviderFor, type Calendar } from "@/lib/cal-source"
 import { formatTimeInZone, getZoneAbbr, type EventTime } from "@/lib/event-time"
 import { isRoomAttendee } from "@/lib/event-utils"
 import { cn } from "@/lib/utils"
@@ -274,6 +274,7 @@ export function EventInfo({
                 createGoogleMeet={createGoogleMeet}
                 onCreateGoogleMeetChange={onCreateGoogleMeetChange}
                 canCreateMeet={canCreateMeet}
+                meetingKind={meetingProviderFor(calendar?.provider) === "teams" ? "teams" : "meet"}
               />
             )}
 

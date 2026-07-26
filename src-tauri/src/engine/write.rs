@@ -295,6 +295,7 @@ mod tests {
             }],
             conference_url: None,
             create_google_meet: false,
+            create_teams_meeting: false,
         }
     }
 

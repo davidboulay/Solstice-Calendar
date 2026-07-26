@@ -24,7 +24,7 @@ import { useSync } from "@/contexts/SyncContext"
 
 import { useDeleteEvent } from "@/hooks/useDeleteEvent"
 import { eventKey, rpcToCalendarEvent, withDates, type CalendarEvent } from "@/lib/cal-events"
-import { getEventActiveSource, rsvpActiveSource } from "@/lib/cal-source"
+import { getEventActiveSource, meetingProviderFor, rsvpActiveSource } from "@/lib/cal-source"
 import {
   addMinutes,
   DEFAULT_DURATION_MINS,
@@ -413,7 +413,11 @@ export const EditEvent = ({
         }}
         createGoogleMeet={createGoogleMeet}
         onCreateGoogleMeetChange={setCreateGoogleMeet}
-        canCreateMeet={!isReadonly && calendar?.provider === "google" && meetAvailable}
+        canCreateMeet={
+          !isReadonly &&
+          (meetingProviderFor(calendar?.provider) === "teams" ||
+            (meetingProviderFor(calendar?.provider) === "meet" && meetAvailable))
+        }
         recurrence={recurrenceRRule}
         onRecurrenceChange={handleRecurrenceChange}
         reminders={dirtyEvent.reminders}

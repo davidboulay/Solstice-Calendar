@@ -18,6 +18,7 @@ import { rpc } from "@/rpc"
 import { useCalendars } from "@/contexts/CalendarStateContext"
 import { useEventDraft } from "@/contexts/EventDraftContext"
 
+import { meetingProviderFor } from "@/lib/cal-source"
 import {
   addMinutes,
   DEFAULT_DURATION_MINS,
@@ -55,10 +56,13 @@ export const ComposeEventInner = ({
   const recurrenceRRule = recurrence ? rrulestr(recurrence.rrule) : null
 
   const calendar = calendars.find((cal) => cal.slug === calendarId)
-  const canCreateMeet = calendar?.provider === "google" && meetAvailable
+  // Meet needs the feature toggle + a Google account; Teams rides the Outlook
+  // account's own consent, nothing extra to check.
+  const meetingKind = meetingProviderFor(calendar?.provider)
+  const canCreateMeet = meetingKind === "teams" || (meetingKind === "meet" && meetAvailable)
 
-  // Default "add Google Meet" ON for a Google calendar (once Meet is known
-  // available) — a new Google event gets a Meet link unless you toggle it off.
+  // Default "add a meeting link" ON for a capable calendar — a new Google or
+  // Outlook event gets a Meet/Teams link unless you toggle it off.
   // Switching calendars re-evaluates the default; a manual toggle sticks.
   const meetTouchedRef = useRef(false)
   useEffect(() => {

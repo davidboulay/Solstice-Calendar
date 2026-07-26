@@ -17,6 +17,7 @@ use super::credentials::CredentialStore;
 use super::google::api::GoogleClient;
 use super::google::oauth;
 use super::model::{Account, AccountId, Calendar, CalendarId, EventRecord, Provider};
+use super::ms::{self, api::GraphClient};
 use super::normalize::to_rpc_event;
 use super::store::Store;
 use super::sync::{advance_cursor, clear_cursor_for_full_resync, reconcile_events};
@@ -106,6 +107,17 @@ impl Engine {
         self.store.upsert_account(account, Utc::now().timestamp_millis())?;
         self.refresh_calendars(account).await?;
         Ok(())
+    }
+
+    /// Interactively connect a Microsoft (Outlook) account via MS Graph,
+    /// persist its refresh token, and pull its calendar list.
+    pub async fn connect_outlook<R: tauri::Runtime>(
+        &self,
+        app: &tauri::AppHandle<R>,
+    ) -> Result<Account> {
+        let (account, refresh) = ms::oauth::connect(app).await?;
+        self.register_connected(&account, &refresh).await?;
+        Ok(account)
     }
 
     /// Connect an iCloud account with an Apple ID + app-specific password.
@@ -234,29 +246,64 @@ impl Engine {
         google_meet::access_token(&refresh).await
     }
 
+    /// Microsoft access token. Graph rotates the refresh token on every
+    /// refresh — persist the replacement or the account silently signs out.
+    async fn ms_access_token(&self, id: &AccountId) -> Result<String> {
+        let refresh = self
+            .creds
+            .get(id)?
+            .ok_or_else(|| anyhow!("no stored credential for {}", id.0))?;
+        let tokens = ms::oauth::refresh_tokens(&refresh).await?;
+        if !tokens.refresh.is_empty() && tokens.refresh != refresh {
+            self.creds.put(id, &tokens.refresh)?;
+        }
+        Ok(tokens.access)
+    }
+
     /// Refresh the account's calendar list into the store.
     async fn refresh_calendars(&self, account: &Account) -> Result<()> {
-        if account.provider != Provider::Google {
-            return Ok(());
-        }
-        let client = GoogleClient::new(self.access_token(&account.id).await?);
         let mut kept: Vec<CalendarId> = Vec::new();
-        for rc in client.list_calendars().await? {
-            let id = CalendarId(format!("{}::{}", account.id.0, rc.remote_id));
-            self.store.upsert_calendar(&Calendar {
-                id: id.clone(),
-                account_id: account.id.clone(),
-                remote_id: rc.remote_id,
-                name: rc.name,
-                color: rc.color,
-                read_only: rc.read_only,
-                selected: true,
-                default_reminders: rc.default_reminders,
-            })?;
-            kept.push(id);
+        match account.provider {
+            Provider::Google => {
+                let client = GoogleClient::new(self.access_token(&account.id).await?);
+                for rc in client.list_calendars().await? {
+                    let id = CalendarId(format!("{}::{}", account.id.0, rc.remote_id));
+                    self.store.upsert_calendar(&Calendar {
+                        id: id.clone(),
+                        account_id: account.id.clone(),
+                        remote_id: rc.remote_id,
+                        name: rc.name,
+                        color: rc.color,
+                        read_only: rc.read_only,
+                        selected: true,
+                        default_reminders: rc.default_reminders,
+                    })?;
+                    kept.push(id);
+                }
+            }
+            Provider::Outlook => {
+                let client = GraphClient::new(self.ms_access_token(&account.id).await?);
+                for rc in client.list_calendars().await? {
+                    let id = CalendarId(format!("{}::{}", account.id.0, rc.remote_id));
+                    self.store.upsert_calendar(&Calendar {
+                        id: id.clone(),
+                        account_id: account.id.clone(),
+                        remote_id: rc.remote_id,
+                        name: rc.name,
+                        color: rc.color,
+                        read_only: rc.read_only,
+                        selected: true,
+                        default_reminders: vec![],
+                    })?;
+                    kept.push(id);
+                }
+            }
+            // iCloud calendars come from discovery at connect; local ones are
+            // user-managed.
+            Provider::ICloud | Provider::Local => return Ok(()),
         }
-        // Drop calendars the account no longer has (deleted/unsubscribed on
-        // Google); their events cascade away.
+        // Drop calendars the account no longer has (deleted/unsubscribed at
+        // the provider); their events cascade away.
         self.store.remove_calendars_not_in(&account.id, &kept)?;
         Ok(())
     }
@@ -273,6 +320,7 @@ impl Engine {
             let result = match account.provider {
                 Provider::Google => self.sync_google_account(&account, allow_mass_delete).await,
                 Provider::ICloud => self.sync_icloud_account(&account, allow_mass_delete).await,
+                Provider::Outlook => self.sync_outlook_account(&account, allow_mass_delete).await,
                 // Local calendars have no remote to sync.
                 Provider::Local => Ok(Vec::new()),
             };
@@ -411,6 +459,107 @@ impl Engine {
         state.ctag = None;
         self.store.put_sync_state(&cal.id, &state)?;
         self.sync_icloud_calendar(client, cal, true).await.map(|_| ())
+    }
+
+    /// People search across every connected Outlook account, for contact
+    /// autocomplete. One account failing never hides the others' results.
+    pub async fn search_outlook_contacts(
+        &self,
+        query: &str,
+    ) -> Result<Vec<(Option<String>, String)>> {
+        let mut out = Vec::new();
+        for account in self.store.accounts()? {
+            if account.provider != Provider::Outlook {
+                continue;
+            }
+            let client = GraphClient::new(self.ms_access_token(&account.id).await?);
+            match client.search_people(query).await {
+                Ok(mut people) => out.append(&mut people),
+                Err(e) => log::warn!("outlook people search failed for {}: {e}", account.email),
+            }
+        }
+        Ok(out)
+    }
+
+    // --- Microsoft Outlook (MS Graph) --------------------------------------
+
+    async fn sync_outlook_account(
+        &self,
+        account: &Account,
+        allow_mass_delete: &[String],
+    ) -> Result<Vec<BlockedDelete>> {
+        use futures::stream::{self, StreamExt};
+
+        let client = GraphClient::new(self.ms_access_token(&account.id).await?);
+        let calendars: Vec<Calendar> = self
+            .store
+            .calendars()?
+            .into_iter()
+            .filter(|c| c.account_id == account.id && c.selected)
+            .collect();
+
+        let blocked: Vec<Option<BlockedDelete>> = stream::iter(calendars)
+            .map(|cal| {
+                let client = &client;
+                let allowed = allow_mass_delete.contains(&cal.id.0);
+                async move {
+                    match self.sync_outlook_calendar(client, &cal, allowed).await {
+                        Ok(b) => b,
+                        Err(e) => {
+                            log::warn!("engine: outlook sync failed for {}: {e}", cal.name);
+                            None
+                        }
+                    }
+                }
+            })
+            .buffer_unordered(Self::SYNC_CONCURRENCY)
+            .collect()
+            .await;
+        Ok(blocked.into_iter().flatten().collect())
+    }
+
+    /// Windowed replace, like iCloud: `calendarView` returns the expanded
+    /// occurrences inside the window with no per-item tombstones, so deletions
+    /// are inferred by replacement — with the same mass-delete guard.
+    async fn sync_outlook_calendar(
+        &self,
+        client: &GraphClient,
+        cal: &Calendar,
+        allow_mass_delete: bool,
+    ) -> Result<Option<BlockedDelete>> {
+        let now = Utc::now();
+        let from = now - Duration::days(WINDOW_DAYS);
+        let to = now + Duration::days(WINDOW_DAYS);
+        let (from_ms, to_ms) = (from.timestamp_millis(), to.timestamp_millis());
+        let start = from.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let end = to.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+
+        let records = client.calendar_view(&cal.id, &cal.remote_id, &start, &end).await?;
+
+        let existing =
+            self.store
+                .events_in_range(std::slice::from_ref(&cal.id), from_ms, to_ms)?;
+        let incoming: std::collections::HashSet<(String, String)> = records
+            .iter()
+            .map(|r| (r.uid.clone(), r.recurrence_id.clone().unwrap_or_default()))
+            .collect();
+        let stale = existing
+            .iter()
+            .filter(|r| !incoming.contains(&(r.uid.clone(), r.recurrence_id.clone().unwrap_or_default())))
+            .count();
+        if !allow_mass_delete && stale >= MASS_DELETE_THRESHOLD && stale * 2 > existing.len() {
+            reconcile_events(&self.store, &records)?; // still take upserts
+            return Ok(Some(BlockedDelete {
+                calendar_slug: cal.id.0.clone(),
+                calendar_name: cal.name.clone(),
+                count: stale as u32,
+            }));
+        }
+
+        self.store.delete_events_in_range(&cal.id, from_ms, to_ms)?;
+        reconcile_events(&self.store, &records)?;
+        advance_cursor(&self.store, &cal.id, None, None, now.timestamp_millis())?;
+        Ok(None)
     }
 
     /// How many calendars to sync concurrently per account. Bounded so a
@@ -634,6 +783,23 @@ impl Engine {
                 }
                 mapped
             }
+            Provider::Outlook => {
+                let client = GraphClient::new(self.ms_access_token(&account.id).await?);
+                let body = ms::api::graph_event_body(&input, input.create_teams_meeting)
+                    .ok_or_else(|| {
+                        anyhow!("this recurrence isn't supported on Outlook calendars yet")
+                    })?;
+                let created = client.insert_event(&cal.remote_id, &body).await?;
+                let mapped = ms::api::map_event(&created, &cal.id)
+                    .ok_or_else(|| anyhow!("could not map created event"))?;
+                // A recurring create returns the series master; sync expands it
+                // into per-occurrence rows instead of upserting the master.
+                if !created["recurrence"].is_null() {
+                    self.sync_outlook_account(&account, &[]).await?;
+                    return Ok(to_rpc_event(&mapped, &cal.id.0));
+                }
+                mapped
+            }
             Provider::Local => {
                 let uid = format!("{:016x}-local", rand::random::<u64>());
                 let dtstamp = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
@@ -730,6 +896,29 @@ impl Engine {
                 super::google::api::map_event(&updated, &cal.id, &cal.default_reminders)
                     .ok_or_else(|| anyhow!("could not map updated event"))?
             }
+            Provider::Outlook => {
+                let client = GraphClient::new(self.ms_access_token(&account.id).await?);
+                let body = ms::api::graph_event_body(&create_like, create_like.create_teams_meeting)
+                    .ok_or_else(|| {
+                        anyhow!("this recurrence isn't supported on Outlook calendars yet")
+                    })?;
+                // Patching an occurrence id turns the patch into a series
+                // exception server-side; patching a master rewrites the series.
+                let updated = client.patch_event(&input.id, &body).await?;
+                let touched_series = !updated["recurrence"].is_null()
+                    || updated["type"].as_str() == Some("seriesMaster");
+                if touched_series {
+                    let uid = updated["iCalUId"]
+                        .as_str()
+                        .or_else(|| updated["id"].as_str())
+                        .unwrap_or(&input.id);
+                    self.store.delete_event(&cal.id, uid, None)?;
+                    self.sync_outlook_account(&account, &[]).await?;
+                    return Ok(());
+                }
+                ms::api::map_event(&updated, &cal.id)
+                    .ok_or_else(|| anyhow!("could not map updated event"))?
+            }
             Provider::Local => {
                 let (uid, rid) = split_occurrence_id(&input.id);
                 let dtstamp = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
@@ -820,6 +1009,12 @@ impl Engine {
                 let client = GoogleClient::new(self.access_token(&account.id).await?);
                 client.delete_event(&cal.remote_id, event_id).await
             }
+            // Graph event ids address occurrences directly: deleting an
+            // occurrence id cancels just that instance, a master id the series.
+            Provider::Outlook => {
+                let client = GraphClient::new(self.ms_access_token(&account.id).await?);
+                client.delete_event(event_id).await
+            }
             Provider::Local => {
                 let (uid, rid) = split_occurrence_id(event_id);
                 match (rid, self.store.local_master(&cal.id, uid)?) {
@@ -896,6 +1091,18 @@ impl Engine {
                 ev.master_recurrence = ev.recurrence.clone();
                 ev
             }
+            Provider::Outlook => {
+                let client = GraphClient::new(self.ms_access_token(&account.id).await?);
+                let v = client.get_event(event_id).await?;
+                let Some(rec) = ms::api::map_event(&v, &cal.id) else {
+                    return Ok(None);
+                };
+                let mut ev = to_rpc_event(&rec, &cal.id.0);
+                ev.recurrence = ms::api::graph_to_rrule(&v["recurrence"])
+                    .map(|rrule| RpcRecurrence { rrule, exdates: vec![] });
+                ev.master_recurrence = ev.recurrence.clone();
+                ev
+            }
             Provider::Local => {
                 let (uid, _) = split_occurrence_id(event_id);
                 if let Some(ics) = self.store.local_master(&cal.id, uid)? {
@@ -953,9 +1160,86 @@ impl Engine {
         let account = self.account_of(&cal)?;
         match account.provider {
             Provider::Google => self.split_google_series(&cal, &account, input).await,
+            Provider::Outlook => self.split_graph_series(&cal, &account, input).await,
             Provider::ICloud => self.split_ics_series(&cal, &account, input, false).await,
             Provider::Local => self.split_ics_series(&cal, &account, input, true).await,
         }
+    }
+
+    /// "This and future" on Outlook: end the original series the day before
+    /// the split, then create the new going-forward series at the split.
+    async fn split_graph_series(
+        &self,
+        cal: &Calendar,
+        account: &Account,
+        input: SplitRecurringSeriesInput,
+    ) -> Result<CalendarEvent> {
+        let client = GraphClient::new(self.ms_access_token(&account.id).await?);
+
+        let master = client.get_event(&input.master_uid).await?;
+        let mut recurrence = master["recurrence"].clone();
+        if recurrence.is_null() {
+            return Err(anyhow!("event is not recurring"));
+        }
+
+        // 1. Truncate: Graph ranges are date-based, so end the series on the
+        // day before the split occurrence.
+        let split_date = date_of(&input.split_start)?;
+        let end_date = (chrono::NaiveDate::parse_from_str(&split_date, "%Y-%m-%d")?
+            - Duration::days(1))
+        .format("%Y-%m-%d")
+        .to_string();
+        recurrence["range"] = json!({
+            "type": "endDate",
+            "startDate": recurrence["range"]["startDate"],
+            "endDate": end_date,
+        });
+        client
+            .patch_event(&input.master_uid, &json!({ "recurrence": recurrence }))
+            .await?;
+
+        // 2. New series from the master's content at the split times.
+        let new_input = CreateEventInput {
+            calendar_slug: input.calendar_slug.clone(),
+            summary: master["subject"].as_str().unwrap_or_default().to_string(),
+            description: master["bodyPreview"].as_str().map(str::to_string),
+            location: master["location"]["displayName"].as_str().map(str::to_string),
+            start: input.split_start.clone(),
+            end: input.split_end.clone(),
+            recurrence: input.new_recurrence.clone(),
+            reminders: vec![],
+            attendees: master["attendees"]
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|a| {
+                            Some(EventAttendee {
+                                name: a["emailAddress"]["name"].as_str().map(str::to_string),
+                                email: a["emailAddress"]["address"].as_str()?.to_string(),
+                                response_status: None,
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+            conference_url: None,
+            create_google_meet: false,
+            create_teams_meeting: master["isOnlineMeeting"].as_bool().unwrap_or(false),
+        };
+        let body = ms::api::graph_event_body(&new_input, new_input.create_teams_meeting)
+            .ok_or_else(|| anyhow!("this recurrence isn't supported on Outlook calendars yet"))?;
+        let created = client.insert_event(&cal.remote_id, &body).await?;
+
+        // Refresh so truncated + new occurrences replace the old expansion.
+        self.sync_outlook_account(account, &[]).await?;
+
+        let rec = ms::api::map_event(&created, &cal.id)
+            .ok_or_else(|| anyhow!("could not map new series master"))?;
+        let mut ev = to_rpc_event(&rec, &cal.id.0);
+        ev.recurrence = ms::api::graph_to_rrule(&created["recurrence"])
+            .map(|rrule| RpcRecurrence { rrule, exdates: vec![] });
+        ev.master_recurrence = ev.recurrence.clone();
+        Ok(ev)
     }
 
     async fn split_google_series(
@@ -1075,6 +1359,7 @@ impl Engine {
                 .collect(),
             conference_url: None,
             create_google_meet: false,
+            create_teams_meeting: false,
         };
         let organizer = (!local).then_some(account.email.as_str());
         let new_ics = write::build_ics(&new_uid, &new_input, &dtstamp, organizer);
@@ -1192,6 +1477,12 @@ impl Engine {
                     .respond(&cal.remote_id, event_id, self_email, response)
                     .await
             }
+            // Graph has first-class RSVP endpoints; the response email to the
+            // organizer is sent by the server.
+            Provider::Outlook => {
+                let client = GraphClient::new(self.ms_access_token(&account.id).await?);
+                client.respond(event_id, response).await
+            }
             // A local event has no organizer to answer.
             Provider::Local => Err(anyhow!("local events don't take RSVPs")),
             // iCloud (RFC 6638): fetch the event, flip our PARTSTAT, PUT it back;
@@ -1244,10 +1535,26 @@ fn update_to_create(input: &UpdateEventInput, calendar_slug: &str) -> CreateEven
         reminders: input.reminders.clone(),
         attendees: input.attendees.clone(),
         conference_url: input.conference_url.clone(),
-        // Carry the "add a Meet link" request through to the Google body builder.
-        // (A cross-calendar move recreates the event and preserves this too.)
+        // Carry the "add a meeting link" requests through to the provider body
+        // builders. (A cross-calendar move recreates the event and preserves
+        // these too.)
         create_google_meet: input.create_google_meet,
+        create_teams_meeting: input.create_teams_meeting,
     }
+}
+
+/// The calendar date (YYYY-MM-DD) an RpcEventTime falls on, as authored.
+fn date_of(t: &RpcEventTime) -> Result<String> {
+    let s = match t {
+        RpcEventTime::Date { date } => date.as_str(),
+        RpcEventTime::DatetimeUtc { instant } => instant.as_str(),
+        RpcEventTime::DatetimeFloating { wallclock } => wallclock.as_str(),
+        RpcEventTime::DatetimeZoned { wallclock, .. } => wallclock.as_str(),
+    };
+    s.get(..10)
+        .filter(|d| d.len() == 10)
+        .map(str::to_string)
+        .ok_or_else(|| anyhow!("unparseable event time"))
 }
 
 /// UTC iCal stamp for the instant one second before `t` — the `UNTIL` bound so

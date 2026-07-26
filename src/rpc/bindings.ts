@@ -23,7 +23,12 @@ conference_url?: string | null;
  * Auto-create a Google Meet link on the provider (Google only). The engine
  * adds a conferenceData.createRequest and reads back the minted link.
  */
-create_google_meet?: boolean }
+create_google_meet?: boolean; 
+/**
+ * Auto-provision a Microsoft Teams meeting (Outlook only). The engine
+ * sets isOnlineMeeting and reads back the join URL.
+ */
+create_teams_meeting?: boolean }
 
 export type EngineAccount = { id: string; provider: string; email: string; display_name: string }
 
@@ -142,7 +147,11 @@ conference_url?: string | null;
  * Auto-create a Google Meet link on save (Google only), for adding a Meet
  * to an existing event. The engine reads back the minted link.
  */
-create_google_meet?: boolean }
+create_google_meet?: boolean; 
+/**
+ * Auto-provision a Microsoft Teams meeting on save (Outlook only).
+ */
+create_teams_meeting?: boolean }
 
 export type UpdateInfo = { 
 /**
@@ -166,7 +175,7 @@ deb_url: string | null;
  */
 error: string | null }
 
-const ARGS_MAP = { 'config':'{"get_appearance":[],"get_auto_sync_enabled":[],"get_default_calendar":[],"get_default_reminders":[],"get_notifications_enabled":[],"get_start_at_login":[],"get_start_minimized":[],"get_time_format":[],"set_appearance":["appearance"],"set_auto_sync_enabled":["enabled"],"set_default_calendar":["calendar_slug"],"set_default_reminders":["minutes"],"set_notifications_enabled":["enabled"],"set_start_at_login":["enabled"],"set_start_minimized":["enabled"],"set_time_format":["format"]}', 'engine':'{"connect_google":["display_name"],"connect_icloud":["apple_id","app_password","display_name"],"create_event":["input"],"create_local_calendar":["name","color"],"delete_event":["calendar_slug","event_id"],"delete_local_calendar":["calendar_slug"],"get_event":["calendar_slug","event_id"],"list_accounts":[],"list_calendars":[],"list_events":["calendar_slugs","start_ms","end_ms"],"list_invites":["calendar_slugs"],"remove_account":["account_id"],"rename_account":["account_id","display_name"],"rsvp":["calendar_slug","event_id","response"],"search_events":["calendar_slugs","query"],"search_google_contacts":["query"],"search_places":["query"],"split_recurring_series_at":["input"],"sync":["allow_mass_delete"],"update_event":["input"]}', 'google':'{"connect":[],"disconnect":[],"meet_status":[],"set_features":["meet_enabled","contacts_enabled"]}', 'platform':'{"check_for_update":[],"install_update":["deb_url"],"needs_native_decorations":[],"restart_app":[],"set_tray_pending":["pending"]}' }
+const ARGS_MAP = { 'config':'{"get_appearance":[],"get_auto_sync_enabled":[],"get_default_calendar":[],"get_default_reminders":[],"get_notifications_enabled":[],"get_start_at_login":[],"get_start_minimized":[],"get_time_format":[],"set_appearance":["appearance"],"set_auto_sync_enabled":["enabled"],"set_default_calendar":["calendar_slug"],"set_default_reminders":["minutes"],"set_notifications_enabled":["enabled"],"set_start_at_login":["enabled"],"set_start_minimized":["enabled"],"set_time_format":["format"]}', 'engine':'{"connect_google":["display_name"],"connect_icloud":["apple_id","app_password","display_name"],"connect_outlook":["display_name"],"create_event":["input"],"create_local_calendar":["name","color"],"delete_event":["calendar_slug","event_id"],"delete_local_calendar":["calendar_slug"],"get_event":["calendar_slug","event_id"],"list_accounts":[],"list_calendars":[],"list_events":["calendar_slugs","start_ms","end_ms"],"list_invites":["calendar_slugs"],"remove_account":["account_id"],"rename_account":["account_id","display_name"],"rsvp":["calendar_slug","event_id","response"],"search_events":["calendar_slugs","query"],"search_google_contacts":["query"],"search_places":["query"],"split_recurring_series_at":["input"],"sync":["allow_mass_delete"],"update_event":["input"]}', 'google':'{"connect":[],"disconnect":[],"meet_status":[],"set_features":["meet_enabled","contacts_enabled"]}', 'platform':'{"check_for_update":[],"install_update":["deb_url"],"needs_native_decorations":[],"restart_app":[],"set_tray_pending":["pending"]}' }
 export type Router = { "config": {get_appearance: () => Promise<string>, 
 get_auto_sync_enabled: () => Promise<boolean>, 
 get_default_calendar: () => Promise<string | null>, 
@@ -185,6 +194,7 @@ set_start_minimized: (enabled: boolean) => Promise<null>,
 set_time_format: (format: TimeFormat) => Promise<null>},
 "engine": {connect_google: (displayName: string | null) => Promise<EngineAccount>, 
 connect_icloud: (appleId: string, appPassword: string, displayName: string | null) => Promise<EngineAccount>, 
+connect_outlook: (displayName: string | null) => Promise<EngineAccount>, 
 create_event: (input: CreateEventInput) => Promise<CalendarEvent>, 
 create_local_calendar: (name: string, color: string | null) => Promise<EngineCalendar>, 
 delete_event: (calendarSlug: string, eventId: string) => Promise<null>, 

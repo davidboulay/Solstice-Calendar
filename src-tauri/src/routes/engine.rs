@@ -59,6 +59,10 @@ pub trait EngineApi {
         app_password: String,
         display_name: Option<String>,
     ) -> TauResult<EngineAccount>;
+    async fn connect_outlook<R: Runtime>(
+        app_handle: AppHandle<R>,
+        display_name: Option<String>,
+    ) -> TauResult<EngineAccount>;
     async fn list_accounts() -> TauResult<Vec<EngineAccount>>;
     async fn remove_account(account_id: String) -> TauResult<()>;
     // Set the label shown for the account in the sidebar and settings.
@@ -128,6 +132,20 @@ impl EngineApi for EngineApiImpl {
         let eng = crate::engine::engine().map_err(|e| e.to_string())?;
         let account = eng
             .connect_icloud(apple_id.trim(), app_password.trim())
+            .await
+            .map_err(|e| e.to_string())?;
+        apply_name(&account.id, display_name)?;
+        account_dto_fresh(&account.id)
+    }
+
+    async fn connect_outlook<R: Runtime>(
+        self,
+        app_handle: AppHandle<R>,
+        display_name: Option<String>,
+    ) -> TauResult<EngineAccount> {
+        let eng = crate::engine::engine().map_err(|e| e.to_string())?;
+        let account = eng
+            .connect_outlook(&app_handle)
             .await
             .map_err(|e| e.to_string())?;
         apply_name(&account.id, display_name)?;
@@ -409,7 +427,23 @@ impl EngineApi for EngineApiImpl {
     }
 
     async fn search_google_contacts(self, query: String) -> TauResult<Vec<GoogleContact>> {
-        crate::routes::google::search_contacts(query).await
+        // Despite the historical name this is the app-wide contact search:
+        // Google People results first, then Microsoft Graph people from any
+        // connected Outlook account, deduped by address.
+        let mut results = crate::routes::google::search_contacts(query.clone()).await?;
+        if let Ok(eng) = crate::engine::engine() {
+            if let Ok(people) = eng.search_outlook_contacts(&query).await {
+                let seen: std::collections::HashSet<String> =
+                    results.iter().map(|c| c.email.to_ascii_lowercase()).collect();
+                results.extend(
+                    people
+                        .into_iter()
+                        .filter(|(_, email)| !seen.contains(&email.to_ascii_lowercase()))
+                        .map(|(name, email)| GoogleContact { name, email }),
+                );
+            }
+        }
+        Ok(results)
     }
 
     async fn search_places(self, query: String) -> TauResult<Vec<String>> {
@@ -420,6 +454,7 @@ impl EngineApi for EngineApiImpl {
 fn provider_str(p: Option<Provider>) -> String {
     match p {
         Some(Provider::ICloud) => "icloud",
+        Some(Provider::Outlook) => "outlook",
         Some(Provider::Local) => "local",
         _ => "google",
     }

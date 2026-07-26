@@ -113,6 +113,10 @@ pub struct CreateEventInput {
     /// adds a conferenceData.createRequest and reads back the minted link.
     #[serde(default)]
     pub create_google_meet: bool,
+    /// Auto-provision a Microsoft Teams meeting (Outlook only). The engine
+    /// sets isOnlineMeeting and reads back the join URL.
+    #[serde(default)]
+    pub create_teams_meeting: bool,
 }
 
 /// Input for updating an event
@@ -137,6 +141,9 @@ pub struct UpdateEventInput {
     /// to an existing event. The engine reads back the minted link.
     #[serde(default)]
     pub create_google_meet: bool,
+    /// Auto-provision a Microsoft Teams meeting on save (Outlook only).
+    #[serde(default)]
+    pub create_teams_meeting: bool,
 }
 
 /// Input for splitting a recurring series at a given instance ("this and
