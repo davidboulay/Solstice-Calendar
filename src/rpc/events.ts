@@ -20,4 +20,5 @@ export const CALENDAR_NAME_OVERRIDES_CHANGED = "calendar-name-overrides-changed"
 // localStorage) — mirrored so reordering in the main window and restoring in
 // the Settings window stay in sync.
 export const CALENDAR_ORDER_CHANGED = "calendar-order-changed"
+export const ACCOUNT_ORDER_CHANGED = "account-order-changed"
 export const SIDEBAR_HIDDEN_CHANGED = "sidebar-hidden-changed"

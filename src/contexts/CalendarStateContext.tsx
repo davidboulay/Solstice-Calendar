@@ -16,6 +16,7 @@ import {
   CALENDAR_COLOR_OVERRIDES_CHANGED,
   CALENDAR_DATA_CHANGED,
   CALENDAR_NAME_OVERRIDES_CHANGED,
+  ACCOUNT_ORDER_CHANGED,
   CALENDAR_ORDER_CHANGED,
   SIDEBAR_HIDDEN_CHANGED,
 } from "@/rpc/events"
@@ -61,6 +62,10 @@ interface CalendarsContextType {
   calendarOrder: string[]
   /** Persist a new order. Pass the full list of slugs in the desired order. */
   reorderCalendars: (orderedSlugs: string[]) => void
+  /** Persisted display order of the account groups (account ids); groups not
+   * listed keep their natural order after the listed ones. */
+  accountOrder: string[]
+  reorderAccounts: (orderedAccountIds: string[]) => void
   /** Calendars fully removed from the left panel (distinct from the
    * show/hide *visibility* toggle). Still recoverable from Settings. */
   sidebarHiddenSlugs: Set<string>
@@ -175,6 +180,22 @@ export function CalendarStateProvider({
     [setCalendarOrder],
   )
 
+  // Display order of the account GROUPS in the left panel (account ids).
+  // Groups the user hasn't ordered keep their natural (backend) order after
+  // the ordered ones.
+  const [accountOrder, setAccountOrder] = useLocalStorage(
+    "accountOrder",
+    z.array(z.string()),
+    [] as string[],
+  )
+  const reorderAccounts = useCallback(
+    (orderedAccountIds: string[]) => {
+      setAccountOrder(orderedAccountIds)
+      void emit(ACCOUNT_ORDER_CHANGED, orderedAccountIds)
+    },
+    [setAccountOrder],
+  )
+
   // Calendars removed from the left panel entirely (distinct from the
   // visibility toggle). Recoverable from the Calendars settings tab.
   const [sidebarHiddenList, setSidebarHiddenList] = useLocalStorage(
@@ -273,6 +294,9 @@ export function CalendarStateProvider({
     const unlistenOrder = listen<string[]>(CALENDAR_ORDER_CHANGED, (event) =>
       setCalendarOrder(event.payload),
     )
+    const unlistenAccountOrder = listen<string[]>(ACCOUNT_ORDER_CHANGED, (event) =>
+      setAccountOrder(event.payload),
+    )
     const unlistenSidebarHidden = listen<string[]>(SIDEBAR_HIDDEN_CHANGED, (event) =>
       setSidebarHiddenList(event.payload),
     )
@@ -280,6 +304,7 @@ export function CalendarStateProvider({
       void unlistenColors.then((fn) => fn())
       void unlistenCalNames.then((fn) => fn())
       void unlistenOrder.then((fn) => fn())
+      void unlistenAccountOrder.then((fn) => fn())
       void unlistenSidebarHidden.then((fn) => fn())
     }
   }, [setColorOverrides, setNameOverrides, setCalendarOrder, setSidebarHiddenList])
@@ -456,6 +481,8 @@ export function CalendarStateProvider({
       setAccountName,
       calendarOrder,
       reorderCalendars,
+      accountOrder,
+      reorderAccounts,
       sidebarHiddenSlugs,
       removeFromSidebar,
       restoreToSidebar,
@@ -476,6 +503,8 @@ export function CalendarStateProvider({
       setAccountName,
       calendarOrder,
       reorderCalendars,
+      accountOrder,
+      reorderAccounts,
       sidebarHiddenSlugs,
       removeFromSidebar,
       restoreToSidebar,
