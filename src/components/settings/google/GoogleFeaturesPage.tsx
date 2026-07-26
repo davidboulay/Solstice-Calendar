@@ -53,8 +53,7 @@ export function GoogleFeaturesPage() {
         </p>
         {!connected && (
           <span className="text-xs text-muted-foreground">
-            No Google account connected yet. Add one under Settings → Calendars to enable the
-            features below.
+            No Google account connected yet — connect one above to enable the features below.
           </span>
         )}
       </div>

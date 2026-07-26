@@ -17,8 +17,8 @@ export async function openSettingsWindow(tab?: string) {
     return
   }
 
-  const width = 700
-  const height = 500
+  const width = 780
+  const height = 560
   const monitor = await currentMonitor()
   const scale = monitor?.scaleFactor ?? 1
   const screenW = (monitor?.size.width ?? width) / scale

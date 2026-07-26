@@ -79,7 +79,7 @@ export function EngineAccounts() {
   }
 
   return (
-    <div className="flex flex-col gap-5 w-[460px]">
+    <div className="flex flex-col gap-5 w-full max-w-[520px]">
       {accounts.length === 0 ? (
         <p className="text-sm text-muted-foreground">No accounts connected yet.</p>
       ) : (

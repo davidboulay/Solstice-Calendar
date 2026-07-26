@@ -6,7 +6,6 @@ import { AppearancePage } from "@/components/settings/appearance/AppearancePage"
 import { CalendarsPage } from "@/components/settings/calendars/CalendarsPage"
 import { DateTimePage } from "@/components/settings/datetime/DateTimePage"
 import { GeneralPage } from "@/components/settings/general/GeneralPage"
-import { GoogleFeaturesPage } from "@/components/settings/google/GoogleFeaturesPage"
 import { RemindersPage } from "@/components/settings/reminders/RemindersPage"
 
 import { IconType } from "@/lib/types"
@@ -15,7 +14,6 @@ import { cn } from "@/lib/utils"
 import { BellIcon } from "@/icons/bell"
 import { CalendarIcon } from "@/icons/calendar"
 import { ClockIcon } from "@/icons/clock"
-import { GoogleMeetIcon } from "@/icons/google-meet"
 import { PaletteIcon } from "@/icons/palette"
 import { QuestionMarkIcon } from "@/icons/question-mark"
 import { SettingsIcon } from "@/icons/settings"
@@ -32,12 +30,6 @@ export const NAV_ITEMS = [
   { tab: "general" as const, label: "General", icon: SettingsIcon, page: GeneralPage },
   { tab: "datetime" as const, label: "Date & Time", icon: ClockIcon, page: DateTimePage },
   { tab: "accounts" as const, label: "Accounts", icon: UserIcon, page: AccountsPage },
-  {
-    tab: "google" as const,
-    label: "Google Features",
-    icon: GoogleMeetIcon,
-    page: GoogleFeaturesPage,
-  },
   { tab: "calendars" as const, label: "Calendars", icon: CalendarIcon, page: CalendarsPage },
   { tab: "reminders" as const, label: "Reminders", icon: BellIcon, page: RemindersPage },
   { tab: "appearance" as const, label: "Appearance", icon: PaletteIcon, page: AppearancePage },
