@@ -29,7 +29,7 @@ pub const SCOPE: &str = "https://www.googleapis.com/auth/calendar.events https:/
 /// of every auth URL. Overridable at build time via `SOLSTICE_GOOGLE_CLIENT_ID`.
 pub const CLIENT_ID: &str = match option_env!("SOLSTICE_GOOGLE_CLIENT_ID") {
     Some(v) => v,
-    None => "179257707161-f7akrpe0gkud5r42b2dvd6bk1tfvsd3q.apps.googleusercontent.com",
+    None => "179257707161-41flt7254h4rt6pc9qamh8dqsj63fqe3.apps.googleusercontent.com",
 };
 
 /// Solstice OAuth proxy webhook (n8n) holding the client secret server-side.
