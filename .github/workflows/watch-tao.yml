@@ -1,0 +1,35 @@
+# Watches crates.io for the tao release that fixes Wayland titlebar buttons
+# (tauri-apps/tao#1218, expected in 0.36.0). When it ships, opens an issue so
+# the GDK_BACKEND=x11 workaround in src-tauri/src/lib.rs gets removed.
+# Delete this workflow together with the workaround.
+name: Watch tao release
+
+on:
+  schedule:
+    - cron: "0 8 * * 1" # Mondays 08:00 UTC
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Open an issue when tao >= 0.36 is on crates.io
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(curl -sf -A solstice-ci https://crates.io/api/v1/crates/tao | jq -r .crate.max_stable_version)
+          echo "latest tao on crates.io: $latest"
+          if [ "$(printf '%s\n' 0.36.0 "$latest" | sort -V | head -1)" != "0.36.0" ]; then
+            echo "fix not released yet"; exit 0
+          fi
+          if gh issue list -R "$GITHUB_REPOSITORY" --state all --search 'in:title "remove the XWayland titlebar workaround"' --json number -q '.[0].number' | grep -q .; then
+            echo "issue already exists"; exit 0
+          fi
+          body=$'tao `'"$latest"$'` is on crates.io and includes the Wayland CSD fix (tauri-apps/tao#1218): titlebar buttons no longer need multiple clicks.\n\nTo remove the workaround once a Tauri release resolves tao >= 0.36:\n1. `cargo update` in `src-tauri` and confirm `Cargo.lock` picks tao >= 0.36 (may need a tauri version bump first).\n2. Delete the `GDK_BACKEND=x11` block in `src-tauri/src/lib.rs` (marked with a TODO referencing tao 0.36).\n3. Verify min/max/close buttons respond to single clicks on COSMIC (Wayland).\n4. Delete `.github/workflows/watch-tao.yml`.'
+          gh issue create -R "$GITHUB_REPOSITORY" \
+            --title "tao $latest released — remove the XWayland titlebar workaround" \
+            --assignee davidboulay \
+            --body "$body"
