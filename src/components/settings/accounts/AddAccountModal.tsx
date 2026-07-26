@@ -1,3 +1,4 @@
+import { emit } from "@tauri-apps/api/event"
 import { useState } from "react"
 import { toast } from "sonner"
 
@@ -12,6 +13,7 @@ import {
 import { Input } from "@/components/ui/input"
 
 import { rpc } from "@/rpc"
+import { CALENDAR_DATA_CHANGED } from "@/rpc/events"
 
 import { useCalendars } from "@/contexts/CalendarStateContext"
 
@@ -46,6 +48,9 @@ export function AddAccountModal({
 
   const finish = async (message: string) => {
     await reloadCalendars()
+    // Settings is its own window — the main window reloads its calendar
+    // list (and views) off this event.
+    await emit(CALENDAR_DATA_CHANGED, null)
     toast.success(message)
     onClose()
   }

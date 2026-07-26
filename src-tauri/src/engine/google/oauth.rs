@@ -72,7 +72,7 @@ where
     let auth_url = build_auth_url(&redirect_uri, &state, &pkce.challenge)?;
     present(&auth_url)?;
 
-    let callback = crate::oauth::server::handle_oauth_callback(listener, port)
+    let callback = crate::oauth::server::handle_oauth_callback(listener, port, "Google Calendar")
         .await
         .map_err(|e| anyhow!("oauth callback: {e}"))?;
     if callback.state != state {

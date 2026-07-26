@@ -59,7 +59,7 @@ pub async fn connect<R: Runtime>(app: &AppHandle<R>) -> Result<(Account, String)
         .open_url(&auth_url, None::<&str>)
         .map_err(|e| anyhow!("open browser: {e}"))?;
 
-    let callback = crate::oauth::server::handle_oauth_callback(listener, port)
+    let callback = crate::oauth::server::handle_oauth_callback(listener, port, "Microsoft Outlook")
         .await
         .map_err(|e| anyhow!("oauth callback: {e}"))?;
     if callback.state != state {

@@ -10,95 +10,130 @@ pub struct OAuthCallbackParams {
     pub state: String,
 }
 
-const SUCCESS_RESPONSE: &str = r##"HTTP/1.1 200 OK
-Content-Type: text/html; charset=utf-8
-Connection: close
+/// The OAuth return page (design: OAUTH_PAGE.md / redesign §5a-5b). A flat
+/// Solstice-voiced card — square corners, no shadow, no celebration red (red
+/// appears only in the logo mark), no buttons and no auto-close: the tab is
+/// disposable. Follows the OS scheme via prefers-color-scheme with the app
+/// themes' primitives.
+///
+/// The page renders at redirect time, before the token exchange resolves the
+/// account's address, so the footer identity is the provider display name
+/// rather than the email the spec shows.
+fn landing_html(success: bool, provider: &str, error_detail: Option<&str>) -> String {
+    let (headline, dek, dot_color, footer) = if success {
+        (
+            "Your calendar is connected.",
+            "Close this tab and return to Solstice. Your events are already syncing.",
+            "#4C8055",
+            format!("{provider} · connected"),
+        )
+    } else {
+        (
+            "We couldn\u{2019}t connect that account.",
+            "The sign-in didn\u{2019}t finish. Return to Solstice and try again.",
+            "#B0392A",
+            format!("{provider} · not connected"),
+        )
+    };
+    // Provider error strings stay out of the body; keep them for support.
+    let support_comment = error_detail
+        .map(|e| format!("<!-- provider error: {} -->", e.replace("--", "‑‑")))
+        .unwrap_or_default();
 
-<!doctype html>
+    format!(
+        r##"<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Connected to Solstice</title>
-  <style>
-    :root {
-      --accent: #d33a30;
-      --bg: #f5f5f4;
-      --card: #ffffff;
-      --fg: #1c1917;
-      --muted: #78716c;
-      --border: rgba(0,0,0,.06);
-      --shadow: 0 20px 60px -20px rgba(0,0,0,.25);
-    }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #0c0a09; --card: #1c1917; --fg: #fafaf9; --muted: #a8a29e;
-        --border: rgba(255,255,255,.08);
-        --shadow: 0 24px 70px -20px rgba(0,0,0,.7);
-      }
-    }
-    * { box-sizing: border-box; }
-    html, body { height: 100%; margin: 0; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", sans-serif;
-      background:
-        radial-gradient(1200px 600px at 50% -10%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 60%),
-        var(--bg);
-      color: var(--fg);
-      display: flex; align-items: center; justify-content: center; padding: 24px;
-    }
-    .card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 20px;
-      box-shadow: var(--shadow);
-      padding: 40px 40px 32px;
-      max-width: 400px; width: 100%;
-      text-align: center;
-      animation: rise .5s cubic-bezier(.16,1,.3,1) both;
-    }
-    @keyframes rise { from { opacity: 0; transform: translateY(12px) scale(.98); } to { opacity: 1; transform: none; } }
-    .badge {
-      width: 72px; height: 72px; margin: 0 auto 22px;
-      border-radius: 50%;
-      background: var(--accent);
-      display: flex; align-items: center; justify-content: center;
-      box-shadow: 0 10px 30px -8px color-mix(in srgb, var(--accent) 70%, transparent);
-      animation: pop .45s cubic-bezier(.16,1,.3,1) .12s both;
-    }
-    @keyframes pop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-    .badge svg { width: 38px; height: 38px; }
-    .badge path { stroke-dasharray: 30; stroke-dashoffset: 30; animation: draw .5s ease .4s forwards; }
-    @keyframes draw { to { stroke-dashoffset: 0; } }
-    h1 { font-size: 22px; margin: 0 0 8px; letter-spacing: -.01em; }
-    p { color: var(--muted); font-size: 15px; line-height: 1.5; margin: 0; }
-    .brand {
-      margin-top: 26px; font-size: 12px; font-weight: 600; letter-spacing: .12em;
-      text-transform: uppercase; color: var(--muted);
-      display: inline-flex; align-items: center; gap: 8px;
-    }
-    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solstice</title>
+<style>
+  :root {{
+    --background: #F6F4F1;
+    --card: #FBFAF8;
+    --border: #DED7CE;
+    --rule: #E9E4DD;
+    --foreground: #2B2318;
+    --muted: #6E5F49;
+  }}
+  @media (prefers-color-scheme: dark) {{
+    :root {{
+      --background: #201B14;
+      --card: #262019;
+      --border: #372F25;
+      --rule: #302921;
+      --foreground: #F2EEE8;
+      --muted: #968C7F;
+    }}
+  }}
+  * {{ box-sizing: border-box; }}
+  html, body {{ height: 100%; margin: 0; }}
+  body {{
+    font-family: "Inter Tight", system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--background);
+    color: var(--foreground);
+    display: flex; align-items: center; justify-content: center;
+    padding: 56px 24px;
+  }}
+  .card {{
+    width: min(420px, 100%);
+    background: var(--card);
+    border: 1px solid var(--border);
+  }}
+  .top {{ padding: 36px 40px 32px; }}
+  .lockup {{ display: flex; align-items: center; gap: 10px; }}
+  .lockup svg {{ width: 22px; height: 22px; display: block; }}
+  .wordmark {{
+    font-size: 12px; font-weight: 600; letter-spacing: 0.10em;
+    color: var(--foreground);
+  }}
+  h1 {{
+    margin: 28px 0 0;
+    font-size: 28px; font-weight: 600;
+    letter-spacing: -0.02em; line-height: 1.15;
+  }}
+  .dek {{
+    margin: 12px 0 0;
+    font-size: 14px; font-weight: 400; line-height: 1.55;
+    color: var(--muted);
+    max-width: 31ch;
+  }}
+  .footer {{
+    border-top: 1px solid var(--rule);
+    padding: 20px 40px;
+    display: flex; align-items: center; gap: 12px;
+    font-size: 12px; font-weight: 400; color: var(--muted);
+  }}
+  .dot {{ width: 7px; height: 7px; border-radius: 50%; background: {dot_color}; flex: none; }}
+</style>
 </head>
 <body>
-  <main class="card">
-    <div class="badge" aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none">
-        <path d="M5 13l4 4L19 7" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+{support_comment}
+<main class="card">
+  <div class="top">
+    <div class="lockup">
+      <svg viewBox="0 0 100 100" aria-hidden="true">
+        <circle cx="50" cy="42" r="15" fill="#B0392A"/>
+        <rect x="16" y="62" width="68" height="5" fill="var(--foreground)"/>
       </svg>
+      <span class="wordmark">SOLSTICE</span>
     </div>
-    <h1>You're connected</h1>
-    <p>Your calendar is linked. You can close this tab and head back to Solstice &mdash; it's already syncing.</p>
-    <div class="brand"><span class="dot"></span> Solstice</div>
-  </main>
-  <script>
-    // Best-effort auto-close once the account is linked (browsers may block it
-    // for tabs they didn't open via script; the copy covers that case).
-    setTimeout(function () { try { window.close(); } catch (e) {} }, 2500);
-  </script>
+    <h1>{headline}</h1>
+    <p class="dek">{dek}</p>
+  </div>
+  <div class="footer"><span class="dot"></span>{footer}</div>
+</main>
 </body>
 </html>
-"##;
+"##
+    )
+}
+
+fn http_response(html: &str) -> String {
+    format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n{html}"
+    )
+}
 
 /// Creates a localhost TCP listener on the specified port with SO_REUSEADDR enabled
 ///
@@ -134,11 +169,15 @@ pub fn create_localhost_listener(port: u16) -> Result<TcpListener> {
 /// Waits for OAuth callback, parses authorization code from HTTP request
 /// 1. Accepts a single HTTP connection
 /// 2. Reads the HTTP request line (e.g., "GET /callback?code=... HTTP/1.1")
-/// 3. Sends a success HTML response to the browser
+/// 3. Serves the Solstice return page (success or failure card)
 /// 4. Extracts and returns the authorization code from the URL
+///
+/// `provider` is the display name shown in the page footer, e.g.
+/// "Google Calendar" or "Microsoft Outlook".
 pub async fn handle_oauth_callback(
     listener: TcpListener,
     port: u16,
+    provider: &str,
 ) -> Result<OAuthCallbackParams> {
     // Wait for the OAuth callback
     let (mut stream, _) = listener
@@ -153,9 +192,28 @@ pub async fn handle_oauth_callback(
         .await
         .context("Failed to read HTTP request")?;
 
-    // Send success response to browser
+    // Parse the callback URL first so the page can reflect the outcome.
+    let path = http_request
+        .split_whitespace()
+        .nth(1)
+        .ok_or_else(|| anyhow!("Invalid HTTP request format"))?;
+    let callback_url = format!("http://localhost:{}{}", port, path);
+    let url = Url::parse(&callback_url).context("Failed to parse callback URL")?;
+
+    let param = |key: &str| {
+        url.query_pairs()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.to_string())
+    };
+    let code = param("code");
+    let state = param("state");
+    // The provider reports denial/failure via `error` (e.g. access_denied).
+    let error = param("error");
+
+    let success = code.is_some() && error.is_none();
+    let page = landing_html(success, provider, error.as_deref());
     stream
-        .write_all(SUCCESS_RESPONSE.as_bytes())
+        .write_all(http_response(&page).as_bytes())
         .await
         .context("Failed to write HTTP response")?;
     stream
@@ -163,27 +221,11 @@ pub async fn handle_oauth_callback(
         .await
         .context("Failed to flush HTTP response")?;
 
-    // Extract the authorization code from the callback URL
-    let path = http_request
-        .split_whitespace()
-        .nth(1)
-        .ok_or_else(|| anyhow!("Invalid HTTP request format"))?;
-
-    let callback_url = format!("http://localhost:{}{}", port, path);
-    let url = Url::parse(&callback_url).context("Failed to parse callback URL")?;
-
-    let code = url
-        .query_pairs()
-        .find(|(key, _)| key == "code")
-        .map(|(_, value)| value.to_string())
-        .ok_or_else(|| anyhow!("Authorization code not found in callback URL"))?;
-
-    let state = url
-        .query_pairs()
-        .find(|(key, _)| key == "state")
-        .map(|(_, value)| value.to_string())
-        .ok_or_else(|| anyhow!("State not found in callback URL"))?;
-
-    Ok(OAuthCallbackParams { code, state })
+    if let Some(e) = error {
+        return Err(anyhow!("provider returned an error: {e}"));
+    }
+    Ok(OAuthCallbackParams {
+        code: code.ok_or_else(|| anyhow!("Authorization code not found in callback URL"))?,
+        state: state.ok_or_else(|| anyhow!("State not found in callback URL"))?,
+    })
 }
-

@@ -1,3 +1,4 @@
+import { emit } from "@tauri-apps/api/event"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
 
@@ -14,6 +15,7 @@ import { Input } from "@/components/ui/input"
 
 import { rpc } from "@/rpc"
 import type { EngineAccount } from "@/rpc/bindings"
+import { CALENDAR_DATA_CHANGED } from "@/rpc/events"
 
 import { useCalendars } from "@/contexts/CalendarStateContext"
 
@@ -62,6 +64,9 @@ export function EngineAccounts() {
       await rpc.engine.remove_account(removeTarget.id)
       await refresh()
       await reloadCalendars()
+      // Settings is its own window — tell the main window to drop the
+      // removed account's calendars and events right now, not on next sync.
+      await emit(CALENDAR_DATA_CHANGED, null)
       setRemoveTarget(null)
     } catch (e) {
       toast.error("Couldn't remove account", {

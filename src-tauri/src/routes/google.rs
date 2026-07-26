@@ -72,7 +72,7 @@ impl GoogleApi for GoogleApiImpl {
             .open_url(auth_url.as_str(), None::<&str>)
             .map_err(|e| format!("Failed to open browser: {e}"))?;
 
-        let callback = crate::oauth::server::handle_oauth_callback(listener, port)
+        let callback = crate::oauth::server::handle_oauth_callback(listener, port, "Google")
             .await
             .map_err(|e| format!("OAuth callback failed: {e}"))?;
         if callback.state != state {
