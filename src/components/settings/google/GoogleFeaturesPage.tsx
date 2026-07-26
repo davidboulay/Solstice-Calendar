@@ -1,17 +1,18 @@
 import { useEffect, useId, useState } from "react"
 import { toast } from "sonner"
 
-import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
 
 import { rpc } from "@/rpc"
 
+// Google features ride the OAuth consent granted when a Google account is
+// connected (Settings → Calendars) — there is no separate sign-in. This page
+// only exposes the per-feature toggles.
 export function GoogleFeaturesPage() {
   const [connected, setConnected] = useState(false)
   const [meetEnabled, setMeetEnabled] = useState(true)
   const [contactsEnabled, setContactsEnabled] = useState(true)
-  const [busy, setBusy] = useState(false)
 
   const refresh = () =>
     rpc.google
@@ -26,26 +27,6 @@ export function GoogleFeaturesPage() {
   useEffect(() => {
     void refresh()
   }, [])
-
-  const connect = async () => {
-    setBusy(true)
-    try {
-      await rpc.google.connect()
-      await refresh()
-      toast.success("Connected your Google account")
-    } catch (e) {
-      toast.error("Couldn't connect", {
-        description: e instanceof Error ? e.message : String(e),
-      })
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const disconnect = async () => {
-    await rpc.google.disconnect()
-    await refresh()
-  }
 
   // Optimistically update the toggles, then persist (revert on failure).
   const updateFeatures = (meet: boolean, contacts: boolean) => {
@@ -65,34 +46,21 @@ export function GoogleFeaturesPage() {
   return (
     <div className="flex flex-col gap-6 max-w-[460px]">
       <div className="flex flex-col gap-2">
-        <label className="text-sm">Google account</label>
+        <label className="text-sm">Google features</label>
         <p className="text-xs text-muted-foreground">
-          Sign in with Google once to unlock the features below — no credentials to enter. One
-          connection powers Meet links and contact autocomplete.
+          These features are powered by your connected Google account — signing in when you add the
+          account is the only authorization needed.
         </p>
-
-        <div className="flex gap-2">
-          {connected ? (
-            <Button variant="secondary" onClick={() => void disconnect()}>
-              Disconnect
-            </Button>
-          ) : (
-            <Button onClick={() => void connect()} disabled={busy}>
-              {busy ? "Connecting…" : "Sign in with Google"}
-            </Button>
-          )}
-        </div>
-
-        <span className="text-xs text-muted-foreground">
-          {connected
-            ? "✓ Connected"
-            : "Not connected. Click Sign in with Google and authorize in your browser."}
-        </span>
+        {!connected && (
+          <span className="text-xs text-muted-foreground">
+            No Google account connected yet. Add one under Settings → Calendars to enable the
+            features below.
+          </span>
+        )}
       </div>
 
       {connected && (
         <div className="flex flex-col gap-3">
-          <label className="text-sm">Features</label>
           <FeatureToggle
             checked={meetEnabled}
             onChange={(v) => updateFeatures(v, contactsEnabled)}
@@ -103,7 +71,7 @@ export function GoogleFeaturesPage() {
             checked={contactsEnabled}
             onChange={(v) => updateFeatures(meetEnabled, v)}
             title="Contact autocomplete"
-            description="Suggest people from your Google contacts when adding guests."
+            description="Suggest people from your Google contacts when adding guests. Accounts connected before v1.0.5 need to be removed and re-added once to grant contact access."
           />
         </div>
       )}
