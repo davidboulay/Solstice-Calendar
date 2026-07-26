@@ -47,9 +47,11 @@ function routeMeetingFlags<
   }
 }
 
-/** Load calendars, normalized to the `Calendar` shape the whole UI consumes. */
+/** Load calendars, normalized to the `Calendar` shape the whole UI consumes.
+ * Disabled ("unselected") calendars are filtered out here — they stop
+ * syncing and disappear app-wide; only the account settings see them. */
 export async function loadCalendars(): Promise<Calendar[]> {
-  const cals = await rpc.engine.list_calendars()
+  const cals = (await rpc.engine.list_calendars()).filter((c) => c.selected)
   cals.forEach((c) => providerBySlug.set(c.slug, c.provider))
   return cals.map((c) => ({
     slug: c.slug,

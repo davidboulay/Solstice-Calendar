@@ -37,9 +37,13 @@ function Calendar({
   buttonVariant = "ghost",
   formatters,
   components,
+  viewedRange,
   ...props
 }: ComponentProps<typeof DayPicker> & {
   buttonVariant?: ComponentProps<typeof Button>["variant"]
+  /** The date range the main view currently shows, when it isn't the selected
+   * date's whole week (e.g. the three days of the 3-day view). */
+  viewedRange?: { from: Date; to: Date }
 }) {
   const defaultClassNames = getDefaultClassNames()
 
@@ -53,16 +57,14 @@ function Calendar({
   const today = new Date()
   const selectedDate =
     props.mode === "single" && props.selected instanceof Date ? props.selected : undefined
+  const viewed =
+    viewedRange ??
+    (selectedDate
+      ? { from: startOfWeek(selectedDate, weekOpts), to: endOfWeek(selectedDate, weekOpts) }
+      : undefined)
   const weekModifiers = {
     currentWeek: { from: startOfWeek(today, weekOpts), to: endOfWeek(today, weekOpts) },
-    ...(selectedDate
-      ? {
-          viewedWeek: {
-            from: startOfWeek(selectedDate, weekOpts),
-            to: endOfWeek(selectedDate, weekOpts),
-          },
-        }
-      : {}),
+    ...(viewed ? { viewedWeek: viewed } : {}),
   }
 
   return (

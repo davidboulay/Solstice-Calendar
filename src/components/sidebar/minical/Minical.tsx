@@ -1,9 +1,11 @@
-import { addMonths, subMonths } from "date-fns"
+import { addDays, addMonths, subMonths } from "date-fns"
 import { useCallback } from "react"
 
 import { Button } from "@/components/ui/button"
 
 import { useCalendarNavigation } from "@/contexts/CalendarStateContext"
+
+import { useCalendarView } from "@/hooks/useCalendarView"
 
 import { ChevronDownIcon } from "@/icons/chevron-down"
 import { ChevronUpIcon } from "@/icons/chevron-up"
@@ -16,6 +18,11 @@ const HiddenComponent = () => <></>
 export function Minical() {
   const { activeDate, navigateToDate } = useCalendarNavigation()
   const eventDotsByDate = useEventDotsByDate()
+  const { calendarView } = useCalendarView()
+  // In 3-day view the main grid shows activeDate + the two following days —
+  // tint exactly those, not the whole week.
+  const viewedRange =
+    calendarView === "3day" ? { from: activeDate, to: addDays(activeDate, 2) } : undefined
 
   const handleDateSelect = useCallback(
     (date: Date) => {
@@ -39,6 +46,7 @@ export function Minical() {
         <Calendar
           mode="single"
           selected={activeDate}
+          viewedRange={viewedRange}
           onSelect={handleDateSelect}
           month={activeDate}
           onMonthChange={handleDateSelect}

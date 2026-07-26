@@ -141,6 +141,7 @@ impl Engine {
             provider: Provider::ICloud,
             email: identity.clone(),
             display_name: identity,
+            enabled: true,
         };
         self.creds.put(&account.id, app_password)?;
         self.store.upsert_account(&account, Utc::now().timestamp_millis())?;
@@ -199,6 +200,7 @@ impl Engine {
             provider: Provider::Local,
             email: String::new(),
             display_name: "On this device".to_string(),
+            enabled: true,
         };
         self.store.upsert_account(&account, Utc::now().timestamp_millis())?;
         Ok(account)
@@ -323,6 +325,11 @@ impl Engine {
     pub async fn sync_all(&self, allow_mass_delete: &[String]) -> Result<Vec<BlockedDelete>> {
         let mut blocked = Vec::new();
         for account in self.store.accounts()? {
+            // A disabled account keeps its data and credentials but is left
+            // alone until re-enabled.
+            if !account.enabled {
+                continue;
+            }
             let result = match account.provider {
                 Provider::Google => self.sync_google_account(&account, allow_mass_delete).await,
                 Provider::ICloud => self.sync_icloud_account(&account, allow_mass_delete).await,

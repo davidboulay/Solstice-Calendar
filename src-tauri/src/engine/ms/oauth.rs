@@ -74,6 +74,7 @@ pub async fn connect<R: Runtime>(app: &AppHandle<R>) -> Result<(Account, String)
         provider: Provider::Outlook,
         email: email.clone(),
         display_name: email,
+        enabled: true,
     };
     Ok((account, tokens.refresh))
 }

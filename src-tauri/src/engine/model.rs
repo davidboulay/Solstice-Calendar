@@ -18,6 +18,14 @@ pub struct Account {
     /// invitations, so RSVP always targets the right account.
     pub email: String,
     pub display_name: String,
+    /// A disabled account keeps its credentials but stops syncing and its
+    /// calendars are hidden app-wide until re-enabled.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 /// Stable, opaque account identifier (uuid string). Newtype so it can't be

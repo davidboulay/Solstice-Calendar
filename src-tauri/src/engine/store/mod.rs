@@ -94,6 +94,10 @@ fn migrate(conn: &Connection) {
         [],
     );
     let _ = conn.execute("ALTER TABLE sync_state ADD COLUMN last_full_sync_ms INTEGER", []);
+    let _ = conn.execute(
+        "ALTER TABLE accounts ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1",
+        [],
+    );
 
     // Versioned one-time backfills. Bump TARGET and add an arm when the stored
     // event shape changes in a way that needs a full re-fetch.
@@ -170,17 +174,28 @@ impl Store {
 
     pub fn accounts(&self) -> Result<Vec<Account>> {
         let conn = self.lock();
-        let mut stmt =
-            conn.prepare("SELECT id, provider, email, display_name FROM accounts ORDER BY email")?;
+        let mut stmt = conn.prepare(
+            "SELECT id, provider, email, display_name, enabled FROM accounts ORDER BY email",
+        )?;
         let rows = stmt.query_map([], |r| {
             Ok(Account {
                 id: AccountId(r.get(0)?),
                 provider: provider_from_str(&r.get::<_, String>(1)?),
                 email: r.get(2)?,
                 display_name: r.get(3)?,
+                enabled: r.get::<_, i64>(4)? != 0,
             })
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    /// Enable/disable an account without touching its credentials or data.
+    pub fn set_account_enabled(&self, id: &AccountId, enabled: bool) -> Result<()> {
+        self.lock().execute(
+            "UPDATE accounts SET enabled = ?2 WHERE id = ?1",
+            params![id.0, enabled as i64],
+        )?;
+        Ok(())
     }
 
     pub fn remove_account(&self, id: &AccountId) -> Result<()> {
@@ -595,6 +610,7 @@ mod tests {
             provider: Provider::Google,
             email: "me@example.com".into(),
             display_name: "Me".into(),
+            enabled: true,
         }
     }
     fn cal(acc: &Account) -> Calendar {

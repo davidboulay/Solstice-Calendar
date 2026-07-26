@@ -96,35 +96,39 @@ fn digit_rects(d: u32) -> &'static [(f32, f32, f32, f32)] {
     }
 }
 
-/// Render the date-aware panel mark: digits centred on the cap band
-/// (y 2 → 8.7u) above the constant bar (x 2, y 11.5, w 12, h 2u), one
-/// colour, transparent background. A red dot (top-right) marks a pending
-/// invitation — live status, not part of the mark.
-pub fn render_day_icon(day: u32, pending: bool, dark_panel: bool) -> Image<'static> {
+/// Render the panel mark like the mini calendar's today tile: a solid
+/// Solstice-red rounded square carrying the day's digits (skeleton paths, in
+/// the paper colour). A white dot (top-right) marks a pending invitation.
+/// The tile owns its background, so it reads on any panel — `dark_panel` is
+/// unused but kept so a theme-aware variant stays a one-line change.
+pub fn render_day_icon(day: u32, pending: bool, _dark_panel: bool) -> Image<'static> {
     let mut pm = Pixmap::new(SIZE, SIZE).expect("pixmap");
-    // Solstice foreground primitives: Night text on dark panels, Day on light.
-    let (r, g, b) = if dark_panel {
-        (0xF2, 0xEE, 0xE8)
-    } else {
-        (0x2B, 0x23, 0x18)
-    };
-    let mut paint = Paint::default();
-    paint.set_color_rgba8(r, g, b, 0xff);
-    paint.anti_alias = true;
 
-    let mut fill = |x: f32, y: f32, w: f32, h: f32, p: &Paint| {
+    fn fill_rect(pm: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, p: &Paint) {
         if let Some(rect) = Rect::from_xywh(x * UNIT, y * UNIT, w * UNIT, h * UNIT) {
             let path = PathBuilder::from_rect(rect);
             pm.fill_path(&path, p, FillRule::Winding, Transform::identity(), None);
         }
-    };
+    }
 
-    // The constant: the bar.
-    fill(2.0, 11.5, 12.0, 2.0, &paint);
+    // The tile: full-bleed rounded square in the today red (reference:
+    // "CosmiCal Modernized" panel icon — digits above the logo bar, on red).
+    let mut red = Paint::default();
+    red.set_color_rgba8(0xB0, 0x39, 0x2A, 0xff);
+    red.anti_alias = true;
+    if let Some(tile) = rounded_rect(0.0, 0.0, 16.0 * UNIT, 16.0 * UNIT, 4.0 * UNIT) {
+        pm.fill_path(&tile, &red, FillRule::Winding, Transform::identity(), None);
+    }
 
-    // Digits on the cap band, run centred on x = 8.
-    const GW: f32 = 4.6;
-    const GAP: f32 = 1.4;
+    // Digits + the logo bar beneath them, in the Day paper colour. The
+    // skeleton glyphs (4.6×6.7) are scaled to the reference's proportions:
+    // digits span ~5.2u tall over a 9.2u bar.
+    let mut paper = Paint::default();
+    paper.set_color_rgba8(0xF6, 0xF4, 0xF1, 0xff);
+    paper.anti_alias = true;
+    const S: f32 = 5.2 / 6.7; // glyph scale
+    const GW: f32 = 4.6 * S;
+    const GAP: f32 = 1.0;
     let digits: Vec<u32> = if day >= 10 {
         vec![day / 10, day % 10]
     } else {
@@ -132,25 +136,42 @@ pub fn render_day_icon(day: u32, pending: bool, dark_panel: bool) -> Image<'stat
     };
     let run_w = GW * digits.len() as f32 + GAP * (digits.len() as f32 - 1.0);
     let mut x0 = 8.0 - run_w / 2.0;
+    let y0 = 3.2;
     for d in digits {
         for &(rx, ry, rw, rh) in digit_rects(d) {
-            fill(x0 + rx, 2.0 + ry, rw, rh, &paint);
+            fill_rect(&mut pm, x0 + rx * S, y0 + ry * S, rw * S, rh * S, &paper);
         }
         x0 += GW + GAP;
     }
+    // The bar — the constant of the mark.
+    fill_rect(&mut pm, 3.4, 10.6, 9.2, 1.6, &paper);
 
-    // Pending dot: top-right, in the reserved red (a status light on its own,
-    // legible on light and dark panels alike).
+    // Pending dot: top-right, paper on red with a red ring so it stands out.
     if pending {
-        if let Some(dot) = PathBuilder::from_circle(13.5 * UNIT, 2.5 * UNIT, 2.0 * UNIT) {
-            let mut p = Paint::default();
-            p.set_color_rgba8(0xB0, 0x39, 0x2A, 0xff);
-            p.anti_alias = true;
-            pm.fill_path(&dot, &p, FillRule::Winding, Transform::identity(), None);
+        if let Some(dot) = PathBuilder::from_circle(12.5 * UNIT, 3.5 * UNIT, 2.2 * UNIT) {
+            pm.fill_path(&dot, &red, FillRule::Winding, Transform::identity(), None);
+        }
+        if let Some(dot) = PathBuilder::from_circle(12.5 * UNIT, 3.5 * UNIT, 1.6 * UNIT) {
+            pm.fill_path(&dot, &paper, FillRule::Winding, Transform::identity(), None);
         }
     }
 
     Image::new_owned(unpremultiply(pm.data()), SIZE, SIZE)
+}
+
+fn rounded_rect(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tiny_skia::Path> {
+    let mut pb = PathBuilder::new();
+    pb.move_to(x + r, y);
+    pb.line_to(x + w - r, y);
+    pb.quad_to(x + w, y, x + w, y + r);
+    pb.line_to(x + w, y + h - r);
+    pb.quad_to(x + w, y + h, x + w - r, y + h);
+    pb.line_to(x + r, y + h);
+    pb.quad_to(x, y + h, x, y + h - r);
+    pb.line_to(x, y + r);
+    pb.quad_to(x, y, x + r, y);
+    pb.close();
+    pb.finish()
 }
 
 /// Convert tiny-skia's premultiplied RGBA to the straight RGBA Tauri expects.
@@ -168,4 +189,23 @@ fn unpremultiply(premul: &[u8]) -> Vec<u8> {
         out[o + 3] = a;
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Renders the panel icon to a PNG for visual review:
+    /// `cargo test -p solstice render_icon_preview -- --ignored`
+    #[test]
+    #[ignore]
+    fn render_icon_preview() {
+        let img = render_day_icon(26, false, true);
+        let mut pm = Pixmap::new(SIZE, SIZE).unwrap();
+        let data = pm.data_mut();
+        data.copy_from_slice(img.rgba());
+        let out = std::env::temp_dir().join("solstice-tray-preview.png");
+        pm.save_png(&out).unwrap();
+        eprintln!("wrote {}", out.display());
+    }
 }

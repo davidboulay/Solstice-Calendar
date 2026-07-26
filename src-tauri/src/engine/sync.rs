@@ -75,6 +75,7 @@ mod tests {
             provider: Provider::Google,
             email: "me@example.com".into(),
             display_name: "Me".into(),
+            enabled: true,
         };
         s.upsert_account(&acc, 0).unwrap();
         let cal = Calendar {

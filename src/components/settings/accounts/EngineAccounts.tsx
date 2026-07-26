@@ -113,6 +113,7 @@ export function EngineAccounts() {
                         ? "Local calendars — manage them in the Calendars tab"
                         : getProviderDisplayName(a.provider)}
                       {!isLocal && hasCustomName ? ` · ${a.email}` : ""}
+                      {!a.enabled && " · disabled"}
                     </div>
                   </div>
                   <Button
@@ -146,7 +147,16 @@ export function EngineAccounts() {
                 </div>
                 {expanded && hasFeatures && (
                   <div className="border-t border-divider px-3 py-3 pl-11">
-                    <ProviderFeatures provider={a.provider} />
+                    <ProviderFeatures
+                      provider={a.provider}
+                      accountId={a.id}
+                      enabled={a.enabled}
+                      onEnabledChange={(enabled) =>
+                        setAccounts((prev) =>
+                          prev.map((acc) => (acc.id === a.id ? { ...acc, enabled } : acc)),
+                        )
+                      }
+                    />
                   </div>
                 )}
               </div>

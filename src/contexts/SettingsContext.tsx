@@ -114,7 +114,7 @@ const SYNC_INTERVAL_KEY = "syncIntervalMinutes"
 const SYNC_INTERVAL_CHANGED = "sync-interval-minutes-changed"
 export const SYNC_INTERVAL_MIN = 1
 export const SYNC_INTERVAL_MAX = 60
-export const SYNC_INTERVAL_DEFAULT = 15
+export const SYNC_INTERVAL_DEFAULT = 5
 
 function clampSyncInterval(n: number): number {
   if (!Number.isFinite(n)) return SYNC_INTERVAL_DEFAULT

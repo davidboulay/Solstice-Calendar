@@ -20,6 +20,9 @@ pub struct EngineAccount {
     pub provider: String,
     pub email: String,
     pub display_name: String,
+    /// Disabled accounts keep credentials/data but stop syncing and their
+    /// calendars are hidden app-wide.
+    pub enabled: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize, Type)]
@@ -67,8 +70,14 @@ pub trait EngineApi {
     async fn remove_account(account_id: String) -> TauResult<()>;
     // Set the label shown for the account in the sidebar and settings.
     async fn rename_account(account_id: String, display_name: String) -> TauResult<()>;
+    // Enable/disable an account: disabled accounts keep credentials and data
+    // but stop syncing, and their calendars are hidden app-wide.
+    async fn set_account_enabled(account_id: String, enabled: bool) -> TauResult<()>;
 
     async fn list_calendars() -> TauResult<Vec<EngineCalendar>>;
+    // Enable/disable a calendar: disabled calendars stop syncing and are
+    // hidden app-wide (their setting UI lives on the account's fold-out).
+    async fn set_calendar_selected(calendar_slug: String, selected: bool) -> TauResult<()>;
     // Device-local calendar (no provider, no sync).
     async fn create_local_calendar(name: String, color: Option<String>) -> TauResult<EngineCalendar>;
     async fn delete_local_calendar(calendar_slug: String) -> TauResult<()>;
@@ -139,6 +148,27 @@ impl EngineApi for EngineApiImpl {
         account_dto_fresh(&account.id)
     }
 
+    async fn set_account_enabled(self, account_id: String, enabled: bool) -> TauResult<()> {
+        let eng = crate::engine::engine().map_err(|e| e.to_string())?;
+        eng.store()
+            .set_account_enabled(&crate::engine::model::AccountId(account_id), enabled)
+            .map_err(|e| e.to_string())
+    }
+
+    async fn set_calendar_selected(
+        self,
+        calendar_slug: String,
+        selected: bool,
+    ) -> TauResult<()> {
+        let eng = crate::engine::engine().map_err(|e| e.to_string())?;
+        eng.store()
+            .set_calendar_selected(
+                &crate::engine::model::CalendarId(calendar_slug),
+                selected,
+            )
+            .map_err(|e| e.to_string())
+    }
+
     async fn connect_outlook<R: Runtime>(
         self,
         app_handle: AppHandle<R>,
@@ -185,6 +215,14 @@ impl EngineApi for EngineApiImpl {
             .calendars()
             .map_err(|e| e.to_string())?
             .into_iter()
+            // A disabled account's calendars are invisible app-wide.
+            .filter(|c| {
+                accounts
+                    .iter()
+                    .find(|a| a.id == c.account_id)
+                    .map(|a| a.enabled)
+                    .unwrap_or(true)
+            })
             .map(|c| {
                 let acct = accounts.iter().find(|a| a.id == c.account_id);
                 EngineCalendar {
@@ -460,12 +498,13 @@ impl EngineApi for EngineApiImpl {
 /// compositors may downgrade focus-stealing to an attention hint.
 pub(crate) fn refocus_app<R: Runtime>(app: &AppHandle<R>) {
     use tauri::Manager;
-    if let Some(w) = app
-        .get_webview_window("settings")
-        .or_else(|| app.get_webview_window("main"))
-    {
-        let _ = w.unminimize();
-        let _ = w.set_focus();
+    // Raise the whole app: main window first, then Settings (where connect
+    // flows start) on top of it.
+    for label in ["main", "settings"] {
+        if let Some(w) = app.get_webview_window(label) {
+            let _ = w.unminimize();
+            let _ = w.set_focus();
+        }
     }
 }
 
@@ -508,5 +547,6 @@ fn account_dto(a: &crate::engine::model::Account) -> EngineAccount {
         provider: provider_str(Some(a.provider)),
         email: a.email.clone(),
         display_name: a.display_name.clone(),
+        enabled: a.enabled,
     }
 }

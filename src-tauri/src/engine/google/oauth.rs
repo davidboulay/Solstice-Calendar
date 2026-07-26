@@ -88,6 +88,7 @@ where
         provider: Provider::Google,
         email: email.clone(),
         display_name: email,
+        enabled: true,
     };
     Ok((account, refresh))
 }
