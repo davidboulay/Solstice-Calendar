@@ -20,6 +20,10 @@ fn default_notifications_enabled() -> bool {
     true
 }
 
+fn default_reminders_default() -> Vec<i32> {
+    vec![10]
+}
+
 fn default_auto_sync_enabled() -> bool {
     true
 }
@@ -38,8 +42,9 @@ pub struct SolsticeConfig {
     #[serde(default = "default_time_format")]
     pub time_format: String,
     /// Minutes-before-start applied to newly created events when the user
-    /// hasn't picked reminders explicitly.
-    #[serde(default)]
+    /// hasn't picked reminders explicitly. Ships as "10 minutes before";
+    /// deleting it in Settings persists an explicit empty list.
+    #[serde(default = "default_reminders_default")]
     pub default_reminders: Vec<i32>,
     /// Calendar slug newly created events default to.
     #[serde(default)]
@@ -74,7 +79,7 @@ impl Default for SolsticeConfig {
         Self {
             appearance: default_appearance(),
             time_format: default_time_format(),
-            default_reminders: Vec::new(),
+            default_reminders: default_reminders_default(),
             default_calendar_slug: None,
             notifications_enabled: default_notifications_enabled(),
             auto_sync_enabled: default_auto_sync_enabled(),

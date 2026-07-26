@@ -1,19 +1,25 @@
-//! System-tray icon that shows today's date and a dot when a notification
-//! (a pending invitation) is waiting. The icon is rendered on the fly so the
-//! day number stays current and the dot appears/disappears live.
+//! System-tray icon: the date-aware Solstice panel mark (design option 6b) —
+//! today's day-of-month above the logo bar, one colour, no background — plus
+//! a red dot when a notification (a pending invitation) is waiting.
+//!
+//! The design spec ships this as 31 symbolic SVGs behind a daily-relinked
+//! theme icon, but Tauri trays take a rendered image, not an icon name, so we
+//! render the same mark live instead: the 60s refresh loop re-reads the date
+//! (covering midnight, resume and timezone changes) and the system scheme
+//! (pixmaps can't be compositor-recoloured the way symbolic icons are).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
-use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 use chrono::{Datelike, Local};
 use tauri::image::Image;
-use tauri::AppHandle;
-use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Transform};
+use tauri::{AppHandle, Manager};
+use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Rect, Transform};
 
 pub const TRAY_ID: &str = "solstice-tray";
-const FONT: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/resources/tray-font.ttf"));
 const SIZE: u32 = 64;
+/// The mark is drawn on a 16-unit grid (whole-unit skeleton), scaled up.
+const UNIT: f32 = SIZE as f32 / 16.0;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 static PENDING: AtomicBool = AtomicBool::new(false);
@@ -39,129 +45,112 @@ pub fn refresh() {
     let pending = PENDING.load(Ordering::Relaxed);
     let for_closure = app.clone();
     let _ = app.run_on_main_thread(move || {
+        // Panels follow the OS scheme: light foreground on a dark panel and
+        // vice versa. Fall back to a light mark (dark panels dominate).
+        let dark_panel = for_closure
+            .get_webview_window("main")
+            .and_then(|w| w.theme().ok())
+            .map(|t| t == tauri::Theme::Dark)
+            .unwrap_or(true);
         if let Some(tray) = for_closure.tray_by_id(TRAY_ID) {
-            let _ = tray.set_icon(Some(render_day_icon(day, pending)));
+            let _ = tray.set_icon(Some(render_day_icon(day, pending, dark_panel)));
         }
     });
 }
 
-/// Render a rounded-square icon with the day number, plus a red dot top-right
-/// when a notification is pending.
-pub fn render_day_icon(day: u32, pending: bool) -> Image<'static> {
-    let mut pm = Pixmap::new(SIZE, SIZE).expect("pixmap");
-    let s = SIZE as f32;
+/// Squared seven-segment skeleton digits on the spec's grid: glyph box
+/// 4.6u × 6.7u, stems 1.5u wide, bars 1.4u tall. A real typeface
+/// disintegrates below ~9px; the skeleton keeps every stem on the grid.
+/// Each digit is a set of rects (x, y, w, h) in glyph-box units.
+fn digit_rects(d: u32) -> &'static [(f32, f32, f32, f32)] {
+    const W: f32 = 4.6; // glyph width
+    const H: f32 = 6.7; // glyph height
+    const S: f32 = 1.5; // stem width
+    const B: f32 = 1.4; // bar height
+    const HH: f32 = H / 2.0; // half height (stem span)
+    const MY: f32 = HH - B / 2.0; // middle bar y
+    const RX: f32 = W - S; // right stem x
 
-    // Rounded-square background in the app's accent red (#D33A30) — matches the
-    // now-line and Today button.
-    let pad = 4.0;
-    if let Some(bg) = rounded_rect(pad, pad, s - 2.0 * pad, s - 2.0 * pad, 14.0) {
-        let mut paint = Paint::default();
-        paint.set_color_rgba8(0xd3, 0x3a, 0x30, 0xff);
-        paint.anti_alias = true;
-        pm.fill_path(&bg, &paint, FillRule::Winding, Transform::identity(), None);
+    // Segments: top/mid/bottom bars, four half-height stems.
+    const TOP: (f32, f32, f32, f32) = (0.0, 0.0, W, B);
+    const MID: (f32, f32, f32, f32) = (0.0, MY, W, B);
+    const BOT: (f32, f32, f32, f32) = (0.0, H - B, W, B);
+    const TL: (f32, f32, f32, f32) = (0.0, 0.0, S, HH);
+    const TR: (f32, f32, f32, f32) = (RX, 0.0, S, HH);
+    const BL: (f32, f32, f32, f32) = (0.0, HH, S, HH);
+    const BR: (f32, f32, f32, f32) = (RX, HH, S, HH);
+    // "1" is a single centred full-height stem.
+    const CENTER: (f32, f32, f32, f32) = ((W - S) / 2.0, 0.0, S, H);
+
+    match d {
+        0 => &[TOP, BOT, TL, TR, BL, BR],
+        1 => &[CENTER],
+        2 => &[TOP, TR, MID, BL, BOT],
+        3 => &[TOP, TR, MID, BR, BOT],
+        4 => &[TL, TR, MID, BR],
+        5 => &[TOP, TL, MID, BR, BOT],
+        6 => &[TOP, TL, MID, BL, BR, BOT],
+        7 => &[TOP, TR, BR],
+        8 => &[TOP, MID, BOT, TL, TR, BL, BR],
+        _ => &[TOP, TL, TR, MID, BR, BOT], // 9
+    }
+}
+
+/// Render the date-aware panel mark: digits centred on the cap band
+/// (y 2 → 8.7u) above the constant bar (x 2, y 11.5, w 12, h 2u), one
+/// colour, transparent background. A red dot (top-right) marks a pending
+/// invitation — live status, not part of the mark.
+pub fn render_day_icon(day: u32, pending: bool, dark_panel: bool) -> Image<'static> {
+    let mut pm = Pixmap::new(SIZE, SIZE).expect("pixmap");
+    // Solstice foreground primitives: Night text on dark panels, Day on light.
+    let (r, g, b) = if dark_panel {
+        (0xF2, 0xEE, 0xE8)
+    } else {
+        (0x2B, 0x23, 0x18)
+    };
+    let mut paint = Paint::default();
+    paint.set_color_rgba8(r, g, b, 0xff);
+    paint.anti_alias = true;
+
+    let mut fill = |x: f32, y: f32, w: f32, h: f32, p: &Paint| {
+        if let Some(rect) = Rect::from_xywh(x * UNIT, y * UNIT, w * UNIT, h * UNIT) {
+            let path = PathBuilder::from_rect(rect);
+            pm.fill_path(&path, p, FillRule::Winding, Transform::identity(), None);
+        }
+    };
+
+    // The constant: the bar.
+    fill(2.0, 11.5, 12.0, 2.0, &paint);
+
+    // Digits on the cap band, run centred on x = 8.
+    const GW: f32 = 4.6;
+    const GAP: f32 = 1.4;
+    let digits: Vec<u32> = if day >= 10 {
+        vec![day / 10, day % 10]
+    } else {
+        vec![day]
+    };
+    let run_w = GW * digits.len() as f32 + GAP * (digits.len() as f32 - 1.0);
+    let mut x0 = 8.0 - run_w / 2.0;
+    for d in digits {
+        for &(rx, ry, rw, rh) in digit_rects(d) {
+            fill(x0 + rx, 2.0 + ry, rw, rh, &paint);
+        }
+        x0 += GW + GAP;
     }
 
-    // Day number, centered, white.
-    draw_text_centered(&mut pm, &day.to_string(), 36.0, [0xff, 0xff, 0xff], s / 2.0, s / 2.0 + 1.0);
-
-    // Pending dot (top-right): white with a thin red ring so it stands out
-    // against the red background.
+    // Pending dot: top-right, in the reserved red (a status light on its own,
+    // legible on light and dark panels alike).
     if pending {
-        let (cx, cy, r) = (s - 16.0, 16.0, 11.0);
-        if let Some(ring) = circle(cx, cy, r) {
+        if let Some(dot) = PathBuilder::from_circle(13.5 * UNIT, 2.5 * UNIT, 2.0 * UNIT) {
             let mut p = Paint::default();
-            p.set_color_rgba8(0xd3, 0x3a, 0x30, 0xff);
-            p.anti_alias = true;
-            pm.fill_path(&ring, &p, FillRule::Winding, Transform::identity(), None);
-        }
-        if let Some(dot) = circle(cx, cy, r - 2.5) {
-            let mut p = Paint::default();
-            p.set_color_rgba8(0xff, 0xff, 0xff, 0xff);
+            p.set_color_rgba8(0xB0, 0x39, 0x2A, 0xff);
             p.anti_alias = true;
             pm.fill_path(&dot, &p, FillRule::Winding, Transform::identity(), None);
         }
     }
 
     Image::new_owned(unpremultiply(pm.data()), SIZE, SIZE)
-}
-
-fn rounded_rect(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tiny_skia::Path> {
-    let mut pb = PathBuilder::new();
-    pb.move_to(x + r, y);
-    pb.line_to(x + w - r, y);
-    pb.quad_to(x + w, y, x + w, y + r);
-    pb.line_to(x + w, y + h - r);
-    pb.quad_to(x + w, y + h, x + w - r, y + h);
-    pb.line_to(x + r, y + h);
-    pb.quad_to(x, y + h, x, y + h - r);
-    pb.line_to(x, y + r);
-    pb.quad_to(x, y, x + r, y);
-    pb.close();
-    pb.finish()
-}
-
-fn circle(cx: f32, cy: f32, r: f32) -> Option<tiny_skia::Path> {
-    PathBuilder::from_circle(cx, cy, r)
-}
-
-/// Blit a centered string of glyph coverage onto the (premultiplied) pixmap.
-fn draw_text_centered(pm: &mut Pixmap, text: &str, px: f32, color: [u8; 3], cx: f32, cy: f32) {
-    let Ok(font) = FontRef::try_from_slice(FONT) else { return };
-    let scale = PxScale::from(px);
-    let scaled = font.as_scaled(scale);
-
-    let mut cursor = 0.0;
-    let mut outlines = Vec::new();
-    for c in text.chars() {
-        let id = scaled.glyph_id(c);
-        let glyph = id.with_scale_and_position(scale, ab_glyph::point(cursor, 0.0));
-        cursor += scaled.h_advance(id);
-        if let Some(o) = font.outline_glyph(glyph) {
-            outlines.push(o);
-        }
-    }
-    if outlines.is_empty() {
-        return;
-    }
-
-    let (mut min_x, mut min_y, mut max_x, mut max_y) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-    for o in &outlines {
-        let b = o.px_bounds();
-        min_x = min_x.min(b.min.x);
-        min_y = min_y.min(b.min.y);
-        max_x = max_x.max(b.max.x);
-        max_y = max_y.max(b.max.y);
-    }
-    let off_x = cx - (min_x + (max_x - min_x) / 2.0);
-    let off_y = cy - (min_y + (max_y - min_y) / 2.0);
-
-    let w = pm.width() as i32;
-    let h = pm.height() as i32;
-    let data = pm.data_mut();
-    for o in &outlines {
-        let b = o.px_bounds();
-        o.draw(|gx, gy, cov| {
-            let x = (b.min.x + gx as f32 + off_x).round() as i32;
-            let y = (b.min.y + gy as f32 + off_y).round() as i32;
-            if x < 0 || y < 0 || x >= w || y >= h {
-                return;
-            }
-            let i = ((y * w + x) * 4) as usize;
-            blend_premul(&mut data[i..i + 4], color, cov);
-        });
-    }
-}
-
-/// Source-over blend of a straight-alpha color (with coverage) onto a
-/// premultiplied destination pixel.
-fn blend_premul(dst: &mut [u8], color: [u8; 3], cov: f32) {
-    let a = cov.clamp(0.0, 1.0);
-    let inv = 1.0 - a;
-    for c in 0..3 {
-        let src = color[c] as f32 * a;
-        dst[c] = (src + dst[c] as f32 * inv).round().clamp(0.0, 255.0) as u8;
-    }
-    dst[3] = (a * 255.0 + dst[3] as f32 * inv).round().clamp(0.0, 255.0) as u8;
 }
 
 /// Convert tiny-skia's premultiplied RGBA to the straight RGBA Tauri expects.

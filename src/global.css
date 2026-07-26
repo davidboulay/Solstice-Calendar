@@ -196,7 +196,10 @@ body {
   }
   html,
   body {
-    @apply bg-background text-foreground;
+    /* Transparent so #root's rounded corners show the desktop through the
+       (transparent) window; #root carries the real surface colour. */
+    @apply text-foreground;
+    background: transparent;
 
     font-family: var(--sans);
     font-size: 16px;
@@ -220,6 +223,9 @@ body {
     height: 100%;
     overflow: hidden;
     background: var(--background);
+    /* Rounded window corners: the native titlebar rounds the top; we round
+       the content's bottom corners to match (window is transparent). */
+    border-radius: 0 0 12px 12px;
   }
 
   input[disabled]::-webkit-datetime-edit-year-field,

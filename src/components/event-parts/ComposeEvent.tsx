@@ -123,9 +123,19 @@ export const ComposeEventInner = ({
   // Step 1 (only when no calendar chosen yet, i.e. events created directly on
   // the grid): pick a calendar first, so the user isn't hunting for that field
   // amongst the full editor. Choosing one drops straight into the editor, where
-  // the calendar can still be changed via the select field.
+  // the calendar can still be changed via the select field. With exactly one
+  // writable calendar there is nothing to ask — use it.
   const editableCalendars = calendars.filter((cal) => !cal.read_only)
+  const onlyCalendar = editableCalendars.length === 1 ? editableCalendars[0] : null
+  useEffect(() => {
+    if (!calendarId && onlyCalendar) {
+      setDraftEvent({ ...draftEvent, calendarId: onlyCalendar.slug })
+    }
+    // Only re-evaluate when the choice situation changes, not on every draft edit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [calendarId, onlyCalendar?.slug])
   if (!calendarId) {
+    if (onlyCalendar) return null // effect above fills it in on the next tick
     return (
       <div className="flex flex-col gap-1 p-2">
         <div className="px-2 pb-1 pt-1 text-sm font-medium">Add to calendar</div>

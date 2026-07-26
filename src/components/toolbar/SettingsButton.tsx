@@ -48,6 +48,7 @@ export async function openSettingsWindow(tab?: string) {
     width,
     height,
     resizable: false,
+    transparent: true, // lets #root's rounded bottom corners show through
     decorations: isMacOS || needsNative,
     // Window chrome follows the OS light/dark setting (theme omitted = system).
     x,

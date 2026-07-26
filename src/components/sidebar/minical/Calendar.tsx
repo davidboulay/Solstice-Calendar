@@ -1,4 +1,4 @@
-import { format, getWeek } from "date-fns"
+import { endOfWeek, format, startOfWeek } from "date-fns"
 import { ComponentProps, createContext, memo, useEffect, useRef } from "react"
 import {
   Day,
@@ -8,8 +8,6 @@ import {
   Month,
   MonthCaption,
   Nav,
-  useDayPicker,
-  Week,
   Weekday,
 } from "react-day-picker"
 
@@ -45,10 +43,33 @@ function Calendar({
 }) {
   const defaultClassNames = getDefaultClassNames()
 
+  // Two week markers, styled per-day (tiles, not a row ribbon — see
+  // CalendarDayButton): the week containing today always carries the today
+  // tint; the currently *viewed* week (the selected date's) a lighter one.
+  // Date-range matchers, not week numbers: getWeek defaults to Sunday-start
+  // weeks while the picker starts Monday, which shifted the marker by one
+  // row every Sunday.
+  const weekOpts = { weekStartsOn: 1 as const }
+  const today = new Date()
+  const selectedDate =
+    props.mode === "single" && props.selected instanceof Date ? props.selected : undefined
+  const weekModifiers = {
+    currentWeek: { from: startOfWeek(today, weekOpts), to: endOfWeek(today, weekOpts) },
+    ...(selectedDate
+      ? {
+          viewedWeek: {
+            from: startOfWeek(selectedDate, weekOpts),
+            to: endOfWeek(selectedDate, weekOpts),
+          },
+        }
+      : {}),
+  }
+
   return (
     <DayPicker
       showOutsideDays={showOutsideDays}
       fixedWeeks
+      modifiers={{ ...weekModifiers, ...props.modifiers }}
       className={cn(
         "bg-background group/calendar p-3 [--cell-size:--spacing(8)] in-data-[slot=card-content]:bg-transparent in-data-[slot=popover-content]:bg-transparent",
         String.raw`rtl:**:[.rdp-button\_next>svg]:rotate-180`,
@@ -165,24 +186,6 @@ function Calendar({
         NextMonthButton: ({ className, ...props }) => {
           return <Button variant="secondary" className={className} {...props} />
         },
-        Week: ({ className, ...weekProps }) => {
-          const { week } = weekProps
-          const { isSelected } = useDayPicker()
-
-          const currentWeekNumber = getWeek(new Date())
-          const isCurrentWeek = week.weekNumber === currentWeekNumber
-          const isSelectedWeek = isSelected ? week.days.some((d) => isSelected(d.date)) : false
-
-          return (
-            <Week
-              className={cn(className, {
-                "bg-surface-today": isCurrentWeek,
-                "bg-hover": isSelectedWeek && !isCurrentWeek,
-              })}
-              {...weekProps}
-            />
-          )
-        },
         WeekNumber: ({ children, ...props }) => {
           return (
             <td {...props}>
@@ -248,7 +251,12 @@ const CalendarDayButton = memo(function CalendarDayButton({
       className={cn(
         "data-[range-middle=true]:bg-accent data-[range-middle=true]:text-accent-foreground data-[range-start=true]:bg-primary data-[range-start=true]:text-primary-foreground data-[range-end=true]:bg-primary data-[range-end=true]:text-primary-foreground flex w-full min-w-(--cell-size) flex-col gap-1 leading-none font-normal group-data-[focused=true]/day:relative group-data-[focused=true]/day:z-10 data-[range-end=true]:rounded-md data-[range-end=true]:rounded-r-md data-[range-middle=true]:rounded-none data-[range-start=true]:rounded-md data-[range-start=true]:rounded-l-md p-1 size-8 rounded-[4px]! text-[11px] numerical",
         defaultClassNames.day,
-        // selected day: just a heavier number — the active week's tint is the
+        // Week markers as per-day tiles (the buttons sit centred in wider
+        // cells, so natural gaps separate them): today's week in the today
+        // tint, the viewed week in the lighter hover tint.
+        modifiers["viewedWeek"] && !modifiers["currentWeek"] && "bg-hover",
+        modifiers["currentWeek"] && "bg-surface-today",
+        // selected day: just a heavier number — the viewed week's tint is the
         // only band; a filled box would compete with the today block.
         "data-[selected-single=true]:font-semibold! data-[selected-single=true]:text-foreground!",
         // today: a solid --today block with --background text (design §3)

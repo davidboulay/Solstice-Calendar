@@ -7,6 +7,7 @@ import { CalendarsPage } from "@/components/settings/calendars/CalendarsPage"
 import { DateTimePage } from "@/components/settings/datetime/DateTimePage"
 import { GeneralPage } from "@/components/settings/general/GeneralPage"
 import { RemindersPage } from "@/components/settings/reminders/RemindersPage"
+import { WeatherPage } from "@/components/settings/weather/WeatherPage"
 
 import { IconType } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -17,6 +18,7 @@ import { ClockIcon } from "@/icons/clock"
 import { PaletteIcon } from "@/icons/palette"
 import { QuestionMarkIcon } from "@/icons/question-mark"
 import { SettingsIcon } from "@/icons/settings"
+import { SunIcon } from "@/icons/sun"
 import { UserIcon } from "@/icons/user"
 
 interface NavItem {
@@ -32,6 +34,7 @@ export const NAV_ITEMS = [
   { tab: "accounts" as const, label: "Accounts", icon: UserIcon, page: AccountsPage },
   { tab: "calendars" as const, label: "Calendars", icon: CalendarIcon, page: CalendarsPage },
   { tab: "reminders" as const, label: "Reminders", icon: BellIcon, page: RemindersPage },
+  { tab: "weather" as const, label: "Weather", icon: SunIcon, page: WeatherPage },
   { tab: "appearance" as const, label: "Appearance", icon: PaletteIcon, page: AppearancePage },
   { tab: "about" as const, label: "About", icon: QuestionMarkIcon, page: AboutPage },
 ] satisfies NavItem[]
