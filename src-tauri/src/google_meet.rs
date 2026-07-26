@@ -36,7 +36,7 @@ pub const CLIENT_ID: &str = match option_env!("SOLSTICE_GOOGLE_CLIENT_ID") {
 /// Overridable at build time via `SOLSTICE_OAUTH_PROXY_URL`.
 pub const PROXY_URL: &str = match option_env!("SOLSTICE_OAUTH_PROXY_URL") {
     Some(v) => v,
-    None => "https://n8n.lojel.com/webhook/cosmical/google/oauth/token",
+    None => "https://n8n.davidboulay.com/webhook/cosmical/google/oauth/token",
 };
 
 /// A PKCE verifier/challenge pair (RFC 7636, S256).
