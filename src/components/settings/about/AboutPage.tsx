@@ -34,7 +34,7 @@ const VersionLine = () => {
   }, [])
   return (
     <span className="text-xs text-muted-foreground numerical">
-      Solstice {version ? `version ${version}` : ""}
+      Solstice Calendar {version ? `version ${version}` : ""}
     </span>
   )
 }
