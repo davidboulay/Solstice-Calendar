@@ -116,7 +116,7 @@ fn landing_html(success: bool, provider: &str, error_detail: Option<&str>) -> St
         <circle cx="50" cy="42" r="15" fill="#B0392A"/>
         <rect x="16" y="62" width="68" height="5" fill="var(--foreground)"/>
       </svg>
-      <span class="wordmark">SOLSTICE</span>
+      <span class="wordmark">SOLSTICE CALENDAR</span>
     </div>
     <h1>{headline}</h1>
     <p class="dek">{dek}</p>
