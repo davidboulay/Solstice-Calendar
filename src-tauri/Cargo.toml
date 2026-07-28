@@ -3,7 +3,7 @@ members = ["reminder-core", "notifierd", "solstice-config"]
 
 [package]
 name = "solstice"
-version = "1.3.5"
+version = "1.3.6"
 description = "A calendar for hackers"
 authors = ["you"]
 edition = "2024"

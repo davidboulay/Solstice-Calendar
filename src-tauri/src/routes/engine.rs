@@ -343,7 +343,7 @@ impl EngineApi for EngineApiImpl {
             .map_err(|e| e.to_string())?
             .create_event(input)
             .await
-            .map_err(|e| e.to_string())
+            .map_err(|e| log_err("create_event", e))
     }
 
     async fn update_event(self, input: UpdateEventInput) -> TauResult<()> {
@@ -351,7 +351,7 @@ impl EngineApi for EngineApiImpl {
             .map_err(|e| e.to_string())?
             .update_event(input)
             .await
-            .map_err(|e| e.to_string())
+            .map_err(|e| log_err("update_event", e))
     }
 
     async fn delete_event(self, calendar_slug: String, event_id: String) -> TauResult<()> {
@@ -359,7 +359,7 @@ impl EngineApi for EngineApiImpl {
             .map_err(|e| e.to_string())?
             .delete_event(&calendar_slug, &event_id)
             .await
-            .map_err(|e| e.to_string())
+            .map_err(|e| log_err("delete_event", e))
     }
 
     async fn get_event(
@@ -382,7 +382,7 @@ impl EngineApi for EngineApiImpl {
             .map_err(|e| e.to_string())?
             .split_recurring_series_at(input)
             .await
-            .map_err(|e| e.to_string())
+            .map_err(|e| log_err("split_recurring_series_at", e))
     }
 
     async fn rsvp(self, calendar_slug: String, event_id: String, response: String) -> TauResult<()> {
@@ -403,7 +403,7 @@ impl EngineApi for EngineApiImpl {
             .ok_or_else(|| "account not found".to_string())?;
         eng.rsvp(&cal, &event_id, &account.email, &response)
             .await
-            .map_err(|e| e.to_string())
+            .map_err(|e| log_err("rsvp", e))
     }
 
     async fn list_invites(self, calendar_slugs: Vec<String>) -> TauResult<Vec<CalendarEvent>> {
@@ -506,6 +506,17 @@ pub(crate) fn refocus_app<R: Runtime>(app: &AppHandle<R>) {
             let _ = w.set_focus();
         }
     }
+}
+
+/// Map an engine error to the string the frontend shows, logging it first.
+///
+/// Handler errors used to reach the user only as a toast, so a one-off write
+/// failure left no trace on disk and couldn't be diagnosed after the fact.
+/// Every user-visible write path funnels through here.
+fn log_err(op: &str, e: impl std::fmt::Display) -> String {
+    let msg = e.to_string();
+    log::error!("rpc {op} failed: {msg}");
+    msg
 }
 
 fn provider_str(p: Option<Provider>) -> String {
