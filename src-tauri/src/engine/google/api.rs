@@ -171,7 +171,10 @@ impl GoogleClient {
         let status = res.status();
         let b: Value = res.json().await.unwrap_or(Value::Null);
         if !status.is_success() {
-            return Err(anyhow!("events.patch {status}: {b}"));
+            // Include the request body: Google answers a malformed field with a
+            // bare 400 "Required" that names nothing, so without the body a
+            // failure is undiagnosable after the fact.
+            return Err(anyhow!("events.patch {status}: {b} — request body: {body}"));
         }
         Ok(b)
     }

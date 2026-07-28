@@ -80,12 +80,13 @@ pub fn google_event_body(input: &CreateEventInput) -> Value {
 pub fn google_patch_body(input: &CreateEventInput) -> Value {
     let mut body = google_event_body(input);
 
-    // Text fields: JSON null clears them.
+    // Text fields: an empty string clears them. (Not JSON null — Google
+    // answers a null string field with a bare 400 "Required".)
     if input.description.as_deref().unwrap_or("").is_empty() {
-        body["description"] = Value::Null;
+        body["description"] = json!("");
     }
     if input.location.as_deref().unwrap_or("").is_empty() {
-        body["location"] = Value::Null;
+        body["location"] = json!("");
     }
     // An empty array removes every guest (an omitted key would keep them).
     if input.attendees.is_empty() {
@@ -95,12 +96,16 @@ pub fn google_patch_body(input: &CreateEventInput) -> Value {
     if input.reminders.is_empty() {
         body["reminders"] = json!({ "useDefault": false, "overrides": [] });
     }
-    // Dropping the conference clears both the real Meet conference (needs
-    // conferenceDataVersion=1, which patch_event sends) and the
-    // bring-your-own link kept in private extended properties.
+    // Dropping the conference: null clears the Meet conference (needs
+    // conferenceDataVersion=1, which patch_event sends).
+    //
+    // We deliberately do NOT touch extendedProperties here. Values in that map
+    // must be strings — a null there is rejected with 400 "Required" — and our
+    // mapper never reads it back anyway (conference_url comes from hangoutLink
+    // / conferenceData.entryPoints), so clearing it would buy nothing.
     if input.conference_url.is_none() && !input.create_google_meet {
         body["conferenceData"] = Value::Null;
-        body["extendedProperties"] = json!({ "private": { "conference": Value::Null } });
+        body.as_object_mut().map(|o| o.remove("extendedProperties"));
     }
     body
 }
@@ -333,10 +338,12 @@ mod tests {
         assert!(insert.get("conferenceData").is_none());
         // …while patch states them explicitly.
         assert_eq!(patch["attendees"], serde_json::json!([]));
-        assert!(patch["description"].is_null());
-        assert!(patch["location"].is_null());
+        assert_eq!(patch["description"], "");
+        assert_eq!(patch["location"], "");
         assert!(patch["conferenceData"].is_null());
-        assert!(patch["extendedProperties"]["private"]["conference"].is_null());
+        // extendedProperties must not appear: a null value in that map is a
+        // 400 "Required", and nothing reads it back.
+        assert!(patch.get("extendedProperties").is_none());
         assert_eq!(patch["reminders"]["overrides"], serde_json::json!([]));
         // Title/time still ride along.
         assert_eq!(patch["summary"], "Sync, w/ team");
