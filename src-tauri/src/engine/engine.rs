@@ -881,8 +881,10 @@ impl Engine {
         let record = match account.provider {
             Provider::Google => {
                 let client = GoogleClient::new(self.access_token(&account.id).await?);
+                // patch, not insert: google_patch_body sends explicit clears so
+                // removing guests/conference/description actually takes effect.
                 let updated = client
-                    .patch_event(&cal.remote_id, &input.id, &write::google_event_body(&create_like))
+                    .patch_event(&cal.remote_id, &input.id, &write::google_patch_body(&create_like))
                     .await?;
                 // If the patch turned this into (or kept it as) a recurring
                 // master, don't upsert the master row — it would duplicate the
@@ -915,7 +917,9 @@ impl Engine {
             }
             Provider::Outlook => {
                 let client = GraphClient::new(self.ms_access_token(&account.id).await?);
-                let body = ms::api::graph_event_body(&create_like, create_like.create_teams_meeting)
+                // patch, not insert: graph_patch_body sends explicit clears so
+                // removals (guests, Teams link, description) take effect.
+                let body = ms::api::graph_patch_body(&create_like, create_like.create_teams_meeting)
                     .ok_or_else(|| {
                         anyhow!("this recurrence isn't supported on Outlook calendars yet")
                     })?;

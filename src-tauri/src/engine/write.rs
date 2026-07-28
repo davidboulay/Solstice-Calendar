@@ -65,6 +65,46 @@ pub fn google_event_body(input: &CreateEventInput) -> Value {
     body
 }
 
+/// A Google `events.patch` body.
+///
+/// `events.patch` is a *partial* update: a field the body omits is left
+/// untouched on the server. `google_event_body` omits everything that's empty
+/// (correct for `insert`), so on an update that means removals silently never
+/// happen — clearing the guest list, the conference link, the description or
+/// the location would leave the old value on Google. This body therefore sends
+/// those fields explicitly, using the empty/null value that *clears* them.
+///
+/// `recurrence` stays omitted-when-absent on purpose: series edits go through
+/// their own path (truncate/rebuild), and a stray `null` here would silently
+/// flatten a whole recurring series.
+pub fn google_patch_body(input: &CreateEventInput) -> Value {
+    let mut body = google_event_body(input);
+
+    // Text fields: JSON null clears them.
+    if input.description.as_deref().unwrap_or("").is_empty() {
+        body["description"] = Value::Null;
+    }
+    if input.location.as_deref().unwrap_or("").is_empty() {
+        body["location"] = Value::Null;
+    }
+    // An empty array removes every guest (an omitted key would keep them).
+    if input.attendees.is_empty() {
+        body["attendees"] = json!([]);
+    }
+    // No reminders means "no reminders", not "keep whatever was there".
+    if input.reminders.is_empty() {
+        body["reminders"] = json!({ "useDefault": false, "overrides": [] });
+    }
+    // Dropping the conference clears both the real Meet conference (needs
+    // conferenceDataVersion=1, which patch_event sends) and the
+    // bring-your-own link kept in private extended properties.
+    if input.conference_url.is_none() && !input.create_google_meet {
+        body["conferenceData"] = Value::Null;
+        body["extendedProperties"] = json!({ "private": { "conference": Value::Null } });
+    }
+    body
+}
+
 /// A single EXDATE value as a UTC iCal stamp (or a plain date for all-day).
 fn google_exdate_stamp(t: &RpcEventTime) -> Option<String> {
     match t {
@@ -271,6 +311,64 @@ fn ics_escape(s: &str) -> String {
 mod tests {
     use super::*;
     use crate::routes::types::EventAttendee;
+
+    /// events.patch leaves omitted fields untouched, so a patch body must send
+    /// explicit empties for anything the user cleared — otherwise removals
+    /// (guests, conference link, description) silently don't reach Google.
+    #[test]
+    fn patch_body_clears_removed_fields() {
+        let mut i = input();
+        i.attendees.clear();
+        i.description = None;
+        i.location = None;
+        i.reminders.clear();
+        i.conference_url = None;
+        i.create_google_meet = false;
+
+        let insert = google_event_body(&i);
+        let patch = google_patch_body(&i);
+
+        // insert omits them (nothing to clear on a brand-new event)…
+        assert!(insert.get("attendees").is_none());
+        assert!(insert.get("conferenceData").is_none());
+        // …while patch states them explicitly.
+        assert_eq!(patch["attendees"], serde_json::json!([]));
+        assert!(patch["description"].is_null());
+        assert!(patch["location"].is_null());
+        assert!(patch["conferenceData"].is_null());
+        assert!(patch["extendedProperties"]["private"]["conference"].is_null());
+        assert_eq!(patch["reminders"]["overrides"], serde_json::json!([]));
+        // Title/time still ride along.
+        assert_eq!(patch["summary"], "Sync, w/ team");
+        assert!(patch.get("start").is_some());
+    }
+
+    /// Keeping a conference must NOT null it, and a Meet request must survive.
+    #[test]
+    fn patch_body_keeps_existing_conference() {
+        let mut i = input();
+        i.conference_url = Some("https://meet.google.com/abc-defg-hij".into());
+        let patch = google_patch_body(&i);
+        assert!(patch.get("conferenceData").is_none_or(|v| !v.is_null()));
+        assert_eq!(
+            patch["extendedProperties"]["private"]["conference"],
+            "https://meet.google.com/abc-defg-hij"
+        );
+
+        let mut i2 = input();
+        i2.conference_url = None;
+        i2.create_google_meet = true;
+        let patch2 = google_patch_body(&i2);
+        assert!(patch2["conferenceData"]["createRequest"].is_object());
+    }
+
+    /// A recurring series must never be flattened by a stray null.
+    #[test]
+    fn patch_body_never_nulls_recurrence() {
+        let i = input(); // recurrence: None
+        let patch = google_patch_body(&i);
+        assert!(patch.get("recurrence").is_none());
+    }
 
     fn input() -> CreateEventInput {
         CreateEventInput {

@@ -320,6 +320,33 @@ fn parse_graph_ms(s: &str) -> Option<i64> {
 
 use chrono::TimeZone;
 
+/// A Graph `events.patch` body: like `graph_event_body`, but every removable
+/// field is sent explicitly so clearing it actually clears it. Graph PATCH is
+/// partial-update, so an omitted key means "leave unchanged" — the same trap
+/// as Google's events.patch.
+pub fn graph_patch_body(
+    input: &crate::routes::types::CreateEventInput,
+    want_teams: bool,
+) -> Option<Value> {
+    let mut body = graph_event_body(input, want_teams)?;
+    if input.description.as_deref().unwrap_or("").is_empty() {
+        body["body"] = json!({ "contentType": "text", "content": "" });
+    }
+    if input.location.as_deref().unwrap_or("").is_empty() {
+        body["location"] = json!({ "displayName": "" });
+    }
+    if input.attendees.is_empty() {
+        body["attendees"] = json!([]);
+    }
+    if input.reminders.is_empty() {
+        body["isReminderOn"] = json!(false);
+    }
+    if !want_teams {
+        body["isOnlineMeeting"] = json!(false);
+    }
+    Some(body)
+}
+
 /// Build the Graph event body from our provider-agnostic input. `want_teams`
 /// asks Graph to provision an online meeting (Teams for work/school accounts)
 /// whose join URL maps back into `conference_url`. Returns None when the
