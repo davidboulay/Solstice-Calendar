@@ -10,11 +10,20 @@
 pub mod api;
 pub mod oauth;
 
-/// Scope for a full calendar account: read/write calendars + events (covers
-/// calendarList, events list/CRUD, and attendee RSVP), plus the contacts
-/// scopes so the same consent also powers contact autocomplete — connecting
-/// an account is the only Google sign-in the app needs (the standalone
-/// `google_meet::SCOPE` connection remains only as a legacy fallback).
-/// Accounts consented before the contacts scopes were added keep working for
-/// calendar/Meet but can't serve contact search until reconnected.
-pub const ENGINE_SCOPE: &str = "https://www.googleapis.com/auth/calendar https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/contacts.readonly https://www.googleapis.com/auth/contacts.other.readonly";
+/// Scopes for a calendar account, kept to least privilege — exactly what the
+/// engine calls and nothing more:
+/// - `calendar.events`: events list/CRUD + attendee RSVP (the app's core).
+/// - `calendar.calendarlist.readonly`: read the calendar list (names, colours,
+///   access role, default reminders). The app never creates, shares or deletes
+///   a calendar, so no write scope on calendars themselves.
+/// - `userinfo.email`: the account's own address, for labelling it and for
+///   matching the "me" attendee when responding to invitations.
+/// - the two contacts scopes: guest autocomplete, so one account consent also
+///   powers it (the standalone `google_meet::SCOPE` connection remains only as
+///   a legacy fallback).
+///
+/// This set must stay identical to the scope list configured on the OAuth
+/// consent screen — Google's verification checks that they match exactly.
+/// Accounts consented under the older, broader `calendar` scope keep working
+/// until they are reconnected.
+pub const ENGINE_SCOPE: &str = "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/contacts.readonly https://www.googleapis.com/auth/contacts.other.readonly";
