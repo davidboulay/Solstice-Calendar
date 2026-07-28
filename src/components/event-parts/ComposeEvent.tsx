@@ -28,7 +28,7 @@ import {
   toAllDay,
   toTimedAtStartOfDay,
 } from "@/lib/event-time"
-import { rruleToRecurrence } from "@/lib/rrule-utils"
+import { alignStartToRecurrence, rruleToRecurrence } from "@/lib/rrule-utils"
 
 export const ComposeEventInner = ({
   summaryRef,
@@ -220,7 +220,15 @@ export const ComposeEventInner = ({
             setDraftEvent({ ...draftEvent, attendees: newAttendees })
           }}
           onRecurrenceChange={(rrule) => {
-            setDraftEvent({ ...draftEvent, recurrence: rruleToRecurrence(rrule) })
+            // Move the event onto the rule's first real occurrence: DTSTART is
+            // always part of a recurrence set (RFC 5545), so an unsynchronized
+            // start would create an orphan event on the original date.
+            const aligned = alignStartToRecurrence(draftEvent.start, draftEvent.end, rrule)
+            setDraftEvent({
+              ...draftEvent,
+              ...aligned,
+              recurrence: rruleToRecurrence(rrule),
+            })
           }}
           reminders={draftReminders}
           onReminderAdd={(mins) => setDraftReminders([...draftReminders, mins])}

@@ -39,7 +39,7 @@ import {
   isCalendarWritable,
   isEventReadonly,
 } from "@/lib/event-utils"
-import { recurrenceToRRuleSet, rruleToRecurrence } from "@/lib/rrule-utils"
+import { alignStartToRecurrence, recurrenceToRRuleSet, rruleToRecurrence } from "@/lib/rrule-utils"
 
 export const EditEvent = ({
   event,
@@ -193,7 +193,10 @@ export const EditEvent = ({
 
   const handleRecurrenceChange = (rrule: RRule | RRuleSet | null) => {
     if (!dirtyEvent) return
-    setDirtyEvent({ ...dirtyEvent, recurrence: rruleToRecurrence(rrule) })
+    // Keep DTSTART synchronized with the rule — an unsynchronized start is a
+    // valid occurrence per RFC 5545 and shows up as an orphan event.
+    const aligned = alignStartToRecurrence(dirtyEvent.start, dirtyEvent.end, rrule)
+    setDirtyEvent({ ...dirtyEvent, ...aligned, recurrence: rruleToRecurrence(rrule) })
   }
 
   const handleReminderAdd = (mins: number) => {

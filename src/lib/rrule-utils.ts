@@ -1,7 +1,7 @@
 import { RRule, RRuleSet, rrulestr } from "rrule"
 
 import type { Recurrence } from "./cal-events"
-import { fromDate, getLocalTzid, toInteropDate } from "./event-time"
+import { addDays, fromDate, getLocalTzid, toInteropDate, type EventTime } from "./event-time"
 
 /**
  * Parse an RRULE string and create an RRule with the correct dtstart.
@@ -72,5 +72,47 @@ export function rruleToRecurrence(rrule: RRule | RRuleSet | null): Recurrence | 
   return {
     rrule: stripRRulePrefix(rrule.toString()),
     exdates: [],
+  }
+}
+
+/**
+ * Keep an event's start synchronized with its recurrence rule.
+ *
+ * RFC 5545 makes DTSTART part of the recurrence set whether or not it matches
+ * the rule, so an event starting Wed the 29th with "monthly on the first
+ * Monday" legitimately yields the 29th *plus* every first Monday — Google
+ * creates that orphan occurrence, and it's never what the user meant. This
+ * shifts the event (start and end together, preserving time of day and
+ * duration) onto the first date the rule actually matches.
+ *
+ * Returns the input unchanged when the start already matches, when there's no
+ * recurrence, or when the rule can't be evaluated.
+ */
+export function alignStartToRecurrence(
+  start: EventTime,
+  end: EventTime,
+  recurrence: RRule | RRuleSet | null,
+): { start: EventTime; end: EventTime } {
+  if (!recurrence) return { start, end }
+  try {
+    // Take the pattern-defining options and re-anchor them on this event, so
+    // the first match is computed relative to the user's chosen start rather
+    // than rrule.js's implicit "now" dtstart.
+    const base = recurrence instanceof RRuleSet ? recurrence.rrules()[0] : recurrence
+    if (!base) return { start, end }
+    const startDate = toInteropDate(start)
+    const anchored = new RRule({ ...base.origOptions, dtstart: startDate })
+    // inc: true → returns startDate itself when it satisfies the rule.
+    const first = anchored.after(startDate, true)
+    if (!first) return { start, end }
+    const dayDelta = Math.round(
+      (Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), first.getUTCDate()) -
+        Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth(), startDate.getUTCDate())) /
+        86_400_000,
+    )
+    if (dayDelta === 0) return { start, end }
+    return { start: addDays(start, dayDelta), end: addDays(end, dayDelta) }
+  } catch {
+    return { start, end }
   }
 }
