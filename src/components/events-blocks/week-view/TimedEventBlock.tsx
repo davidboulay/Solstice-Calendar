@@ -12,6 +12,7 @@ import { setEventAnchor } from "@/lib/event-anchor"
 import { getEventBlockClasses, getEventBlockColors, getEventBlockStyle } from "@/lib/event-styles"
 import { addMinutes, formatTime } from "@/lib/event-time"
 import type { GuestAcceptance } from "@/lib/event-utils"
+import { findMeetingLink } from "@/lib/meeting-links"
 import { cn } from "@/lib/utils"
 
 import { UserCheckIcon } from "@/icons/user-check"
@@ -268,7 +269,9 @@ function WeekTimedEventImpl({
   const titleLines = Math.max(1, Math.floor((blockPx - PAD_PX - linePx) / linePx))
 
   const draggable = !!onTimeChange
-  const hasConference = !!layout.event.conference_url
+  // Not just `conference_url`: a forwarded Zoom or an external Teams invite
+  // only has its link in the location or the notes (see lib/meeting-links).
+  const hasConference = !!findMeetingLink(layout.event)
   // Icon budget scales with the tile's actual rendered width. A roomy tile
   // shows everything; a mid-width one keeps only the Meet icon; a narrow one
   // shows none.

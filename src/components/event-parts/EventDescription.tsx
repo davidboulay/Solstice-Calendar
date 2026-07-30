@@ -1,20 +1,24 @@
 import { useMemo } from "react"
 
 import { sanitizeEventHtml } from "@/lib/event-html"
+import { extractUrls } from "@/lib/meeting-links"
 import { cn } from "@/lib/utils"
 
 /**
  * An event's notes. Providers store the description as HTML (see
  * `lib/event-html`), so it is sanitized and rendered rather than shown as
- * markup; anything that isn't HTML stays plain text.
+ * markup; anything that isn't HTML stays plain text with its URLs linkified.
+ *
+ * `wrap-anywhere` throughout: a pasted meeting or Docs URL is one long
+ * unbreakable word, and without it the panel is pushed wider than the screen.
  */
 export function EventDescription({ description }: { description: string }) {
   const rich = useMemo(() => sanitizeEventHtml(description), [description])
 
   if (!rich) {
     return (
-      <div className="text-[13px] text-muted-foreground whitespace-pre-wrap break-words">
-        {description}
+      <div className="text-[13px] text-muted-foreground whitespace-pre-wrap wrap-anywhere">
+        {linkifyText(description)}
       </div>
     )
   }
@@ -22,7 +26,7 @@ export function EventDescription({ description }: { description: string }) {
   return (
     <div
       className={cn(
-        "text-[13px] text-muted-foreground break-words",
+        "text-[13px] text-muted-foreground wrap-anywhere",
         rich.preserveWhitespace && "whitespace-pre-wrap",
         // The sanitizer strips every class and style, so the markup carries no
         // formatting of its own — all of it comes from here.
@@ -44,7 +48,35 @@ export function EventDescription({ description }: { description: string }) {
   )
 }
 
-function openExternally(e: React.MouseEvent<HTMLDivElement>) {
+/** Plain-text notes: keep the text verbatim, make the URLs in it clickable. */
+function linkifyText(text: string): React.ReactNode {
+  const urls = extractUrls(text)
+  if (urls.length === 0) return text
+
+  const out: React.ReactNode[] = []
+  let rest = text
+  urls.forEach((url, i) => {
+    const at = rest.indexOf(url)
+    if (at < 0) return
+    if (at > 0) out.push(rest.slice(0, at))
+    out.push(
+      <a
+        key={i}
+        href={url}
+        className="underline decoration-dotted cursor-pointer hover:text-foreground"
+        onClick={openExternally}
+        onAuxClick={openExternally}
+      >
+        {url}
+      </a>,
+    )
+    rest = rest.slice(at + url.length)
+  })
+  if (rest) out.push(rest)
+  return out
+}
+
+function openExternally(e: React.MouseEvent<HTMLElement>) {
   const anchor = (e.target as HTMLElement | null)?.closest?.("a")
   const href = anchor?.getAttribute("href")
   if (!href) return

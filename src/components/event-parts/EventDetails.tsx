@@ -18,6 +18,7 @@ import {
   toInteropDate,
 } from "@/lib/event-time"
 import { eventGuests } from "@/lib/event-utils"
+import { findMeetingLink, joinLabel, locationIsJustTheLink, prettyUrl } from "@/lib/meeting-links"
 import { recurrenceToRRuleSet } from "@/lib/rrule-utils"
 import { cn } from "@/lib/utils"
 
@@ -25,7 +26,9 @@ import { BellIcon } from "@/icons/bell"
 import { CalendarIcon } from "@/icons/calendar"
 import { CloseIcon } from "@/icons/close"
 import { CopyIcon } from "@/icons/copy"
+import { NotesIcon } from "@/icons/notes"
 import { PencilIcon } from "@/icons/pencil"
+import { PlusIcon } from "@/icons/plus"
 import { RoomIcon } from "@/icons/room"
 import { TrashIcon } from "@/icons/trash"
 import { UserIcon } from "@/icons/user"
@@ -114,6 +117,10 @@ export function EventDetails({
     .join(" · ")
 
   const chipColor = solsticeCalendarColor(getCalendarColor(calendar))
+  // Only Meet/Teams meetings we created ourselves land in `conference_url`; a
+  // forwarded Zoom or an external Teams invite is a bare URL in the location or
+  // the notes, so look there too (display only — never written back).
+  const meeting = findMeetingLink(event)
 
   return (
     <div className="flex flex-col grow min-h-0">
@@ -155,37 +162,36 @@ export function EventDetails({
           )}
         </Row>
 
-        {event.location && (
+        {event.location && !locationIsJustTheLink(event.location, meeting) && (
           <Row icon={<RoomIcon className="size-4 text-muted-foreground" />} className="mt-4">
-            <div className="text-[13px] break-words">{event.location}</div>
+            <div className="text-[13px] wrap-anywhere">{event.location}</div>
           </Row>
         )}
 
-        {event.conference_url && (
+        {meeting && (
           <Row icon={<VideoIcon className="size-4 text-muted-foreground" />} className="mt-4">
             <div className="flex items-center gap-1.5">
               <Button
                 className="grow uppercase tracking-[0.06em] text-xs font-semibold"
                 onClick={() =>
-                  void import("@tauri-apps/plugin-opener").then((m) =>
-                    m.openUrl(event.conference_url!),
-                  )
+                  void import("@tauri-apps/plugin-opener").then((m) => m.openUrl(meeting.url))
                 }
               >
-                {meetLabel(event.conference_url)}
+                {joinLabel(meeting)}
               </Button>
               <ActionButton
                 label="Copy link"
                 onClick={() => {
-                  void navigator.clipboard.writeText(event.conference_url!)
+                  void navigator.clipboard.writeText(meeting.url)
                   toast.success("Link copied")
                 }}
               >
                 <CopyIcon className="size-4" />
               </ActionButton>
             </div>
-            <div className="text-[11px] text-muted-foreground truncate mt-1">
-              {event.conference_url.replace(/^https?:\/\//, "")}
+            {/* One line, ellipsised: these URLs run to 200+ characters. */}
+            <div className="text-[11px] text-muted-foreground truncate mt-1" title={meeting.url}>
+              {prettyUrl(meeting.url)}
             </div>
           </Row>
         )}
@@ -213,11 +219,14 @@ export function EventDetails({
               ))}
             </div>
             {onEdit && (
+              // Reads as a hyperlink, not as another line of guest metadata:
+              // same weight as the section headings, underlined, with a +.
               <button
                 type="button"
                 onClick={onEdit}
-                className="mt-2 text-[13px] text-muted-foreground hover:text-foreground cursor-pointer"
+                className="mt-2.5 flex items-center gap-1 text-[13px] font-medium text-foreground underline decoration-divider decoration-1 underline-offset-[3px] hover:decoration-foreground cursor-pointer"
               >
+                <PlusIcon className="size-3" />
                 Add participant
               </button>
             )}
@@ -225,7 +234,10 @@ export function EventDetails({
         )}
 
         {event.description && (
-          <Row icon={null} className="mt-4">
+          // Titled and given its own icon in the rail: unlabelled muted text
+          // directly under "Add participant" read as part of the guest block.
+          <Row icon={<NotesIcon className="size-4 text-muted-foreground" />} className="mt-5">
+            <div className="text-[13px] font-semibold mb-1">Notes</div>
             <EventDescription description={event.description} />
           </Row>
         )}
@@ -361,15 +373,6 @@ function initials(nameOrEmail: string): string {
   const parts = base.split(/[\s._-]+/).filter(Boolean)
   if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase()
   return base.slice(0, 2).toUpperCase()
-}
-
-function meetLabel(url: string): string {
-  try {
-    if (new URL(url).hostname.includes("meet.google.com")) return "Join with Google Meet"
-  } catch {
-    // fall through
-  }
-  return "Join meeting"
 }
 
 function reminderLabel(minutes: number): string {

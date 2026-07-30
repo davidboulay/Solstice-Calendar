@@ -13,6 +13,7 @@
  * tags with a regex — a regex sanitizer is defeated by things like
  * `<scr<script>ipt>`, and the parser has already resolved all of that.
  */
+import { extractUrls } from "./meeting-links"
 
 /** Elements kept as-is. Everything else is unwrapped or dropped (see below). */
 const ALLOWED_TAGS = new Set([
@@ -143,6 +144,7 @@ export function sanitizeEventHtml(raw: string): EventHtml | null {
   if (!body) return null
 
   clean(body)
+  linkifyTextNodes(body)
 
   // Nothing left worth showing (e.g. the whole thing was a tracking pixel).
   if (!body.textContent?.trim() && !body.querySelector("hr,br,table")) return null
@@ -184,6 +186,44 @@ function clean(root: Element) {
     // An <a> whose href we just rejected is no longer a link; keep the text.
     if (tag === "A" && !el.getAttribute("href")) unwrap(el)
   }
+}
+
+/**
+ * Turn bare URLs into links. Senders paste a Zoom or Teams URL as text far more
+ * often than they wrap it in an `<a>`, and an unclickable line of URL in your
+ * notes is useless. Runs after `clean`, so it only ever sees sanitized markup,
+ * and skips text already inside an `<a>` (no nested links).
+ */
+function linkifyTextNodes(root: Element) {
+  const doc = root.ownerDocument
+  const walk = (node: Node) => {
+    for (const child of [...node.childNodes]) {
+      if (child.nodeType === 1) {
+        if ((child as Element).tagName.toUpperCase() !== "A") walk(child)
+        continue
+      }
+      if (child.nodeType !== 3) continue
+      const text = child.nodeValue ?? ""
+      const urls = extractUrls(text)
+      if (urls.length === 0) continue
+
+      const frag = doc.createDocumentFragment()
+      let rest = text
+      for (const url of urls) {
+        const at = rest.indexOf(url)
+        if (at < 0) continue
+        if (at > 0) frag.appendChild(doc.createTextNode(rest.slice(0, at)))
+        const a = doc.createElement("a")
+        a.setAttribute("href", url)
+        a.textContent = url
+        frag.appendChild(a)
+        rest = rest.slice(at + url.length)
+      }
+      if (rest) frag.appendChild(doc.createTextNode(rest))
+      child.parentNode?.replaceChild(frag, child)
+    }
+  }
+  walk(root)
 }
 
 /** Replace an element with its children, keeping the text intact. */

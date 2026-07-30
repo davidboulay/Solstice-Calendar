@@ -23,6 +23,7 @@ import { setEventAnchor } from "@/lib/event-anchor"
 import { formatShortDate, formatTime, isAllDay } from "@/lib/event-time"
 import { toRpcEventTime } from "@/lib/event-time/rpc"
 import { isEventReadonly } from "@/lib/event-utils"
+import { findMeetingLink, joinLabel } from "@/lib/meeting-links"
 
 type EventContextMenuProps = {
   event: CalendarEvent
@@ -45,6 +46,8 @@ export function EventContextMenu({
 
   const canWrite = !isEventReadonly(event, calendars)
   const hasInvitees = event.attendees.length > 0
+  // Also matches a Zoom/Teams link that only exists in the location or notes.
+  const meeting = findMeetingLink(event)
 
   const openEditor = () => {
     setTimeout(() => {
@@ -100,9 +103,9 @@ export function EventContextMenu({
         <ContextMenuContent>
           <ContextMenuItem onClick={openEditor}>Edit event</ContextMenuItem>
 
-          {event.conference_url && (
-            <ContextMenuItem onClick={() => void openUrl(event.conference_url!)}>
-              Join video call
+          {meeting && (
+            <ContextMenuItem onClick={() => void openUrl(meeting.url)}>
+              {joinLabel(meeting)}
             </ContextMenuItem>
           )}
 
