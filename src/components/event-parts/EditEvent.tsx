@@ -244,28 +244,36 @@ export const EditEvent = ({
   const doRsvp = async (response: ResponseStatus, _scope: "instance" | "all") => {
     if (!dirtyEvent) return
 
-    // Optimistically reflect the new response on this event so the grid updates
-    // immediately instead of after the next sync pull (the RSVP itself goes to
-    // the server in the background).
+    // Optimistically reflect the new response so the UI updates immediately
+    // instead of after the next sync pull (the RSVP itself goes to the server in
+    // the background).
     const selfEmails = calendarSelfEmails(
       calendars.find((c) => c.slug === dirtyEvent.calendar_slug),
     )
-    if (selfEmails.length > 0) {
+    const withSelfResponse = (e: CalendarEvent, status: ResponseStatus): CalendarEvent => ({
+      ...e,
+      attendees: e.attendees.map((a) =>
+        selfEmails.includes(a.email.toLowerCase()) ? { ...a, response_status: status } : a,
+      ),
+    })
+    // Patch the grid AND this panel's own copy: the guest list, its
+    // "1 yes · 2 no" summary and the ✓/✕ notches all read the event's attendee
+    // list, so patching only the shared list left the open panel showing the
+    // previous answer until a reload.
+    const applyLocally = (status: ResponseStatus) => {
+      if (selfEmails.length === 0) return
       setCalendarEvents((prev) =>
-        prev.map((e) =>
-          eventKey(e) === eventKey(dirtyEvent)
-            ? {
-                ...e,
-                attendees: e.attendees.map((a) =>
-                  selfEmails.includes(a.email.toLowerCase())
-                    ? { ...a, response_status: response }
-                    : a,
-                ),
-              }
-            : e,
-        ),
+        prev.map((e) => (eventKey(e) === eventKey(dirtyEvent) ? withSelfResponse(e, status) : e)),
       )
+      setDirtyEvent((prev) => (prev ? withSelfResponse(prev, status) : prev))
+      // Mirrored into the baseline too (as the master-recurrence fetch does):
+      // an RSVP is not an edit, and a diff here would make the save-on-close
+      // path push the whole event again.
+      if (originalEventRef.current) {
+        originalEventRef.current = withSelfResponse(originalEventRef.current, status)
+      }
     }
+    applyLocally(response)
     // Color the RSVP buttons immediately; leave the editor open so the change
     // is visible (no auto-close).
     setRsvpOverride(response)
@@ -274,7 +282,10 @@ export const EditEvent = ({
       await rsvpActiveSource(dirtyEvent.calendar_slug, dirtyEvent.id, response)
       void syncCalendars([dirtyEvent.calendar_slug])
     } catch (err) {
+      // Put the previous answer back everywhere, not just on the buttons — a
+      // failed RSVP used to keep showing as though it had gone through.
       setRsvpOverride(null)
+      if (baseResponseStatus) applyLocally(baseResponseStatus)
       const message = err instanceof Error ? err.message : String(err)
       toast.error("Failed to respond to invite", { description: message })
       console.error("rsvp failed:", err)

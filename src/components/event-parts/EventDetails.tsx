@@ -31,6 +31,7 @@ import { TrashIcon } from "@/icons/trash"
 import { UserIcon } from "@/icons/user"
 import { VideoIcon } from "@/icons/video"
 
+import { EventDescription } from "./EventDescription"
 import { RsvpBar } from "./inputs/RsvpBar"
 
 /**
@@ -225,9 +226,7 @@ export function EventDetails({
 
         {event.description && (
           <Row icon={null} className="mt-4">
-            <div className="text-[13px] text-muted-foreground whitespace-pre-wrap break-words">
-              {event.description}
-            </div>
+            <EventDescription description={event.description} />
           </Row>
         )}
 
