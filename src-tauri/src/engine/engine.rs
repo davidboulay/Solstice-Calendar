@@ -887,7 +887,13 @@ impl Engine {
                     .patch_event(
                         &cal.remote_id,
                         &input.id,
-                        &write::google_patch_body(&create_like, input.clear_recurrence),
+                        &write::google_patch_body(
+                            &create_like,
+                            write::PatchClears {
+                                recurrence: input.clear_recurrence,
+                                conference: input.clear_conference,
+                            },
+                        ),
                     )
                     .await?;
                 let is_recurring = updated

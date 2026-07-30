@@ -65,6 +65,16 @@ pub fn google_event_body(input: &CreateEventInput) -> Value {
     body
 }
 
+/// Removals a patch must state outright, because `events.patch` reads an
+/// omitted field as "leave it alone" and an absent value as no instruction.
+#[derive(Default, Clone, Copy)]
+pub struct PatchClears {
+    /// Turn a repeating series back into a single event.
+    pub recurrence: bool,
+    /// Drop a pasted conference link.
+    pub conference: bool,
+}
+
 /// A Google `events.patch` body.
 ///
 /// `events.patch` is a *partial* update: a field the body omits is left
@@ -78,11 +88,11 @@ pub fn google_event_body(input: &CreateEventInput) -> Value {
 /// single occurrence of a series, and a stray `null` there would silently
 /// flatten the whole series. Removing the repeat is therefore an explicit
 /// request — `clear_recurrence` — not an absence.
-pub fn google_patch_body(input: &CreateEventInput, clear_recurrence: bool) -> Value {
+pub fn google_patch_body(input: &CreateEventInput, clears: PatchClears) -> Value {
     let mut body = google_event_body(input);
 
     // null (not []) is what turns a master back into a single event.
-    if clear_recurrence {
+    if clears.recurrence {
         body["recurrence"] = Value::Null;
     }
 
@@ -104,14 +114,21 @@ pub fn google_patch_body(input: &CreateEventInput, clear_recurrence: bool) -> Va
     }
     // Dropping the conference: null clears the Meet conference (needs
     // conferenceDataVersion=1, which patch_event sends).
-    //
-    // We deliberately do NOT touch extendedProperties here. Values in that map
-    // must be strings — a null there is rejected with 400 "Required" — and our
-    // mapper never reads it back anyway (conference_url comes from hangoutLink
-    // / conferenceData.entryPoints), so clearing it would buy nothing.
     if input.conference_url.is_none() && !input.create_google_meet {
         body["conferenceData"] = Value::Null;
-        body.as_object_mut().map(|o| o.remove("extendedProperties"));
+        // The pasted-link property has to be cleared too, now that map_event
+        // reads it back — leaving it would resurrect a removed link on the next
+        // sync. "" rather than a null: values in that map must be strings, and a
+        // null there is a bare 400 "Required".
+        //
+        // Only on an actual removal, though. Most events never had a link, and
+        // patching this map on all of them risks other apps' private properties
+        // — Google doesn't say whether the map merges or replaces.
+        if clears.conference {
+            body["extendedProperties"] = json!({ "private": { "conference": "" } });
+        } else {
+            body.as_object_mut().map(|o| o.remove("extendedProperties"));
+        }
     }
     body
 }
@@ -337,7 +354,7 @@ mod tests {
         i.create_google_meet = false;
 
         let insert = google_event_body(&i);
-        let patch = google_patch_body(&i, false);
+        let patch = google_patch_body(&i, PatchClears::default());
 
         // insert omits them (nothing to clear on a brand-new event)…
         assert!(insert.get("attendees").is_none());
@@ -347,8 +364,8 @@ mod tests {
         assert_eq!(patch["description"], "");
         assert_eq!(patch["location"], "");
         assert!(patch["conferenceData"].is_null());
-        // extendedProperties must not appear: a null value in that map is a
-        // 400 "Required", and nothing reads it back.
+        // This event never had a pasted link, so its private properties are
+        // left alone — see PatchClears::conference.
         assert!(patch.get("extendedProperties").is_none());
         assert_eq!(patch["reminders"]["overrides"], serde_json::json!([]));
         // Title/time still ride along.
@@ -361,7 +378,7 @@ mod tests {
     fn patch_body_keeps_existing_conference() {
         let mut i = input();
         i.conference_url = Some("https://meet.google.com/abc-defg-hij".into());
-        let patch = google_patch_body(&i, false);
+        let patch = google_patch_body(&i, PatchClears::default());
         assert!(patch.get("conferenceData").is_none_or(|v| !v.is_null()));
         assert_eq!(
             patch["extendedProperties"]["private"]["conference"],
@@ -371,8 +388,24 @@ mod tests {
         let mut i2 = input();
         i2.conference_url = None;
         i2.create_google_meet = true;
-        let patch2 = google_patch_body(&i2, false);
+        let patch2 = google_patch_body(&i2, PatchClears::default());
         assert!(patch2["conferenceData"]["createRequest"].is_object());
+    }
+
+    /// Removing a pasted link must clear the property the mapper now reads,
+    /// or the next sync brings the removed link back.
+    #[test]
+    fn patch_body_clears_a_removed_pasted_link() {
+        let mut i = input();
+        i.conference_url = None;
+        i.create_google_meet = false;
+        // Nothing is written without the explicit clear…
+        let untouched = google_patch_body(&i, PatchClears::default());
+        assert!(untouched.get("extendedProperties").is_none());
+        // …and with it, "" not null: values in that map must be strings.
+        let patch = google_patch_body(&i, PatchClears { conference: true, ..Default::default() });
+        assert!(patch["conferenceData"].is_null());
+        assert_eq!(patch["extendedProperties"]["private"]["conference"], "");
     }
 
     /// A recurring series must never be flattened by a stray null: editing one
@@ -380,7 +413,7 @@ mod tests {
     #[test]
     fn patch_body_never_nulls_recurrence() {
         let i = input(); // recurrence: None
-        let patch = google_patch_body(&i, false);
+        let patch = google_patch_body(&i, PatchClears::default());
         assert!(patch.get("recurrence").is_none());
     }
 
@@ -390,7 +423,7 @@ mod tests {
     #[test]
     fn patch_body_clears_recurrence_when_asked() {
         let i = input(); // recurrence: None — the rule lives on the master
-        let patch = google_patch_body(&i, true);
+        let patch = google_patch_body(&i, PatchClears { recurrence: true, ..Default::default() });
         assert!(patch["recurrence"].is_null());
         // Nothing else about the event is disturbed by the flattening.
         assert_eq!(patch["summary"], "Sync, w/ team");
@@ -406,8 +439,8 @@ mod tests {
             rrule: "FREQ=WEEKLY;BYDAY=TH".into(),
             exdates: vec![],
         });
-        assert!(google_patch_body(&i, false)["recurrence"].is_array());
-        assert!(google_patch_body(&i, true)["recurrence"].is_null());
+        assert!(google_patch_body(&i, PatchClears::default())["recurrence"].is_array());
+        assert!(google_patch_body(&i, PatchClears { recurrence: true, ..Default::default() })["recurrence"].is_null());
     }
 
     fn input() -> CreateEventInput {

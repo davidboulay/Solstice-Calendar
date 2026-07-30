@@ -152,7 +152,18 @@ new_calendar_slug: string | null; summary: string; description: string | null; l
  * no rule of its own and sending `recurrence: null` would flatten the
  * whole series behind the user's back. So the intent is explicit.
  */
-clear_recurrence?: boolean; reminders: number[]; attendees: EventAttendee[]; 
+clear_recurrence?: boolean; 
+/**
+ * The user removed a pasted conference link (as opposed to this event
+ * simply never having had one).
+ * 
+ * Only then is `extendedProperties.private.conference` written back as "".
+ * Doing it on every save would mean patching that map on almost every
+ * event, and Google doesn't document whether a patch merges the map or
+ * replaces it — so it could quietly drop private properties other apps
+ * (Zoom, Asana, Calendly add-ons) keep on the same event.
+ */
+clear_conference?: boolean; reminders: number[]; attendees: EventAttendee[]; 
 /**
  * Conference/video-call URL to persist on the event.
  */

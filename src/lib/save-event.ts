@@ -34,6 +34,9 @@ export async function updateAndSyncEvent(
       // Explicit, because a missing `recurrence` also describes an ordinary
       // single-occurrence edit — see the engine's google_patch_body.
       clear_recurrence: !!opts?.clearRecurrence,
+      // A removal, not merely "this event has no link": the engine only writes
+      // the pasted-link property back when a link is actually being taken away.
+      clear_conference: !!original.conference_url && !current.conference_url,
       reminders: current.reminders,
       attendees: current.attendees,
       conference_url: current.conference_url,

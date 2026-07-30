@@ -297,11 +297,27 @@ pub fn map_event(e: &Value, cal: &CalendarId, default_reminders: &[i32]) -> Opti
             }
         });
     let all_day = e["start"].get("date").is_some();
-    let conference_url = e["hangoutLink"].as_str().or_else(|| {
-        e["conferenceData"]["entryPoints"]
-            .as_array()
-            .and_then(|pts| pts.iter().find_map(|p| p["uri"].as_str()))
-    });
+    // Where a join link can live, in order of authority:
+    //  1. hangoutLink — a Meet on this event.
+    //  2. conferenceData.entryPoints — a conference added by Google or an
+    //     add-on. Prefer the "video" entry point: the list also carries phone
+    //     bridges and SIP addresses, and taking the first one handed the UI a
+    //     `tel:` number as the meeting link.
+    //  3. extendedProperties.private.conference — a link the user pasted in,
+    //     which is where our own writer puts it. Read back last, and only when
+    //     non-empty (clearing one stores "" rather than a null, which Google
+    //     rejects in that map).
+    let conference_url = e["hangoutLink"]
+        .as_str()
+        .or_else(|| {
+            let pts = e["conferenceData"]["entryPoints"].as_array()?;
+            pts.iter()
+                .find(|p| p["entryPointType"].as_str() == Some("video"))
+                .or_else(|| pts.first())
+                .and_then(|p| p["uri"].as_str())
+        })
+        .or_else(|| e["extendedProperties"]["private"]["conference"].as_str())
+        .filter(|u| !u.is_empty());
     let organizer = e.get("organizer").filter(|o| o.get("email").is_some()).map(|o| {
         serde_json::json!({
             "name": o["displayName"].as_str(),
@@ -423,6 +439,68 @@ mod tests {
         assert_eq!(r.status, EventStatus::Cancelled);
         assert_eq!(r.uid, "series@google.com");
         assert_eq!(r.recurrence_id.as_deref(), Some("2026-06-10T09:00:00Z"));
+    }
+
+    /// A link the user pasted round-trips: our writer stores it under
+    /// extendedProperties, so the mapper has to read it back — it didn't, and
+    /// the link disappeared from the app on the next sync while sitting safely
+    /// on Google.
+    #[test]
+    fn reads_back_a_pasted_conference_link() {
+        let e = json!({
+            "id": "p1", "iCalUID": "p1@google.com", "status": "confirmed",
+            "start": { "dateTime": "2026-06-10T09:00:00Z" },
+            "end": { "dateTime": "2026-06-10T10:00:00Z" },
+            "extendedProperties": { "private": { "conference": "https://us06web.zoom.us/j/123" } }
+        });
+        let r = map_event(&e, &cal(), &[]).unwrap();
+        assert_eq!(r.payload["conference_url"], "https://us06web.zoom.us/j/123");
+    }
+
+    /// Clearing one stores "" (a null is rejected in that map), which must read
+    /// back as "no link" rather than as an empty-string link.
+    #[test]
+    fn cleared_pasted_link_reads_as_none() {
+        let e = json!({
+            "id": "p2", "iCalUID": "p2@google.com", "status": "confirmed",
+            "start": { "dateTime": "2026-06-10T09:00:00Z" },
+            "end": { "dateTime": "2026-06-10T10:00:00Z" },
+            "extendedProperties": { "private": { "conference": "" } }
+        });
+        let r = map_event(&e, &cal(), &[]).unwrap();
+        assert!(r.payload["conference_url"].is_null());
+    }
+
+    /// A real Meet wins over a stale pasted value.
+    #[test]
+    fn hangout_link_beats_the_pasted_property() {
+        let e = json!({
+            "id": "p3", "iCalUID": "p3@google.com", "status": "confirmed",
+            "start": { "dateTime": "2026-06-10T09:00:00Z" },
+            "end": { "dateTime": "2026-06-10T10:00:00Z" },
+            "hangoutLink": "https://meet.google.com/abc-defg-hij",
+            "extendedProperties": { "private": { "conference": "https://us06web.zoom.us/j/1" } }
+        });
+        let r = map_event(&e, &cal(), &[]).unwrap();
+        assert_eq!(r.payload["conference_url"], "https://meet.google.com/abc-defg-hij");
+    }
+
+    /// entryPoints also lists phone bridges; the video one is the meeting link.
+    /// Taking the first entry handed the UI a `tel:` number to "join".
+    #[test]
+    fn prefers_the_video_entry_point() {
+        let e = json!({
+            "id": "p4", "iCalUID": "p4@google.com", "status": "confirmed",
+            "start": { "dateTime": "2026-06-10T09:00:00Z" },
+            "end": { "dateTime": "2026-06-10T10:00:00Z" },
+            "conferenceData": { "entryPoints": [
+                { "entryPointType": "phone", "uri": "tel:+33-1-23-45-67-89" },
+                { "entryPointType": "video", "uri": "https://zoom.us/j/999" },
+                { "entryPointType": "sip", "uri": "sip:999@zoomcrc.com" }
+            ]}
+        });
+        let r = map_event(&e, &cal(), &[]).unwrap();
+        assert_eq!(r.payload["conference_url"], "https://zoom.us/j/999");
     }
 
     #[test]

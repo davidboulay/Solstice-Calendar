@@ -140,6 +140,16 @@ pub struct UpdateEventInput {
     /// whole series behind the user's back. So the intent is explicit.
     #[serde(default)]
     pub clear_recurrence: bool,
+    /// The user removed a pasted conference link (as opposed to this event
+    /// simply never having had one).
+    ///
+    /// Only then is `extendedProperties.private.conference` written back as "".
+    /// Doing it on every save would mean patching that map on almost every
+    /// event, and Google doesn't document whether a patch merges the map or
+    /// replaces it — so it could quietly drop private properties other apps
+    /// (Zoom, Asana, Calendly add-ons) keep on the same event.
+    #[serde(default)]
+    pub clear_conference: bool,
     pub reminders: Vec<i32>,
     pub attendees: Vec<EventAttendee>,
     /// Conference/video-call URL to persist on the event.
