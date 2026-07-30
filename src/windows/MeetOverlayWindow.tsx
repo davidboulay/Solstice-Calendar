@@ -4,6 +4,9 @@ import { useEffect } from "react"
 
 import { GoogleMeetIcon } from "@/icons/google-meet"
 
+/** Hard cap on how long the overlay may hold the screen. */
+const MAX_ON_SCREEN_MS = 10 * 60 * 1000
+
 function formatClock(ms: number, twelveHour: boolean): string {
   const d = new Date(ms)
   let h = d.getHours()
@@ -42,6 +45,22 @@ export function MeetOverlayWindow() {
     return () => window.removeEventListener("keydown", onKey)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url])
+
+  // Self-dismiss. This window is fullscreen, always-on-top and undecorated, so
+  // a "meeting starting" nag that waits forever for a keypress takes the whole
+  // screen hostage when nobody is at the machine. Go away once the meeting is
+  // clearly underway: at its end time, or MAX_ON_SCREEN_MS after it started,
+  // whichever comes first.
+  useEffect(() => {
+    const startedAt = Number.isFinite(startMs) ? startMs : Date.now()
+    const endsAt = Number.isFinite(endMs) ? endMs : startedAt + MAX_ON_SCREEN_MS
+    const deadline = Math.min(endsAt, startedAt + MAX_ON_SCREEN_MS)
+    // Already past the deadline (e.g. the machine was asleep): close at once.
+    const delay = Math.max(0, deadline - Date.now())
+    const id = setTimeout(close, delay)
+    return () => clearTimeout(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startMs, endMs])
 
   const hasTimes = Number.isFinite(startMs) && Number.isFinite(endMs)
   const durationMin = hasTimes ? Math.max(0, Math.round((endMs - startMs) / 60000)) : 0
