@@ -374,9 +374,11 @@ export const EditEvent = ({
   }
 
   return (
-    <div className="px-2 pt-2 pb-2 flex flex-col grow">
+    // min-h-0 so EventInfo's field area can shrink below its content height and
+    // actually scroll; the padding now lives on that scroll area.
+    <div className="flex flex-col grow min-h-0">
       {/* Delete lives in the right-click menu + the Delete/Backspace shortcut. */}
-      {children && <div className="flex justify-end px-1 pb-1">{children}</div>}
+      {children && <div className="flex justify-end px-3 pt-2">{children}</div>}
 
       <EventInfo
         readonly={isReadonly}

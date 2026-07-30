@@ -34,7 +34,7 @@ import { UserIcon } from "@/icons/user"
 import { VideoIcon } from "@/icons/video"
 
 import { EventDescription } from "./EventDescription"
-import { RsvpBar } from "./inputs/RsvpBar"
+import { RsvpFooter } from "./inputs/RsvpFooter"
 
 /**
  * The composed read view of an event (design handoff §5): an action row, an
@@ -123,7 +123,7 @@ export function EventDetails({
 
   return (
     <div className="flex flex-col grow min-h-0">
-      <div className="overflow-y-auto px-4 pb-3">
+      <div className="overflow-y-auto min-h-0 px-4 pb-3">
         {/* Action row */}
         <div className="flex justify-end gap-1 pt-2 pb-1 -mr-2">
           {onEdit && (
@@ -253,14 +253,9 @@ export function EventDetails({
         </Row>
       </div>
 
-      {/* RSVP footer, pinned */}
+      {/* RSVP footer, pinned — same component the edit form uses. */}
       {onRsvp && (
-        <div className="shrink-0 flex items-center justify-between border-t border-divider bg-surface-toolbar px-4">
-          <span className="text-[13px] text-muted-foreground">
-            {isPendingInvite ? "Going?" : "My response"}
-          </span>
-          <RsvpBar status={userResponseStatus} onRsvp={onRsvp} />
-        </div>
+        <RsvpFooter status={userResponseStatus} isPendingInvite={isPendingInvite} onRsvp={onRsvp} />
       )}
     </div>
   )

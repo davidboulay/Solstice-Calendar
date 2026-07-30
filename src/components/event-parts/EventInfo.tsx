@@ -25,7 +25,7 @@ import { CloseIcon } from "@/icons/close"
 import { RoomIcon } from "@/icons/room"
 
 import { NotesInput } from "./inputs/NotesInput"
-import { RsvpBar } from "./inputs/RsvpBar"
+import { RsvpFooter } from "./inputs/RsvpFooter"
 
 // Full-bleed, subtle section separator (matches the clean sectioning in the
 // Fantastical reference — a hairline rather than a heavy rule).
@@ -164,163 +164,162 @@ export function EventInfo({
     : undefined
 
   return (
-    <div className="flex flex-col gap-1 grow">
-      <div className="flex min-h-control-height items-center">
-        <Textarea
-          ref={summaryRef}
-          placeholder="Event Title"
-          value={summary ?? ""}
-          className={cn(
-            "text-base font-medium",
-            readonly && "hover:border-transparent! focus:bg-transparent!",
-          )}
-          readOnly={readonly}
-          onChange={(e) => onChangeSummary(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault()
-              onClose?.()
-            }
-          }}
-        />
-      </div>
+    // Two parts: a scrolling field area and a pinned response bar. The form
+    // used to be one tall block with no scroll container anywhere in the panel,
+    // so on a long event (several guests, a repeat rule, notes) everything past
+    // the popover's max height was simply unreachable.
+    <div className="flex flex-col grow min-h-0">
+      <div className="flex flex-col gap-1 grow min-h-0 overflow-y-auto p-2">
+        <div className="flex min-h-control-height items-center">
+          <Textarea
+            ref={summaryRef}
+            placeholder="Event Title"
+            value={summary ?? ""}
+            className={cn(
+              "text-base font-medium",
+              readonly && "hover:border-transparent! focus:bg-transparent!",
+            )}
+            readOnly={readonly}
+            onChange={(e) => onChangeSummary(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault()
+                onClose?.()
+              }
+            }}
+          />
+        </div>
 
-      <div className="flex flex-col gap-1">
-        {/* A booked room *is* the location, so it replaces the free-text field
+        <div className="flex flex-col gap-1">
+          {/* A booked room *is* the location, so it replaces the free-text field
             (Google sets `location` to the room name — showing both is
             redundant). Rooms show as rows; a declined room (double-booked) is
             struck through and removable when editable. With no room, the normal
             location field shows (and still offers room search). */}
-        {rooms.length === 0 ? (
-          <LocationInput
-            value={location}
-            onChange={onLocationChange}
-            onClose={onClose}
-            readOnly={readonly}
-            roomOptions={readonly ? undefined : roomOptions}
-            onSelectRoom={readonly ? undefined : handleSelectRoom}
-          />
-        ) : (
-          <>
-            {rooms.map((room) => {
-              const declined = room.response_status === "declined"
-              return (
-                <div
-                  key={room.email}
-                  className="group flex items-center gap-2 pl-2 text-sm min-h-control-height"
-                  title={declined ? "Room unavailable (double-booked)" : undefined}
-                >
-                  <RoomIcon
-                    className={cn(
-                      "size-4 shrink-0",
-                      declined ? "text-destructive" : "text-muted-foreground",
-                    )}
-                  />
-                  <span
-                    className={cn(
-                      "min-w-0 grow truncate",
-                      declined ? "text-muted-foreground line-through" : "text-foreground",
-                    )}
-                  >
-                    {room.name ?? room.email}
-                  </span>
-                  {handleRemoveRoom && (
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveRoom(room.email)}
-                      aria-label="Remove room"
-                      className="shrink-0 grid place-content-center rounded-xs p-0.5 text-muted-foreground opacity-0 transition-colors group-hover:opacity-100 hover:text-foreground"
-                    >
-                      <CloseIcon className="size-3.5" />
-                    </button>
-                  )}
-                </div>
-              )
-            })}
-            {!readonly && (
-              <LocationInput
-                searchOnly
-                value=""
-                onChange={onLocationChange}
-                onClose={onClose}
-                roomOptions={roomOptions}
-                onSelectRoom={handleSelectRoom}
-              />
-            )}
-          </>
-        )}
-
-        <DateTimeSelect
-          start={start}
-          end={end}
-          showTime={showTime}
-          readOnly={readonly}
-          onChange={onChangeDateTime}
-        />
-        <AllDayCheckbox checked={allDay} onCheckedChange={onAllDayChange} readOnly={readonly} />
-
-        {!allDay && <ExtraTimezoneTimes start={start} end={end} />}
-
-        <RepeatSelect value={recurrence} onChange={onRecurrenceChange} readOnly={readonly} />
-
-        {readonly
-          ? conferenceUrl && <ConferenceLink url={conferenceUrl} />
-          : onConferenceUrlChange && (
-              <ConferenceInput
-                value={conferenceUrl}
-                onChange={onConferenceUrlChange}
-                onClose={onClose}
-                readOnly={readonly}
-                createGoogleMeet={createGoogleMeet}
-                onCreateGoogleMeetChange={onCreateGoogleMeetChange}
-                canCreateMeet={canCreateMeet}
-                meetingKind={meetingProviderFor(calendar?.provider) === "teams" ? "teams" : "meet"}
-              />
-            )}
-
-        {(!!guests.length || !readonly) && (
-          <>
-            {!!guests.length && <Divider />}
-
-            <AttendeesDisplay
-              organizer={organizer}
-              attendees={guests}
+          {rooms.length === 0 ? (
+            <LocationInput
+              value={location}
+              onChange={onLocationChange}
+              onClose={onClose}
               readOnly={readonly}
-              onAttendeesChange={handleGuestsChange}
+              roomOptions={readonly ? undefined : roomOptions}
+              onSelectRoom={readonly ? undefined : handleSelectRoom}
             />
+          ) : (
+            <>
+              {rooms.map((room) => {
+                const declined = room.response_status === "declined"
+                return (
+                  <div
+                    key={room.email}
+                    className="group flex items-center gap-2 pl-2 text-sm min-h-control-height"
+                    title={declined ? "Room unavailable (double-booked)" : undefined}
+                  >
+                    <RoomIcon
+                      className={cn(
+                        "size-4 shrink-0",
+                        declined ? "text-destructive" : "text-muted-foreground",
+                      )}
+                    />
+                    <span
+                      className={cn(
+                        "min-w-0 grow truncate",
+                        declined ? "text-muted-foreground line-through" : "text-foreground",
+                      )}
+                    >
+                      {room.name ?? room.email}
+                    </span>
+                    {handleRemoveRoom && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveRoom(room.email)}
+                        aria-label="Remove room"
+                        className="shrink-0 grid place-content-center rounded-xs p-0.5 text-muted-foreground opacity-0 transition-colors group-hover:opacity-100 hover:text-foreground"
+                      >
+                        <CloseIcon className="size-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )
+              })}
+              {!readonly && (
+                <LocationInput
+                  searchOnly
+                  value=""
+                  onChange={onLocationChange}
+                  onClose={onClose}
+                  roomOptions={roomOptions}
+                  onSelectRoom={handleSelectRoom}
+                />
+              )}
+            </>
+          )}
 
-            {!!guests.length && <Divider />}
-          </>
-        )}
-
-        {!calendar?.read_only && (
-          <ReminderSelect
-            reminders={reminders ?? []}
-            onSelect={onReminderAdd}
-            onRemove={onReminderRemove}
+          <DateTimeSelect
+            start={start}
+            end={end}
+            showTime={showTime}
+            readOnly={readonly}
+            onChange={onChangeDateTime}
           />
-        )}
+          <AllDayCheckbox checked={allDay} onCheckedChange={onAllDayChange} readOnly={readonly} />
 
-        <CalendarSelect
-          calendar={calendar}
-          onChange={onCalendarChange}
-          readOnly={calendarReadonly ?? readonly}
-        />
+          {!allDay && <ExtraTimezoneTimes start={start} end={end} />}
 
-        <NotesInput value={description} onChange={onDescriptionChange} readOnly={readonly} />
+          <RepeatSelect value={recurrence} onChange={onRecurrenceChange} readOnly={readonly} />
+
+          {readonly
+            ? conferenceUrl && <ConferenceLink url={conferenceUrl} />
+            : onConferenceUrlChange && (
+                <ConferenceInput
+                  value={conferenceUrl}
+                  onChange={onConferenceUrlChange}
+                  onClose={onClose}
+                  readOnly={readonly}
+                  createGoogleMeet={createGoogleMeet}
+                  onCreateGoogleMeetChange={onCreateGoogleMeetChange}
+                  canCreateMeet={canCreateMeet}
+                  meetingKind={
+                    meetingProviderFor(calendar?.provider) === "teams" ? "teams" : "meet"
+                  }
+                />
+              )}
+
+          {(!!guests.length || !readonly) && (
+            <>
+              {!!guests.length && <Divider />}
+
+              <AttendeesDisplay
+                organizer={organizer}
+                attendees={guests}
+                readOnly={readonly}
+                onAttendeesChange={handleGuestsChange}
+              />
+
+              {!!guests.length && <Divider />}
+            </>
+          )}
+
+          {!calendar?.read_only && (
+            <ReminderSelect
+              reminders={reminders ?? []}
+              onSelect={onReminderAdd}
+              onRemove={onReminderRemove}
+            />
+          )}
+
+          <CalendarSelect
+            calendar={calendar}
+            onChange={onCalendarChange}
+            readOnly={calendarReadonly ?? readonly}
+          />
+
+          <NotesInput value={description} onChange={onDescriptionChange} readOnly={readonly} />
+        </div>
       </div>
 
       {onRsvp && (
-        // Full-width footer pinned to the very bottom of the popover (mt-auto
-        // fills any slack, sticky keeps it in view when the body scrolls) so you
-        // never scroll to see / change your response, and its tint runs edge to
-        // edge to the bottom.
-        <div className="sticky bottom-0 mt-auto border-t border-divider/70 bg-background px-3 pb-2 pt-1.5">
-          <div className="pb-1 text-xs font-medium text-muted-foreground">
-            {isPendingInvite ? "Going?" : "My response"}
-          </div>
-          <RsvpBar status={userResponseStatus} onRsvp={onRsvp} />
-        </div>
+        <RsvpFooter status={userResponseStatus} isPendingInvite={isPendingInvite} onRsvp={onRsvp} />
       )}
     </div>
   )

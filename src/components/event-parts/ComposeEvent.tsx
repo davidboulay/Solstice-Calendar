@@ -164,7 +164,7 @@ export const ComposeEventInner = ({
 
   return (
     <>
-      <div className="p-2">
+      <div>
         <EventInfo
           summaryRef={summaryRef}
           summary={summary}
