@@ -327,8 +327,14 @@ use chrono::TimeZone;
 pub fn graph_patch_body(
     input: &crate::routes::types::CreateEventInput,
     want_teams: bool,
+    clear_recurrence: bool,
 ) -> Option<Value> {
     let mut body = graph_event_body(input, want_teams)?;
+    // null on a seriesMaster turns it back into a single event. Only ever on an
+    // explicit request — see google_patch_body for why absence isn't enough.
+    if clear_recurrence {
+        body["recurrence"] = Value::Null;
+    }
     if input.description.as_deref().unwrap_or("").is_empty() {
         body["body"] = json!({ "contentType": "text", "content": "" });
     }

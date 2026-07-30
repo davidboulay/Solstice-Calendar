@@ -74,11 +74,17 @@ pub fn google_event_body(input: &CreateEventInput) -> Value {
 /// the location would leave the old value on Google. This body therefore sends
 /// those fields explicitly, using the empty/null value that *clears* them.
 ///
-/// `recurrence` stays omitted-when-absent on purpose: series edits go through
-/// their own path (truncate/rebuild), and a stray `null` here would silently
-/// flatten a whole recurring series.
-pub fn google_patch_body(input: &CreateEventInput) -> Value {
+/// `recurrence` stays omitted-when-absent on purpose: this same body edits a
+/// single occurrence of a series, and a stray `null` there would silently
+/// flatten the whole series. Removing the repeat is therefore an explicit
+/// request — `clear_recurrence` — not an absence.
+pub fn google_patch_body(input: &CreateEventInput, clear_recurrence: bool) -> Value {
     let mut body = google_event_body(input);
+
+    // null (not []) is what turns a master back into a single event.
+    if clear_recurrence {
+        body["recurrence"] = Value::Null;
+    }
 
     // Text fields: an empty string clears them. (Not JSON null — Google
     // answers a null string field with a bare 400 "Required".)
@@ -315,7 +321,7 @@ fn ics_escape(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::routes::types::EventAttendee;
+    use crate::routes::types::{EventAttendee, RpcRecurrence};
 
     /// events.patch leaves omitted fields untouched, so a patch body must send
     /// explicit empties for anything the user cleared — otherwise removals
@@ -331,7 +337,7 @@ mod tests {
         i.create_google_meet = false;
 
         let insert = google_event_body(&i);
-        let patch = google_patch_body(&i);
+        let patch = google_patch_body(&i, false);
 
         // insert omits them (nothing to clear on a brand-new event)…
         assert!(insert.get("attendees").is_none());
@@ -355,7 +361,7 @@ mod tests {
     fn patch_body_keeps_existing_conference() {
         let mut i = input();
         i.conference_url = Some("https://meet.google.com/abc-defg-hij".into());
-        let patch = google_patch_body(&i);
+        let patch = google_patch_body(&i, false);
         assert!(patch.get("conferenceData").is_none_or(|v| !v.is_null()));
         assert_eq!(
             patch["extendedProperties"]["private"]["conference"],
@@ -365,16 +371,43 @@ mod tests {
         let mut i2 = input();
         i2.conference_url = None;
         i2.create_google_meet = true;
-        let patch2 = google_patch_body(&i2);
+        let patch2 = google_patch_body(&i2, false);
         assert!(patch2["conferenceData"]["createRequest"].is_object());
     }
 
-    /// A recurring series must never be flattened by a stray null.
+    /// A recurring series must never be flattened by a stray null: editing one
+    /// occurrence sends `recurrence: None` and must leave the series alone.
     #[test]
     fn patch_body_never_nulls_recurrence() {
         let i = input(); // recurrence: None
-        let patch = google_patch_body(&i);
+        let patch = google_patch_body(&i, false);
         assert!(patch.get("recurrence").is_none());
+    }
+
+    /// …but asking to remove the repeat must send the null that turns a master
+    /// back into a single event. Omitting it left the series live on Google
+    /// while the UI showed it flattened — until the next sync brought it back.
+    #[test]
+    fn patch_body_clears_recurrence_when_asked() {
+        let i = input(); // recurrence: None — the rule lives on the master
+        let patch = google_patch_body(&i, true);
+        assert!(patch["recurrence"].is_null());
+        // Nothing else about the event is disturbed by the flattening.
+        assert_eq!(patch["summary"], "Sync, w/ team");
+        assert!(patch.get("start").is_some());
+    }
+
+    /// An explicit clear beats a rule still sitting on the input: the series is
+    /// being flattened, so a leftover RRULE must not be re-sent.
+    #[test]
+    fn patch_body_clear_beats_a_supplied_rule() {
+        let mut i = input();
+        i.recurrence = Some(RpcRecurrence {
+            rrule: "FREQ=WEEKLY;BYDAY=TH".into(),
+            exdates: vec![],
+        });
+        assert!(google_patch_body(&i, false)["recurrence"].is_array());
+        assert!(google_patch_body(&i, true)["recurrence"].is_null());
     }
 
     fn input() -> CreateEventInput {

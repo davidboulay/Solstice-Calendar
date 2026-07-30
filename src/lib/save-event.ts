@@ -13,7 +13,7 @@ export async function updateAndSyncEvent(
   original: CalendarEvent,
   setCalendarEvents: SetCalendarEvents,
   syncCalendars: SyncCalendars,
-  opts?: { createGoogleMeet?: boolean },
+  opts?: { createGoogleMeet?: boolean; clearRecurrence?: boolean },
 ): Promise<void> {
   // Match on the original identity: an edit may move the event to a different
   // calendar (new_calendar_slug), changing its eventKey from under us.
@@ -31,6 +31,9 @@ export async function updateAndSyncEvent(
       start: toRpcEventTime(current.start),
       end: toRpcEventTime(current.end),
       recurrence: current.recurrence ? recurrenceToRpc(current.recurrence) : null,
+      // Explicit, because a missing `recurrence` also describes an ordinary
+      // single-occurrence edit — see the engine's google_patch_body.
+      clear_recurrence: !!opts?.clearRecurrence,
       reminders: current.reminders,
       attendees: current.attendees,
       conference_url: current.conference_url,

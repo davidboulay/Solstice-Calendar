@@ -884,11 +884,12 @@ impl Engine {
                 // patch, not insert: google_patch_body sends explicit clears so
                 // removing guests/conference/description actually takes effect.
                 let updated = client
-                    .patch_event(&cal.remote_id, &input.id, &write::google_patch_body(&create_like))
+                    .patch_event(
+                        &cal.remote_id,
+                        &input.id,
+                        &write::google_patch_body(&create_like, input.clear_recurrence),
+                    )
                     .await?;
-                // If the patch turned this into (or kept it as) a recurring
-                // master, don't upsert the master row — it would duplicate the
-                // first expanded occurrence. Sync to (re)expand the instances.
                 let is_recurring = updated
                     .get("recurrence")
                     .and_then(|r| r.as_array())
@@ -900,14 +901,30 @@ impl Engine {
                         })
                     })
                     .unwrap_or(false);
+                // Stored rows are keyed by iCalUID, not the event id.
+                let uid = updated["iCalUID"]
+                    .as_str()
+                    .or_else(|| updated["id"].as_str())
+                    .unwrap_or(&input.id);
+                // Flattening a series leaves its expanded occurrence rows
+                // behind, so they go — but the replacement is written from the
+                // patch response we already hold, NOT fetched by a sync.
+                // events.list with a syncToken doesn't reliably include a write
+                // made a moment earlier, so syncing here dropped the event out
+                // of the app entirely until some later sync brought it back.
+                if input.clear_recurrence {
+                    self.store.delete_event(&cal.id, uid, None)?;
+                    let record =
+                        super::google::api::map_event(&updated, &cal.id, &cal.default_reminders)
+                            .ok_or_else(|| anyhow!("could not map flattened event"))?;
+                    log::info!("update_event: flattened series uid={uid} to a single event");
+                    self.store.upsert_event(&record)?;
+                    return Ok(());
+                }
+                // If the patch turned this into (or kept it as) a recurring
+                // master, don't upsert the master row — it would duplicate the
+                // first expanded occurrence. Sync to (re)expand the instances.
                 if is_recurring {
-                    // Stored rows are keyed by iCalUID, not the event id, so
-                    // remove the old (single) row by the uid the mapper uses,
-                    // then let the sync insert the expanded occurrences.
-                    let uid = updated["iCalUID"]
-                        .as_str()
-                        .or_else(|| updated["id"].as_str())
-                        .unwrap_or(&input.id);
                     self.store.delete_event(&cal.id, uid, None)?;
                     self.sync_google_account(&account, &[]).await?;
                     return Ok(());
@@ -919,8 +936,12 @@ impl Engine {
                 let client = GraphClient::new(self.ms_access_token(&account.id).await?);
                 // patch, not insert: graph_patch_body sends explicit clears so
                 // removals (guests, Teams link, description) take effect.
-                let body = ms::api::graph_patch_body(&create_like, create_like.create_teams_meeting)
-                    .ok_or_else(|| {
+                let body = ms::api::graph_patch_body(
+                    &create_like,
+                    create_like.create_teams_meeting,
+                    input.clear_recurrence,
+                )
+                .ok_or_else(|| {
                         anyhow!("this recurrence isn't supported on Outlook calendars yet")
                     })?;
                 // Patching an occurrence id turns the patch into a series
@@ -928,11 +949,20 @@ impl Engine {
                 let updated = client.patch_event(&input.id, &body).await?;
                 let touched_series = !updated["recurrence"].is_null()
                     || updated["type"].as_str() == Some("seriesMaster");
+                let uid = updated["iCalUId"]
+                    .as_str()
+                    .or_else(|| updated["id"].as_str())
+                    .unwrap_or(&input.id);
+                // Same as Google: write the flattened event from the response
+                // rather than trusting a refetch to have caught up.
+                if input.clear_recurrence {
+                    self.store.delete_event(&cal.id, uid, None)?;
+                    let record = ms::api::map_event(&updated, &cal.id)
+                        .ok_or_else(|| anyhow!("could not map flattened event"))?;
+                    self.store.upsert_event(&record)?;
+                    return Ok(());
+                }
                 if touched_series {
-                    let uid = updated["iCalUId"]
-                        .as_str()
-                        .or_else(|| updated["id"].as_str())
-                        .unwrap_or(&input.id);
                     self.store.delete_event(&cal.id, uid, None)?;
                     self.sync_outlook_account(&account, &[]).await?;
                     return Ok(());

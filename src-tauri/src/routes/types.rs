@@ -132,6 +132,14 @@ pub struct UpdateEventInput {
     pub start: RpcEventTime,
     pub end: RpcEventTime,
     pub recurrence: Option<RpcRecurrence>,
+    /// Turn a repeating series into a single event.
+    ///
+    /// Not inferable from `recurrence: None`: the same update path edits a
+    /// single occurrence of a series, where the occurrence legitimately carries
+    /// no rule of its own and sending `recurrence: null` would flatten the
+    /// whole series behind the user's back. So the intent is explicit.
+    #[serde(default)]
+    pub clear_recurrence: bool,
     pub reminders: Vec<i32>,
     pub attendees: Vec<EventAttendee>,
     /// Conference/video-call URL to persist on the event.

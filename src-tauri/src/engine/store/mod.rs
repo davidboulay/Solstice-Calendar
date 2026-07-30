@@ -335,6 +335,19 @@ impl Store {
         Ok(())
     }
 
+    /// Delete the one row carrying this provider event id, returning how many
+    /// rows went. Occurrences of a series each carry their own id
+    /// (`<masterId>_20260805T130000Z` on Google), so this addresses exactly one
+    /// occurrence — unlike `delete_event(uid, None)`, which takes every row
+    /// sharing the uid.
+    pub fn delete_event_by_provider_id(&self, cal: &CalendarId, id: &str) -> Result<usize> {
+        let n = self.lock().execute(
+            "DELETE FROM events WHERE calendar_id = ?1 AND json_extract(payload, '$.id') = ?2",
+            params![cal.0, id],
+        )?;
+        Ok(n)
+    }
+
     /// Delete every stored row for an event across ALL calendars, matched by
     /// its iCalUID (`uid`) or its provider event id (payload `id`). The same
     /// event mirrored onto a room/resource calendar shares that id, so deleting

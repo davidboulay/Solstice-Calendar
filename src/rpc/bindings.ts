@@ -143,7 +143,16 @@ export type UpdateEventInput = { id: string; calendar_slug: string;
 /**
  * If set and different from calendar_slug, moves the event to this calendar
  */
-new_calendar_slug: string | null; summary: string; description: string | null; location: string | null; start: RpcEventTime; end: RpcEventTime; recurrence: RpcRecurrence | null; reminders: number[]; attendees: EventAttendee[]; 
+new_calendar_slug: string | null; summary: string; description: string | null; location: string | null; start: RpcEventTime; end: RpcEventTime; recurrence: RpcRecurrence | null; 
+/**
+ * Turn a repeating series into a single event.
+ * 
+ * Not inferable from `recurrence: None`: the same update path edits a
+ * single occurrence of a series, where the occurrence legitimately carries
+ * no rule of its own and sending `recurrence: null` would flatten the
+ * whole series behind the user's back. So the intent is explicit.
+ */
+clear_recurrence?: boolean; reminders: number[]; attendees: EventAttendee[]; 
 /**
  * Conference/video-call URL to persist on the event.
  */

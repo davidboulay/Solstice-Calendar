@@ -196,7 +196,16 @@ export const EditEvent = ({
     // Keep DTSTART synchronized with the rule — an unsynchronized start is a
     // valid occurrence per RFC 5545 and shows up as an orphan event.
     const aligned = alignStartToRecurrence(dirtyEvent.start, dirtyEvent.end, rrule)
-    setDirtyEvent({ ...dirtyEvent, ...aligned, recurrence: rruleToRecurrence(rrule) })
+    // master_recurrence goes too. An occurrence of a series carries no rule of
+    // its own — the picker reads the master's — so setting only `recurrence` to
+    // null on "Does not repeat" changed nothing at all: the picker kept showing
+    // the old rule and the save-on-close diff came out empty.
+    setDirtyEvent({
+      ...dirtyEvent,
+      ...aligned,
+      recurrence: rruleToRecurrence(rrule),
+      master_recurrence: rrule ? dirtyEvent.master_recurrence : null,
+    })
   }
 
   const handleReminderAdd = (mins: number) => {

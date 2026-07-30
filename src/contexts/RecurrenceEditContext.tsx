@@ -13,6 +13,18 @@ import { addMinutes, instantForOrdering, wallclockTime, withWallclockTime } from
 import { toRpcEventTime } from "@/lib/event-time/rpc"
 import { updateAndSyncEvent } from "@/lib/save-event"
 
+/**
+ * Did this edit remove the repeat rule from a repeating event?
+ *
+ * Reads the effective rule (an occurrence's is on its master), so it catches
+ * both "Does not repeat" on an occurrence and on a master.
+ */
+function seriesRuleWasCleared(current: CalendarEvent, original: CalendarEvent): boolean {
+  const before = original.recurrence ?? original.master_recurrence
+  const after = current.recurrence ?? current.master_recurrence
+  return !!before && !after
+}
+
 type PendingEdit = { current: CalendarEvent; original: CalendarEvent }
 type ConfirmEdit = {
   current: CalendarEvent
@@ -54,6 +66,14 @@ export function RecurrenceEditProvider({ children }: { children: ReactNode }) {
   ) => {
     const calendarMoved = current.calendar_slug !== original.calendar_slug
 
+    // "Does not repeat" on a series: there is no per-occurrence version of that
+    // (a repeat rule belongs to the series), so skip the scope dialog and
+    // flatten the master — the same choice Google's UI makes.
+    if (seriesRuleWasCleared(current, original)) {
+      void flattenSeries(current, original)
+      return
+    }
+
     if (current.recurring_event_id !== null) {
       // A repeating event can't keep a single occurrence in a different
       // calendar, so changing the calendar moves the whole series — there's no
@@ -88,6 +108,46 @@ export function RecurrenceEditProvider({ children }: { children: ReactNode }) {
       if (calendarMoved || current.recurrence) {
         await reloadEvents()
       }
+    } catch (err) {
+      reportError(err)
+    }
+  }
+
+  // Turn a series back into a single event: patch the master with the repeat
+  // rule cleared, then reload (its expanded occurrences are gone).
+  //
+  // Nothing here used to work. The picker writes to `recurrence`, which is
+  // already null on an occurrence, so the edit registered as no change at all;
+  // and even reaching the engine, the patch body omitted `recurrence`, which
+  // events.patch reads as "leave it alone".
+  const flattenSeries = async (current: CalendarEvent, original: CalendarEvent) => {
+    try {
+      // Editing an occurrence: the rule lives on the master. Editing something
+      // that carries its own rule: it *is* the master.
+      const masterId = current.recurring_event_id
+      const master = masterId
+        ? await getEventActiveSource(original.calendar_slug, masterId).then((rpc) =>
+            rpc ? rpcToCalendarEvent(rpc) : null,
+          )
+        : original
+      if (!master) return
+
+      // The master's own anchor date survives — flattening keeps the first
+      // event of the series, not the occurrence you happened to open.
+      const flattened: CalendarEvent = {
+        ...master,
+        summary: current.summary,
+        description: current.description,
+        location: current.location,
+        reminders: current.reminders,
+        attendees: current.attendees,
+        recurrence: null,
+        master_recurrence: null,
+      }
+      await updateAndSyncEvent(flattened, master, setCalendarEvents, syncCalendars, {
+        clearRecurrence: true,
+      })
+      await reloadEvents()
     } catch (err) {
       reportError(err)
     }
