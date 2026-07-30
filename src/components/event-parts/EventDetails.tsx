@@ -28,7 +28,6 @@ import { CloseIcon } from "@/icons/close"
 import { CopyIcon } from "@/icons/copy"
 import { NotesIcon } from "@/icons/notes"
 import { PencilIcon } from "@/icons/pencil"
-import { PlusIcon } from "@/icons/plus"
 import { RoomIcon } from "@/icons/room"
 import { TrashIcon } from "@/icons/trash"
 import { UserIcon } from "@/icons/user"
@@ -218,24 +217,17 @@ export function EventDetails({
                 />
               ))}
             </div>
-            {onEdit && (
-              // Reads as a hyperlink, not as another line of guest metadata:
-              // same weight as the section headings, underlined, with a +.
-              <button
-                type="button"
-                onClick={onEdit}
-                className="mt-2.5 flex items-center gap-1 text-[13px] font-medium text-foreground underline decoration-divider decoration-1 underline-offset-[3px] hover:decoration-foreground cursor-pointer"
-              >
-                <PlusIcon className="size-3" />
-                Add participant
-              </button>
-            )}
+            {/* No "Add participant" here on purpose: the read view is for
+                reading. It sent you into the edit form, where the guest field
+                is read-only on any event you don't organize — so on exactly the
+                events where you'd reach for it, it led nowhere. Guests are
+                managed behind the pencil, next to everything else. */}
           </Row>
         )}
 
         {event.description && (
           // Titled and given its own icon in the rail: unlabelled muted text
-          // directly under "Add participant" read as part of the guest block.
+          // hanging off the bottom of the guest block read as part of it.
           <Row icon={<NotesIcon className="size-4 text-muted-foreground" />} className="mt-5">
             <div className="text-[13px] font-semibold mb-1">Notes</div>
             <EventDescription description={event.description} />
