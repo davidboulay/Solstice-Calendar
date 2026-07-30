@@ -42,13 +42,20 @@ function isLikelyUrl(raw: string): boolean {
 /**
  * Attach a video conference to an event.
  *
- *  - "Google Meet" checkbox (Google calendars with the feature connected):
- *    auto-mints a real Meet link on save via the Calendar REST API.
- *  - A free-form "video call URL" field for any other conferencing service.
+ * What's on offer depends on what the calendar's provider can actually store:
  *
- * When Google Meet is enabled it wins: the custom URL is greyed out and struck
- * through (the Meet link is what gets shared with guests). The value persists as
- * the event's conference link (X-GOOGLE-CONFERENCE) and shows via ConferenceLink.
+ *  - Google and Outlook: the Meet / Teams toggle, and nothing else. Neither API
+ *    accepts a conference URI of our choosing — Google's `conferenceData` takes
+ *    a `createRequest` or a copy of another event's conference, and Graph's
+ *    `onlineMeeting.joinUrl` is read-only. A pasted link there went into a
+ *    private property that no other client renders, so the field looked like it
+ *    worked and quietly didn't.
+ *  - iCloud and local calendars: the URL field. There is no provider-side
+ *    conferencing to toggle, so a link you supply is the whole mechanism, and it
+ *    is written as the standard iCalendar CONFERENCE property.
+ *
+ * A link already on the event is always shown, whatever the provider, with a
+ * Remove action — including a custom one left behind by an older version.
  */
 export const ConferenceInput = ({
   value,
@@ -58,6 +65,7 @@ export const ConferenceInput = ({
   createGoogleMeet,
   onCreateGoogleMeetChange,
   canCreateMeet,
+  allowCustomUrl = true,
   meetingKind = "meet",
 }: {
   value?: string | null
@@ -67,6 +75,9 @@ export const ConferenceInput = ({
   createGoogleMeet?: boolean
   onCreateGoogleMeetChange?: (create: boolean) => void
   canCreateMeet?: boolean
+  /** Whether this calendar's provider can store a link we supply. False for
+   * Google and Outlook, where only their own minted meeting is real. */
+  allowCustomUrl?: boolean
   /** Which meeting the target calendar can mint — labels/icon only; the
    * engine routes the actual request per provider. */
   meetingKind?: "meet" | "teams"
@@ -94,6 +105,26 @@ export const ConferenceInput = ({
             onChange("")
             onCreateGoogleMeetChange?.(false)
           }}
+          className="self-start px-3 text-left text-xs text-muted-foreground hover:text-foreground"
+        >
+          Remove meeting link
+        </button>
+      </div>
+    )
+  }
+
+  // A custom link on a calendar that can't store one — left by an older
+  // version, or by moving the event between calendars. Show it, and let it go.
+  if (value && !allowCustomUrl) {
+    return (
+      <div className="flex flex-col gap-1">
+        <ConferenceLink url={value} />
+        <span className="px-3 text-xs text-muted-foreground">
+          Visible in Solstice only — this calendar can't share a link of its own.
+        </span>
+        <button
+          type="button"
+          onClick={() => onChange("")}
           className="self-start px-3 text-left text-xs text-muted-foreground hover:text-foreground"
         >
           Remove meeting link
@@ -139,9 +170,10 @@ export const ConferenceInput = ({
         </>
       )}
 
-      {/* Custom video-call URL — disabled + struck through when Meet is on, since
-          the Meet link is shared with guests instead of this URL. */}
-      <div className={cn(meetOn && "opacity-50")}>
+      {/* Custom video-call URL — only where the provider can store one. Disabled
+          and struck through when Meet is on, since the Meet link is shared with
+          guests instead of this URL. */}
+      <div className={cn(meetOn && "opacity-50", !allowCustomUrl && "hidden")}>
         <InputGroup>
           <InputGroupAddon>
             <VideoIcon />

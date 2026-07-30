@@ -35,6 +35,8 @@ pub struct VEvent {
     pub summary: Option<String>,
     pub location: Option<String>,
     pub description: Option<String>,
+    /// A conference link: CONFERENCE (RFC 7986) if present, else URL.
+    pub conference_url: Option<String>,
     pub start: Option<IcalTime>,
     pub end: Option<IcalTime>,
     pub rrule: Option<String>,
@@ -144,7 +146,10 @@ pub fn to_record(ev: &VEvent, cal: &CalendarId) -> Option<EventRecord> {
                 ev.description.as_deref(),
                 ev.location.as_deref(),
                 ev.start.as_ref().map(|t| t.all_day).unwrap_or(false),
-                None,
+                // Was hardcoded None: a CONFERENCE/URL link on an iCloud event
+                // never reached the UI, so a link written from Solstice (or by
+                // Apple Calendar) vanished on the next read.
+                ev.conference_url.as_deref(),
                 organizer,
                 attendees,
                 &ev.reminders,
@@ -207,6 +212,13 @@ fn apply_property(ev: &mut VEvent, name: &str, params: &[(String, String)], valu
         "SUMMARY" => ev.summary = Some(unescape_text(value)),
         "LOCATION" => ev.location = Some(unescape_text(value)),
         "DESCRIPTION" => ev.description = Some(unescape_text(value)),
+        // URI values are not TEXT, so they are taken verbatim. CONFERENCE is
+        // the purpose-built property and wins; URL is a weaker signal (some
+        // clients put a web page there), so it only fills a gap.
+        "CONFERENCE" => ev.conference_url = Some(value.trim().to_string()),
+        "URL" if ev.conference_url.is_none() => {
+            ev.conference_url = Some(value.trim().to_string())
+        }
         "STATUS" => ev.status = Some(value.to_string()),
         "RRULE" => ev.rrule = Some(value.to_string()),
         "EXDATE" => ev.exdates.extend(value.split(',').map(|v| v.trim().to_string())),
@@ -402,6 +414,50 @@ mod tests {
     use super::*;
 
     const SAMPLE: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTIMEZONE\r\nTZID:Asia/Hong_Kong\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT\r\nUID:abc-123\r\nSUMMARY:Lunch with Sonal\\, and team\r\nLOCATION:Central\r\nDTSTART;TZID=Asia/Hong_Kong:20260610T120000\r\nDTEND;TZID=Asia/Hong_Kong:20260610T130000\r\nSTATUS:CONFIRMED\r\nORGANIZER;CN=Sonal:mailto:sonal@example.com\r\nATTENDEE;CN=David;PARTSTAT=NEEDS-ACTION:mailto:david@lojel.com\r\nLAST-MODIFIED:20260601T090000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+
+    /// CONFERENCE (RFC 7986) is what a client turns into a Join button, and it
+    /// is a URI value — taken verbatim, never TEXT-unescaped, or a query
+    /// string's commas would be mangled.
+    #[test]
+    fn reads_the_conference_property() {
+        let ics = SAMPLE.replace(
+            "LOCATION:Central\r\n",
+            "LOCATION:Central\r\nCONFERENCE;VALUE=URI;FEATURE=VIDEO:https://us06web.zoom.us/j/1?pwd=a,b\r\n",
+        );
+        let e = &parse_vevents(&ics)[0];
+        assert_eq!(
+            e.conference_url.as_deref(),
+            Some("https://us06web.zoom.us/j/1?pwd=a,b")
+        );
+    }
+
+    /// URL only fills a gap: plenty of events use it for a web page, so
+    /// CONFERENCE wins wherever both are present.
+    #[test]
+    fn url_is_the_fallback_and_conference_wins() {
+        let only_url = SAMPLE.replace(
+            "LOCATION:Central\r\n",
+            "LOCATION:Central\r\nURL:https://whereby.com/room\r\n",
+        );
+        assert_eq!(
+            parse_vevents(&only_url)[0].conference_url.as_deref(),
+            Some("https://whereby.com/room")
+        );
+
+        let both = SAMPLE.replace(
+            "LOCATION:Central\r\n",
+            "LOCATION:Central\r\nURL:https://example.com/page\r\nCONFERENCE;VALUE=URI:https://whereby.com/room\r\n",
+        );
+        assert_eq!(
+            parse_vevents(&both)[0].conference_url.as_deref(),
+            Some("https://whereby.com/room")
+        );
+    }
+
+    #[test]
+    fn no_conference_property_means_none() {
+        assert_eq!(parse_vevents(SAMPLE)[0].conference_url, None);
+    }
 
     #[test]
     fn parses_vevent_fields_and_tz() {

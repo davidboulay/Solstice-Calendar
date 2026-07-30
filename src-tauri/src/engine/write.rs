@@ -222,6 +222,20 @@ pub fn build_vevent_lines(
     if let Some(d) = &input.description {
         lines.push(format!("DESCRIPTION:{}", ics_escape(d)));
     }
+    if let Some(url) = input.conference_url.as_deref().map(str::trim).filter(|u| !u.is_empty()) {
+        // On a CalDAV calendar a link you supply is the only conferencing there
+        // is — nothing to mint — and it used to be dropped on the floor here.
+        //
+        // CONFERENCE (RFC 7986) is the property meant for exactly this, and is
+        // what a modern client turns into a Join button. URL is the older,
+        // more widely rendered fallback; emitting both costs one line.
+        //
+        // No ics_escape: these are URI values, not TEXT, so RFC 5545's
+        // backslash escaping does not apply — escaping a query string's commas
+        // would corrupt the link.
+        lines.push(format!("CONFERENCE;VALUE=URI;FEATURE=VIDEO:{url}"));
+        lines.push(format!("URL:{url}"));
+    }
     if let Some(rec) = &input.recurrence {
         lines.push(format!("RRULE:{}", rec.rrule));
         for ex in &rec.exdates {
@@ -390,6 +404,25 @@ mod tests {
         i2.create_google_meet = true;
         let patch2 = google_patch_body(&i2, PatchClears::default());
         assert!(patch2["conferenceData"]["createRequest"].is_object());
+    }
+
+    /// A CalDAV calendar has nothing to mint, so a link the user supplies is the
+    /// whole mechanism — and it used to be dropped from the VEVENT entirely.
+    #[test]
+    fn ics_carries_the_conference_link() {
+        let mut i = input();
+        i.conference_url = Some("https://us06web.zoom.us/j/1?pwd=a,b".into());
+        let ics = build_ics("uid-1", &i, "20260610T090000Z", None);
+        assert!(ics.contains("CONFERENCE;VALUE=URI;FEATURE=VIDEO:https://us06web.zoom.us/j/1?pwd=a,b"));
+        assert!(ics.contains("URL:https://us06web.zoom.us/j/1?pwd=a,b"));
+        // A URI value is not TEXT: escaping the comma would corrupt the link.
+        assert!(!ics.contains("pwd=a\\,b"));
+
+        let mut none = input();
+        none.conference_url = None;
+        let bare = build_ics("uid-2", &none, "20260610T090000Z", None);
+        assert!(!bare.contains("CONFERENCE"));
+        assert!(!bare.contains("\r\nURL:"));
     }
 
     /// Removing a pasted link must clear the property the mapper now reads,

@@ -279,6 +279,11 @@ export function EventInfo({
                   createGoogleMeet={createGoogleMeet}
                   onCreateGoogleMeetChange={onCreateGoogleMeetChange}
                   canCreateMeet={canCreateMeet}
+                  // Google and Outlook can't store a link we supply; iCloud and
+                  // local calendars have nothing else.
+                  allowCustomUrl={
+                    calendar?.provider !== "google" && calendar?.provider !== "outlook"
+                  }
                   meetingKind={
                     meetingProviderFor(calendar?.provider) === "teams" ? "teams" : "meet"
                   }

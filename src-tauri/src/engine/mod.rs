@@ -9,10 +9,10 @@
 //! Nothing here is wired into the app yet; this is the Phase 1 foundation.
 #![allow(dead_code, unused_imports)]
 
-#[allow(clippy::module_inception)]
-pub mod engine;
 pub mod caldav;
 pub mod credentials;
+#[allow(clippy::module_inception)]
+pub mod engine;
 pub mod google;
 pub mod model;
 pub mod ms;
