@@ -1,10 +1,13 @@
 import { openUrl } from "@tauri-apps/plugin-opener"
-import { useEffect, useRef, type MouseEvent } from "react"
+import { useEffect, useRef, useState, type MouseEvent } from "react"
 
 import { InputGroup, InputGroupTextarea } from "@/components/ui/input-group"
 
 import { sanitizeEventHtml } from "@/lib/event-html"
+import { normalizeConferenceUrl } from "@/lib/meeting-links"
 import { cn } from "@/lib/utils"
+
+import { BulletListIcon, ClearFormatIcon, LinkIcon, NumberedListIcon } from "@/icons/format"
 
 /** Shared by the read view and the editor, so both show the same thing. */
 const PROSE = cn(
@@ -79,14 +82,24 @@ export const NotesInput = ({
 /**
  * Formatted notes, edited in place.
  *
- * A `contenteditable` rather than a toolbar: the browser already does bold,
- * italic, underline and lists from the keyboard, and the result of every
- * keystroke is run back through the sanitizer — so what leaves here is the same
- * restricted subset the read view accepts, and a paste from a web page can't
- * smuggle in a script, a style, or a tracking pixel.
+ * A `contenteditable` with the same toolbar Google Calendar offers — bold,
+ * italic, underline, the two list kinds, a link and clear-formatting. The
+ * keyboard shortcuts work regardless, but nothing about them is discoverable,
+ * which is why the buttons are there.
+ *
+ * The result of every keystroke and command is run back through the sanitizer,
+ * so what leaves here is the same restricted subset the read view accepts, and a
+ * paste from a web page can't smuggle in a script, a style, or a tracking
+ * pixel.
  */
 function RichNotes({ value, onChange }: { value: string; onChange: (notes: string) => void }) {
   const ref = useRef<HTMLDivElement>(null)
+  // The link row is only open while a URL is being typed.
+  const [linkOpen, setLinkOpen] = useState(false)
+  const [linkUrl, setLinkUrl] = useState("")
+  // The selection at the moment the link button was pressed: focusing the URL
+  // field moves the caret out of the editor, so the range has to be kept.
+  const savedRange = useRef<Range | null>(null)
   // What we last emitted. innerHTML is only rewritten when the incoming value
   // differs from this — assigning it on every render would send the caret back
   // to the start on every keystroke.
@@ -99,36 +112,172 @@ function RichNotes({ value, onChange }: { value: string; onChange: (notes: strin
     emitted.current = value
   }, [value])
 
+  /** Run an editing command on the current selection, keeping focus. */
+  const exec = (command: string, arg?: string) => {
+    const el = ref.current
+    if (!el) return
+    el.focus()
+    // execCommand is deprecated but it is still what every engine implements
+    // for contenteditable, and WebKitGTK emits plain tags for it (verified:
+    // styleWithCSS is false, so bold gives <b>, not a styled span).
+    document.execCommand(command, false, arg)
+    emitFromDom()
+  }
+
+  const emitFromDom = () => {
+    const el = ref.current
+    if (!el) return
+    // linkify off: turning what you're typing into a link moves the caret.
+    const clean = sanitizeEventHtml(el.innerHTML, { linkify: false })
+    const html = clean?.html ?? el.textContent ?? ""
+    emitted.current = html
+    onChange(html)
+  }
+
+  const openLinkRow = () => {
+    const sel = window.getSelection()
+    savedRange.current = sel && sel.rangeCount > 0 ? sel.getRangeAt(0).cloneRange() : null
+    // Offer the selected text when it already looks like a URL.
+    const selected = savedRange.current?.toString().trim() ?? ""
+    setLinkUrl(normalizeConferenceUrl(selected) ?? "")
+    setLinkOpen(true)
+  }
+
+  const applyLink = () => {
+    const href = normalizeConferenceUrl(linkUrl)
+    setLinkOpen(false)
+    setLinkUrl("")
+    if (!href) return
+    const el = ref.current
+    if (!el) return
+    el.focus()
+    const sel = window.getSelection()
+    if (savedRange.current && sel) {
+      sel.removeAllRanges()
+      sel.addRange(savedRange.current)
+    }
+    // No selection to wrap: insert the URL as its own link.
+    if (sel?.isCollapsed) document.execCommand("insertText", false, href)
+    const range = sel?.rangeCount ? sel.getRangeAt(0) : null
+    if (range && range.collapsed) {
+      // insertText left the caret after the text — select it back.
+      range.setStart(range.startContainer, Math.max(0, range.startOffset - href.length))
+      sel?.removeAllRanges()
+      sel?.addRange(range)
+    }
+    document.execCommand("createLink", false, href)
+    emitFromDom()
+  }
+
   return (
-    <div
-      ref={ref}
-      contentEditable
-      suppressContentEditableWarning
-      role="textbox"
-      aria-multiline="true"
-      aria-label="Notes"
-      data-placeholder="Notes"
-      className={cn(
-        "min-h-control-height rounded-md px-2 py-1 outline-none",
-        "border border-transparent hover:border-input focus:bg-input/30",
-        // contenteditable has no placeholder of its own.
-        "empty:before:text-muted-foreground empty:before:content-[attr(data-placeholder)]",
-        PROSE,
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center gap-0.5 px-1">
+        <ToolButton label="Bold" onPress={() => exec("bold")}>
+          <span className="font-semibold">B</span>
+        </ToolButton>
+        <ToolButton label="Italic" onPress={() => exec("italic")}>
+          <span className="italic font-serif">I</span>
+        </ToolButton>
+        <ToolButton label="Underline" onPress={() => exec("underline")}>
+          <span className="underline">U</span>
+        </ToolButton>
+        <span className="mx-1 h-4 w-px bg-divider" />
+        <ToolButton label="Numbered list" onPress={() => exec("insertOrderedList")}>
+          <NumberedListIcon className="size-4" />
+        </ToolButton>
+        <ToolButton label="Bulleted list" onPress={() => exec("insertUnorderedList")}>
+          <BulletListIcon className="size-4" />
+        </ToolButton>
+        <span className="mx-1 h-4 w-px bg-divider" />
+        <ToolButton label="Insert link" onPress={openLinkRow}>
+          <LinkIcon className="size-4" />
+        </ToolButton>
+        <ToolButton label="Clear formatting" onPress={() => exec("removeFormat")}>
+          <ClearFormatIcon className="size-4" />
+        </ToolButton>
+      </div>
+
+      {linkOpen && (
+        <div className="flex items-center gap-1.5 px-1">
+          <input
+            autoFocus
+            type="url"
+            placeholder="Paste or type a link"
+            value={linkUrl}
+            onChange={(e) => setLinkUrl(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault()
+                applyLink()
+              }
+              if (e.key === "Escape") {
+                e.preventDefault()
+                setLinkOpen(false)
+              }
+            }}
+            className="h-7 grow rounded-md border border-input bg-transparent px-2 text-sm outline-none"
+          />
+          <button
+            type="button"
+            onClick={applyLink}
+            className="h-7 shrink-0 cursor-pointer rounded-md bg-primary px-2 text-xs font-medium text-primary-foreground"
+          >
+            Add
+          </button>
+        </div>
       )}
-      onInput={() => {
-        const el = ref.current
-        if (!el) return
-        // linkify off: turning what you're typing into a link moves the caret.
-        const clean = sanitizeEventHtml(el.innerHTML, { linkify: false })
-        const html = clean?.html ?? el.textContent ?? ""
-        emitted.current = html
-        onChange(html)
+
+      <div
+        ref={ref}
+        contentEditable
+        suppressContentEditableWarning
+        role="textbox"
+        aria-multiline="true"
+        aria-label="Notes"
+        data-placeholder="Notes"
+        className={cn(
+          "min-h-control-height rounded-md px-2 py-1 outline-none",
+          "border border-transparent hover:border-input focus:bg-input/30",
+          // contenteditable has no placeholder of its own.
+          "empty:before:text-muted-foreground empty:before:content-[attr(data-placeholder)]",
+          PROSE,
+        )}
+        onInput={emitFromDom}
+        // Ctrl/Cmd-click opens a link in your own notes; a plain click is the caret.
+        onClick={(e) => {
+          if (e.ctrlKey || e.metaKey) openLinkExternally(e)
+        }}
+      />
+    </div>
+  )
+}
+
+/**
+ * A toolbar button. `onMouseDown` is what does the work, prevented: a click
+ * would blur the editor and drop the selection before the command could run.
+ */
+function ToolButton({
+  label,
+  onPress,
+  children,
+}: {
+  label: string
+  onPress: () => void
+  children: React.ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onMouseDown={(e) => {
+        e.preventDefault()
+        onPress()
       }}
-      // Ctrl/Cmd-click opens a link in your own notes; a plain click is the caret.
-      onClick={(e) => {
-        if (e.ctrlKey || e.metaKey) openLinkExternally(e)
-      }}
-    />
+      className="flex size-7 cursor-pointer items-center justify-center rounded-md text-[13px] text-muted-foreground hover:bg-hover hover:text-foreground"
+    >
+      {children}
+    </button>
   )
 }
 

@@ -96,3 +96,67 @@ describe("NotesInput — read only", () => {
     expect(container.firstChild).toBeNull()
   })
 })
+
+describe("NotesInput — the toolbar", () => {
+  const withExec = () => {
+    const exec = vi.fn().mockReturnValue(true)
+    // happy-dom has no execCommand; the toolbar's whole job is to call it.
+    Object.defineProperty(document, "execCommand", { value: exec, writable: true })
+    return exec
+  }
+
+  it("offers the same controls Google Calendar does", () => {
+    render(<NotesInput rich value="" onChange={vi.fn()} />)
+    for (const label of [
+      "Bold",
+      "Italic",
+      "Underline",
+      "Numbered list",
+      "Bulleted list",
+      "Insert link",
+      "Clear formatting",
+    ]) {
+      expect(screen.getByRole("button", { name: label })).toBeTruthy()
+    }
+  })
+
+  it("runs the command and reports the result", () => {
+    const exec = withExec()
+    const onChange = vi.fn()
+    render(<NotesInput rich value="" onChange={onChange} />)
+    // mousedown, not click: a click blurs the editor and drops the selection
+    // before the command can run, which is why the button binds mousedown.
+    fireEvent.mouseDown(screen.getByRole("button", { name: "Bold" }))
+    expect(exec).toHaveBeenCalledWith("bold", false, undefined)
+    expect(onChange).toHaveBeenCalled()
+
+    fireEvent.mouseDown(screen.getByRole("button", { name: "Bulleted list" }))
+    expect(exec).toHaveBeenCalledWith("insertUnorderedList", false, undefined)
+  })
+
+  it("adds a link, filling in the scheme", () => {
+    const exec = withExec()
+    render(<NotesInput rich value="" onChange={vi.fn()} />)
+    fireEvent.mouseDown(screen.getByRole("button", { name: "Insert link" }))
+    const field = screen.getByPlaceholderText("Paste or type a link")
+    fireEvent.change(field, { target: { value: "meet.jit.si/Room" } })
+    fireEvent.click(screen.getByRole("button", { name: "Add" }))
+    expect(exec).toHaveBeenCalledWith("createLink", false, "https://meet.jit.si/Room")
+  })
+
+  it("ignores a link that isn't one, instead of writing rubbish", () => {
+    const exec = withExec()
+    render(<NotesInput rich value="" onChange={vi.fn()} />)
+    fireEvent.mouseDown(screen.getByRole("button", { name: "Insert link" }))
+    fireEvent.change(screen.getByPlaceholderText("Paste or type a link"), {
+      target: { value: "not a link" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Add" }))
+    expect(exec).not.toHaveBeenCalledWith("createLink", false, expect.anything())
+  })
+
+  it("has no toolbar on a plain-text calendar", () => {
+    render(<NotesInput value="" onChange={vi.fn()} />)
+    expect(screen.queryByRole("button", { name: "Bold" })).toBeNull()
+  })
+})
