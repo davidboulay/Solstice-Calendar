@@ -77,8 +77,16 @@ publish: build
   # Read before the `cd` below — the config path is relative to the repo root.
   ver="$(python3 -c 'import json;print(json.load(open("src-tauri/tauri.conf.json"))["version"])')"
   mkdir -p "$repo"
-  cp src-tauri/target/release/bundle/deb/Solstice_*_amd64.deb "$repo"/
+  cp "src-tauri/target/release/bundle/deb/Solstice_${ver}_amd64.deb" "$repo"/
   cd "$repo"
+  # Keep only the newest few in the pool, archiving the rest. Every version left
+  # here stays in the index forever, and apt/PackageKit will happily surface an
+  # old record's short description next to the new version's number — which is
+  # how "1.4.12 — A calendar for hackers" kept appearing long after the
+  # description was fixed. (Also: 33 stale builds had grown to 469 MB.)
+  archive="$HOME/.local/share/solstice-apt-archive"
+  mkdir -p "$archive"
+  ls -1 *.deb | sort -V | head -n -3 | while read -r old; do mv "$old" "$archive"/; done
   dpkg-scanpackages --multiversion . > Packages
   gzip -kf Packages
   apt-ftparchive release . > Release
