@@ -81,7 +81,11 @@ publish: build
   gzip -kf Packages
   apt-ftparchive release . > Release
   chmod -R o+rX "$repo"
-  echo "Published: $(basename "$(ls -t "$repo"/*.deb | head -1)")"
+  # Report the version just built, read from the config — `ls -t | head -1`
+  # named whichever copy landed last, which after a full `cp` of every deb is
+  # arbitrary (and reported 1.4.9 for a 1.4.10 build).
+  ver="$(python3 -c 'import json;print(json.load(open("src-tauri/tauri.conf.json"))["version"])')"
+  echo "Published: Solstice_${ver}_amd64.deb"
 
 # Build, sign, and notarize the app for distribution (requires .env with Apple credentials)
 notarize:

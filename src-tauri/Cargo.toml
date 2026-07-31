@@ -3,9 +3,9 @@ members = ["reminder-core", "notifierd", "solstice-config"]
 
 [package]
 name = "solstice"
-version = "1.4.9"
-description = "A calendar for hackers"
-authors = ["you"]
+version = "1.4.10"
+description = "Native calendar for Linux with Google and iCloud sync"
+authors = ["David Boulay"]
 edition = "2024"
 default-run = "solstice"
 
