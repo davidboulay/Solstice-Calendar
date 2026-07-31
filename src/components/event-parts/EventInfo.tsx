@@ -204,8 +204,8 @@ export function EventInfo({
               ) : (
                 <>
                   <span className="font-medium">You're a guest on this event.</span> Only its
-                  organizer can change the details, so those fields are locked. Your response, your
-                  reminders, and which of your calendars it sits on are still yours.
+                  organizer can change it, so those fields are locked. Your response and your own
+                  reminders are still yours, and you can remove it from your calendar.
                 </>
               )}
             </p>
@@ -360,13 +360,11 @@ export function EventInfo({
             </Yours>
           )}
 
-          <Yours on={stillYours && (rights?.canMoveCalendar ?? false)}>
-            <CalendarSelect
-              calendar={calendar}
-              onChange={onCalendarChange}
-              readOnly={calendarReadonly ?? readonly}
-            />
-          </Yours>
+          <CalendarSelect
+            calendar={calendar}
+            onChange={onCalendarChange}
+            readOnly={calendarReadonly ?? readonly}
+          />
 
           <NotesInput
             value={description}

@@ -395,10 +395,12 @@ export const EditEvent = ({
       <EventInfo
         readonly={isReadonly}
         rights={rights}
-        // Allow moving the event to another calendar even when its content is
-        // read-only (e.g. an invitation), as long as the source calendar is
-        // writable so the event can actually be removed from it.
-        calendarReadonly={!!calendar?.read_only}
+        // Locked for an invitation too. There is no such thing as moving
+        // someone else's event between your calendars: Google's move changes the
+        // organizer, and ours recreates the event with its guest list and
+        // sendUpdates=all — which would invite everyone again from a copy you
+        // then own.
+        calendarReadonly={!rights.canMoveCalendar}
         summary={summary}
         onChangeSummary={(newSummary) => {
           setDirtyEvent({ ...dirtyEvent, summary: newSummary })

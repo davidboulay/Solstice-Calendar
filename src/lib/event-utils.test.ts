@@ -54,9 +54,12 @@ describe("eventPermissions", () => {
     const p = eventPermissions(event(), [calendar()])
     expect(p.canEditContent).toBe(false)
     expect(p.reason).toBe("not-organizer")
-    // Still yours: your reminders, and which of your calendars it sits on.
+    // Still yours: your own reminders.
     expect(p.canEditReminders).toBe(true)
-    expect(p.canMoveCalendar).toBe(true)
+    // But NOT which calendar it sits on. Our move recreates the event with its
+    // guest list and sendUpdates=all, so "moving" an invitation would invite
+    // everyone again from a duplicate the user then organizes.
+    expect(p.canMoveCalendar).toBe(false)
   })
 
   it("lets a guest invite others, which is Google's default", () => {

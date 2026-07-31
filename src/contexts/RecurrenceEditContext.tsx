@@ -5,12 +5,14 @@ import { RecurrenceConfirmDialog } from "@/components/event-parts/RecurrenceConf
 import { SaveConfirmDialog } from "@/components/event-parts/SaveConfirmDialog"
 
 import { useCalEvents } from "@/contexts/CalEventsContext"
+import { useCalendars } from "@/contexts/CalendarStateContext"
 import { useSync } from "@/contexts/SyncContext"
 
 import { recurrenceToRpc, rpcToCalendarEvent, type CalendarEvent } from "@/lib/cal-events"
 import { getEventActiveSource, splitSeriesActiveSource } from "@/lib/cal-source"
 import { addMinutes, instantForOrdering, wallclockTime, withWallclockTime } from "@/lib/event-time"
 import { toRpcEventTime } from "@/lib/event-time/rpc"
+import { eventPermissions } from "@/lib/event-utils"
 import { updateAndSyncEvent } from "@/lib/save-event"
 
 /**
@@ -55,6 +57,7 @@ export function useRecurrenceEdit(): RecurrenceEditContextValue {
 
 export function RecurrenceEditProvider({ children }: { children: ReactNode }) {
   const { setCalendarEvents, reloadEvents } = useCalEvents()
+  const { calendars } = useCalendars()
   const { syncCalendars } = useSync()
   const [pendingEdit, setPendingEdit] = useState<PendingEdit | null>(null)
   const [confirmEdit, setConfirmEdit] = useState<ConfirmEdit | null>(null)
@@ -65,6 +68,16 @@ export function RecurrenceEditProvider({ children }: { children: ReactNode }) {
     opts?: { createGoogleMeet?: boolean; skipConfirm?: boolean },
   ) => {
     const calendarMoved = current.calendar_slug !== original.calendar_slug
+
+    // Backstop, because the consequence is other people's inboxes. A move is a
+    // create-in-target plus a delete-from-source, and the create carries the
+    // guest list with sendUpdates=all — so moving an event you don't organize
+    // would invite everyone again from a copy you then own. The editor locks the
+    // picker; this refuses even if some other path sets the slug.
+    if (calendarMoved && !eventPermissions(original, calendars).canMoveCalendar) {
+      toast.error("Only the organizer can move this event to another calendar")
+      return
+    }
 
     // "Does not repeat" on a series: there is no per-occurrence version of that
     // (a repeat rule belongs to the series), so skip the scope dialog and

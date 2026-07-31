@@ -101,8 +101,13 @@ export function eventPermissions(event: CalendarEvent, calendars: Calendar[]): E
     canEditContent: event.guests_can_modify,
     canAddGuests: event.guests_can_modify || event.guests_can_invite_others,
     canRemoveGuests: event.guests_can_modify,
-    // Moving your copy to another of your calendars is always yours to do.
-    canMoveCalendar: true,
+    // Not yours, however much it looks like it should be. Google's own move
+    // "changes an event's organizer", which is not something a guest may do —
+    // and our move is a create-in-target plus a delete-from-source, with the
+    // guest list copied and sendUpdates=all. Moving an invitation would have
+    // sent everyone a fresh invitation from a duplicate you now organize, then
+    // told the organizer you removed the original.
+    canMoveCalendar: false,
     canEditReminders: true,
     reason: "not-organizer",
   }
