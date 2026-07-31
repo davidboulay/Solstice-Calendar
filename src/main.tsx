@@ -1,10 +1,13 @@
 import React from "react"
 import ReactDOM from "react-dom/client"
 
+import { ErrorBoundary } from "@/components/ErrorBoundary"
+
 import { CalendarStateProvider } from "@/contexts/CalendarStateContext"
 import { SettingsProvider } from "@/contexts/SettingsContext"
 
 import { preloadCalendarData, type Preload } from "@/lib/preload-data"
+import { installGlobalErrorReporting } from "@/lib/report-error"
 
 import { AppWindow } from "@/windows/AppWindow"
 import { MeetOverlayWindow } from "@/windows/MeetOverlayWindow"
@@ -60,6 +63,7 @@ function suppressNativeDrag() {
 }
 
 async function bootstrap() {
+  installGlobalErrorReporting()
   suppressNativeContextMenu()
   suppressNativeDrag()
 
@@ -71,7 +75,9 @@ async function bootstrap() {
   if (appWindow === "meet-overlay") {
     ReactDOM.createRoot(rootEl).render(
       <React.StrictMode>
-        <MeetOverlayWindow />
+        <ErrorBoundary label="meet overlay">
+          <MeetOverlayWindow />
+        </ErrorBoundary>
       </React.StrictMode>,
     )
     return
@@ -81,14 +87,18 @@ async function bootstrap() {
 
   ReactDOM.createRoot(rootEl).render(
     <React.StrictMode>
-      <SettingsProvider>
-        <CalendarStateProvider
-          initialCalendars={preload.initialCalendars}
-          initialDate={preload.initialDate}
-        >
-          {appWindow === "settings" ? <SettingsWindow /> : <AppWindow preload={preload} />}
-        </CalendarStateProvider>
-      </SettingsProvider>
+      {/* Outside the providers on purpose: a provider throwing (or a context
+          guard firing) is precisely the case that used to blank the window. */}
+      <ErrorBoundary label={appWindow === "settings" ? "settings window" : "main window"}>
+        <SettingsProvider>
+          <CalendarStateProvider
+            initialCalendars={preload.initialCalendars}
+            initialDate={preload.initialDate}
+          >
+            {appWindow === "settings" ? <SettingsWindow /> : <AppWindow preload={preload} />}
+          </CalendarStateProvider>
+        </SettingsProvider>
+      </ErrorBoundary>
     </React.StrictMode>,
   )
 }
