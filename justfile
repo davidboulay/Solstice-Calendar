@@ -74,6 +74,8 @@ publish: build
   #!/usr/bin/env bash
   set -euo pipefail
   repo="$HOME/.local/share/solstice-apt"
+  # Read before the `cd` below — the config path is relative to the repo root.
+  ver="$(python3 -c 'import json;print(json.load(open("src-tauri/tauri.conf.json"))["version"])')"
   mkdir -p "$repo"
   cp src-tauri/target/release/bundle/deb/Solstice_*_amd64.deb "$repo"/
   cd "$repo"
@@ -81,10 +83,9 @@ publish: build
   gzip -kf Packages
   apt-ftparchive release . > Release
   chmod -R o+rX "$repo"
-  # Report the version just built, read from the config — `ls -t | head -1`
-  # named whichever copy landed last, which after a full `cp` of every deb is
-  # arbitrary (and reported 1.4.9 for a 1.4.10 build).
-  ver="$(python3 -c 'import json;print(json.load(open("src-tauri/tauri.conf.json"))["version"])')"
+  # Names the version just built: `ls -t | head -1` named whichever copy landed
+  # last, which after a full `cp` of every deb is arbitrary (it reported 1.4.9
+  # for a 1.4.10 build).
   echo "Published: Solstice_${ver}_amd64.deb"
 
 # Build, sign, and notarize the app for distribution (requires .env with Apple credentials)
