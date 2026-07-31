@@ -340,6 +340,11 @@ pub fn map_event(e: &Value, cal: &CalendarId, default_reminders: &[i32]) -> Opti
         })
         .unwrap_or_default();
 
+    // Google's documented defaults: guests may invite others unless told
+    // otherwise, and may not modify the event unless told they can.
+    let guests_can_modify = e["guestsCanModify"].as_bool().unwrap_or(false);
+    let guests_can_invite_others = e["guestsCanInviteOthers"].as_bool().unwrap_or(true);
+
     Some(EventRecord {
         calendar_id: cal.clone(),
         uid,
@@ -361,6 +366,11 @@ pub fn map_event(e: &Value, cal: &CalendarId, default_reminders: &[i32]) -> Opti
             attendees,
             &reminders,
         ),
+    })
+    .map(|mut rec| {
+        rec.payload["guests_can_modify"] = serde_json::json!(guests_can_modify);
+        rec.payload["guests_can_invite_others"] = serde_json::json!(guests_can_invite_others);
+        rec
     })
 }
 

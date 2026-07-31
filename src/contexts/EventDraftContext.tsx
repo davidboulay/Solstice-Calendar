@@ -229,6 +229,9 @@ export function EventDraftProvider({ children }: { children: ReactNode }) {
       organizer: null,
       attendees: draftEvent.attendees,
       conference_url: normalizeConferenceUrl(draftEvent.conferenceUrl),
+      // A draft you're creating is yours: you are its organizer.
+      guests_can_modify: true,
+      guests_can_invite_others: true,
       calendar_slug: draftEvent.calendarId,
       color: null,
       updated: null,

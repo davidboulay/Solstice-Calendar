@@ -92,6 +92,13 @@ pub fn to_rpc_event(rec: &EventRecord, calendar_slug: &str) -> CalendarEvent {
             .map(|arr| arr.iter().filter_map(attendee_from).collect())
             .unwrap_or_default(),
         conference_url: str_opt(p, "conference_url"),
+        // Only Google states these. Everywhere else the organizer check alone
+        // decides, so the defaults keep today's behaviour.
+        guests_can_modify: p.get("guests_can_modify").and_then(Value::as_bool).unwrap_or(false),
+        guests_can_invite_others: p
+            .get("guests_can_invite_others")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
         calendar_slug: calendar_slug.to_string(),
         color: str_opt(p, "color"),
         updated: rec.updated_ms.map(ms_to_rfc3339),

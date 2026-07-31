@@ -36,8 +36,8 @@ import {
 import {
   calendarSelfEmails,
   getUserResponseStatus,
+  eventPermissions,
   isCalendarWritable,
-  isEventReadonly,
 } from "@/lib/event-utils"
 import { alignStartToRecurrence, recurrenceToRRuleSet, rruleToRecurrence } from "@/lib/rrule-utils"
 
@@ -235,7 +235,10 @@ export const EditEvent = ({
   const userResponseStatus = rsvpOverride ?? baseResponseStatus
   const isAttendee = baseResponseStatus !== null
   const isPendingInvite = userResponseStatus === "needs-action"
-  const isReadonly = isEventReadonly(dirtyEvent, calendars)
+  // Per capability, not one bit: an invitation may still allow adding guests
+  // (guestsCanInviteOthers defaults to true) or full edits (guestsCanModify).
+  const rights = eventPermissions(dirtyEvent, calendars)
+  const isReadonly = !rights.canEditContent
 
   // Recurring events ask whether to respond to just this occurrence or the
   // whole series (like Google); single events respond directly.
@@ -391,6 +394,7 @@ export const EditEvent = ({
 
       <EventInfo
         readonly={isReadonly}
+        rights={rights}
         // Allow moving the event to another calendar even when its content is
         // read-only (e.g. an invitation), as long as the source calendar is
         // writable so the event can actually be removed from it.

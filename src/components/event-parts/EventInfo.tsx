@@ -18,7 +18,7 @@ import { useSettings } from "@/contexts/SettingsContext"
 
 import { meetingProviderFor, type Calendar } from "@/lib/cal-source"
 import { formatTimeInZone, getZoneAbbr, type EventTime } from "@/lib/event-time"
-import { isRoomAttendee } from "@/lib/event-utils"
+import { isRoomAttendee, type EventPermissions } from "@/lib/event-utils"
 import { cn } from "@/lib/utils"
 
 import { CloseIcon } from "@/icons/close"
@@ -87,8 +87,11 @@ export function EventInfo({
   userResponseStatus,
   isPendingInvite,
   onClose,
+  rights,
 }: {
   readonly?: boolean
+  /** What this event actually permits, per field — see eventPermissions. */
+  rights?: EventPermissions
   /** Whether the calendar selector is locked. Defaults to `readonly`, but the
    * editor enables it even for read-only (invite) events when the source
    * calendar is writable, so the event can still be moved to another calendar. */
@@ -290,14 +293,26 @@ export function EventInfo({
                 />
               )}
 
-          {(!!guests.length || !readonly) && (
+          {readonly && rights?.reason === "not-organizer" && (
+            <span className="px-2 text-xs text-muted-foreground">
+              You're a guest here, so only the organizer can change the details. Your response, your
+              reminders and which of your calendars it sits on are still yours.
+            </span>
+          )}
+          {readonly && rights?.reason === "read-only-calendar" && (
+            <span className="px-2 text-xs text-muted-foreground">This calendar is read-only.</span>
+          )}
+
+          {(!!guests.length || !readonly || rights?.canEditGuests) && (
             <>
               {!!guests.length && <Divider />}
 
               <AttendeesDisplay
                 organizer={organizer}
                 attendees={guests}
-                readOnly={readonly}
+                // Not `readonly`: an attendee may usually still invite others —
+                // guestsCanInviteOthers defaults to true, and we refused it.
+                readOnly={rights ? !rights.canEditGuests : readonly}
                 onAttendeesChange={handleGuestsChange}
               />
 

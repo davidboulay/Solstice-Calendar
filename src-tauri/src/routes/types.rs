@@ -69,6 +69,13 @@ pub struct CalendarEvent {
     pub organizer: Option<EventAttendee>,
     pub attendees: Vec<EventAttendee>,
     pub conference_url: Option<String>,
+    /// Google's `guestsCanModify`: an attendee may edit the event itself, and
+    /// the change reaches everyone. Absent (or non-Google) reads as false, which
+    /// is Google's own default.
+    pub guests_can_modify: bool,
+    /// Google's `guestsCanInviteOthers`, whose default is *true* — so refusing
+    /// to let an attendee add a guest was us being wrong, not Google.
+    pub guests_can_invite_others: bool,
     pub calendar_slug: String,
     pub color: Option<String>,
     /// RFC 3339 timestamp of the event's last modification (DTSTAMP/LAST-MODIFIED).

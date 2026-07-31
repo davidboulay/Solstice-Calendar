@@ -42,10 +42,67 @@ export function isUserOrganizer(event: CalendarEvent, calendars: Calendar[]): bo
   return selfEmails.includes(event.organizer.email.toLowerCase())
 }
 
-export function isEventReadonly(event: CalendarEvent, calendars: Calendar[]): boolean {
+/**
+ * What this event actually lets you change.
+ *
+ * `isEventReadonly` was all-or-nothing — organizer, or nothing — and wrong in
+ * both directions. It refused edits Google permits (`guestsCanModify`, and
+ * inviting others, whose default is *true*), while offering fields that would
+ * be refused with a 403. An edit that silently reaches nobody is worse than a
+ * field that says no, so the answer is now per capability.
+ */
+export type EventPermissions = {
+  /** Title, time, location, notes, repeat, conference link. */
+  canEditContent: boolean
+  /** Add or remove guests and rooms. */
+  canEditGuests: boolean
+  /** Move it to another of your calendars. */
+  canMoveCalendar: boolean
+  /** Your own reminders — always yours, they are per-user on every provider. */
+  canEditReminders: boolean
+  /** Why editing is limited, for the UI to say so plainly. */
+  reason: "owner" | "read-only-calendar" | "not-organizer"
+}
+
+export function eventPermissions(event: CalendarEvent, calendars: Calendar[]): EventPermissions {
   const calendar = calendars.find((c) => c.slug === event.calendar_slug)
-  if (calendar?.read_only) return true
-  return !isUserOrganizer(event, calendars)
+
+  // A subscribed/holiday calendar: nothing here is yours, not even a reminder.
+  if (calendar?.read_only) {
+    return {
+      canEditContent: false,
+      canEditGuests: false,
+      canMoveCalendar: false,
+      canEditReminders: false,
+      reason: "read-only-calendar",
+    }
+  }
+
+  if (isUserOrganizer(event, calendars)) {
+    return {
+      canEditContent: true,
+      canEditGuests: true,
+      canMoveCalendar: true,
+      canEditReminders: true,
+      reason: "owner",
+    }
+  }
+
+  // An invitation. The provider's own flags decide, not our guess.
+  return {
+    canEditContent: event.guests_can_modify,
+    canEditGuests: event.guests_can_modify || event.guests_can_invite_others,
+    // Moving your copy to another of your calendars is always yours to do.
+    canMoveCalendar: true,
+    canEditReminders: true,
+    reason: "not-organizer",
+  }
+}
+
+/** @deprecated Prefer `eventPermissions` — this collapses distinct rights into
+ * one bit, which is what made the editor both too strict and too permissive. */
+export function isEventReadonly(event: CalendarEvent, calendars: Calendar[]): boolean {
+  return !eventPermissions(event, calendars).canEditContent
 }
 
 /** Whether the event lives on a writable calendar — i.e. it can be deleted or
