@@ -53,6 +53,16 @@ function ExtraTimezoneTimes({ start, end }: { start: EventTime; end: EventTime }
   )
 }
 
+/** Marks a row that is still the user's to change, in the banner's colour. */
+function Yours({ on, children }: { on: boolean; children: React.ReactNode }) {
+  if (!on) return <>{children}</>
+  return (
+    <div className="rounded-md bg-warning/10 px-1 py-0.5 ring-1 ring-warning/20 ring-inset">
+      {children}
+    </div>
+  )
+}
+
 export function EventInfo({
   readonly,
   calendarReadonly,
@@ -133,6 +143,9 @@ export function EventInfo({
 }) {
   // Rooms (Google resource calendars) are shown in the location area, never as
   // invitees. A room that declined (double-booked) is struck through.
+  // In the guest state, the few things you *can* still change are easy to miss
+  // among locked fields, so they carry the banner's tint.
+  const stillYours = !!readonly && rights?.reason === "not-organizer"
   // A room is an attendee, so taking one off is a removal — which needs more
   // than the right to invite. The × used to show regardless and did nothing.
   const canRemoveRooms = rights ? rights.canRemoveGuests : !readonly
@@ -319,18 +332,8 @@ export function EventInfo({
                 />
               )}
 
-          {readonly && rights?.reason === "not-organizer" && (
-            <span className="px-2 text-xs text-muted-foreground">
-              You're a guest here, so only the organizer can change the details. Your response, your
-              reminders and which of your calendars it sits on are still yours.
-            </span>
-          )}
-          {readonly && rights?.reason === "read-only-calendar" && (
-            <span className="px-2 text-xs text-muted-foreground">This calendar is read-only.</span>
-          )}
-
           {(!!guests.length || !readonly || rights?.canAddGuests) && (
-            <>
+            <Yours on={stillYours && !!rights?.canAddGuests}>
               {!!guests.length && <Divider />}
 
               <AttendeesDisplay
@@ -344,22 +347,26 @@ export function EventInfo({
               />
 
               {!!guests.length && <Divider />}
-            </>
+            </Yours>
           )}
 
           {!calendar?.read_only && (
-            <ReminderSelect
-              reminders={reminders ?? []}
-              onSelect={onReminderAdd}
-              onRemove={onReminderRemove}
-            />
+            <Yours on={stillYours}>
+              <ReminderSelect
+                reminders={reminders ?? []}
+                onSelect={onReminderAdd}
+                onRemove={onReminderRemove}
+              />
+            </Yours>
           )}
 
-          <CalendarSelect
-            calendar={calendar}
-            onChange={onCalendarChange}
-            readOnly={calendarReadonly ?? readonly}
-          />
+          <Yours on={stillYours && (rights?.canMoveCalendar ?? false)}>
+            <CalendarSelect
+              calendar={calendar}
+              onChange={onCalendarChange}
+              readOnly={calendarReadonly ?? readonly}
+            />
+          </Yours>
 
           <NotesInput
             value={description}
