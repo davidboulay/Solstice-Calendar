@@ -77,19 +77,17 @@ export const LocationInput = ({
       <InputGroupTextarea
         placeholder={searchOnly ? "Add a room or location" : "Location"}
         // A location is sometimes a 200-character meeting URL (Google puts Zoom
-        // links here). Wrapping one over six lines pushed everything else off
-        // the panel, so it stays on one line, ellipsised, with the full value in
-        // the tooltip — and scrolls sideways while being edited.
+        // links there), and this is a textarea, so one wrapped over six lines and
+        // pushed the rest of the panel out of view. It wraps at most three lines
+        // now and scrolls beyond that. (`wrap="off"` was worse: the textarea grew
+        // to the length of the line and shoved the pin onto its own row.)
         rows={1}
         title={value ?? undefined}
-        wrap="off"
+        className="hover:border-transparent! focus:bg-transparent! pl-2 max-h-[4.5rem] min-w-0 resize-none overflow-y-auto"
         // Search boxes track their own query; a normal field mirrors the value.
         value={searchOnly ? query : (value ?? "")}
         readOnly={readOnly}
-        className={cn(
-          "hover:border-transparent! focus:bg-transparent! pl-2",
-          "resize-none overflow-x-auto overflow-y-hidden whitespace-pre text-ellipsis",
-        )}
+        // (className is set above.)
         onChange={(e) => {
           setQuery(e.target.value)
           if (!searchOnly) onChange(e.target.value)
@@ -112,7 +110,22 @@ export const LocationInput = ({
     </InputGroup>
   )
 
-  if (readOnly) return inputGroup
+  // Read-only: one truncated line rather than a textarea. A field nobody can
+  // type into has no reason to be one, and this can't be pushed out of shape by
+  // its own contents.
+  if (readOnly) {
+    if (!value?.trim()) return null
+    return (
+      <div className="flex min-h-control-height w-full min-w-0 items-center rounded-md">
+        <InputGroupAddon>
+          <PushpinIcon />
+        </InputGroupAddon>
+        <span className="min-w-0 flex-1 truncate pl-2 text-sm" title={value}>
+          {value}
+        </span>
+      </div>
+    )
+  }
 
   const hasContent = roomMatches.length > 0 || suggestions.length > 0
 
