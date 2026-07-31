@@ -57,11 +57,41 @@ const PROVIDERS: Provider[] = [
   { label: "Demio", hosts: ["demio.com"] },
 ]
 
-function hostOf(url: string): string | null {
+/**
+ * A user-typed link in absolute form, or null if it isn't a web link at all.
+ *
+ * The conference field accepts a bare host ("meet.jit.si/abc"), so the stored
+ * value often has no scheme — and then every consumer broke: `new URL()` threw,
+ * so no join button appeared, nothing opened, and the URI written to a CalDAV
+ * CONFERENCE property wasn't a URI. Adding the scheme is done here rather than
+ * only at save time, so links already stored without one still work.
+ *
+ * Returns the candidate as typed (plus the scheme), not `URL.toString()`, which
+ * would quietly rewrite "https://x.com" into "https://x.com/".
+ */
+export function normalizeConferenceUrl(raw: string | null | undefined): string | null {
+  const v = raw?.trim()
+  if (!v) return null
+  const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(v)
+  const candidate = hasScheme ? v : `https://${v}`
   try {
-    const { protocol, hostname } = new URL(url)
+    const { protocol, hostname } = new URL(candidate)
     if (protocol !== "http:" && protocol !== "https:") return null
-    return hostname.toLowerCase()
+    // Only when the scheme had to be guessed: a bare word is a typo, not a host
+    // ("meeting" must not become https://meeting). An explicit scheme is the
+    // user being deliberate, so http://intranet/page is taken as written.
+    if (!hasScheme && !hostname.includes(".") && hostname !== "localhost") return null
+    return candidate
+  } catch {
+    return null
+  }
+}
+
+function hostOf(url: string): string | null {
+  const normalized = normalizeConferenceUrl(url)
+  if (!normalized) return null
+  try {
+    return new URL(normalized).hostname.toLowerCase()
   } catch {
     return null
   }
@@ -102,8 +132,10 @@ export function findMeetingLink(event: {
   location?: string | null
   description?: string | null
 }): MeetingLink | null {
-  const conf = event.conference_url?.trim()
-  if (conf && hostOf(conf)) {
+  // Normalized, so the button opens something and the preview reads sensibly
+  // even when the stored value was typed without a scheme.
+  const conf = normalizeConferenceUrl(event.conference_url)
+  if (conf) {
     return { url: conf, label: meetingProviderLabel(conf) ?? "Join meeting", source: "conference" }
   }
   for (const source of ["location", "description"] as const) {

@@ -4,6 +4,7 @@ import { toast } from "sonner"
 import { eventKey, recurrenceToRpc, type CalendarEvent } from "@/lib/cal-events"
 import { updateEventActiveSource } from "@/lib/cal-source"
 import { toRpcEventTime } from "@/lib/event-time/rpc"
+import { normalizeConferenceUrl } from "@/lib/meeting-links"
 
 export type SyncCalendars = (slugs: string[]) => Promise<void>
 export type SetCalendarEvents = Dispatch<SetStateAction<CalendarEvent[]>>
@@ -39,7 +40,9 @@ export async function updateAndSyncEvent(
       clear_conference: !!original.conference_url && !current.conference_url,
       reminders: current.reminders,
       attendees: current.attendees,
-      conference_url: current.conference_url,
+      // Absolute form, so what reaches the provider is a URI (a CalDAV
+      // CONFERENCE property demands one) and not "meet.jit.si/abc".
+      conference_url: normalizeConferenceUrl(current.conference_url),
       create_google_meet: !!opts?.createGoogleMeet,
     })
     // Sync just the affected calendar(s) — both for a move.

@@ -34,6 +34,10 @@ interface CalendarsContextType {
   reloadCalendars: () => Promise<void>
   /** Slugs of calendars the user has hidden from the views. */
   hiddenCalendarSlugs: Set<string>
+
+  /** Un-hide a calendar (checkbox, isolation, or panel removal). True if it was
+   * hidden and is now visible. */
+  revealCalendar: (slug: string) => boolean
   toggleCalendarVisibility: (slug: string) => void
   /** Slug of the calendar currently isolated (only it visible), or null. */
   isolatedSlug: string | null
@@ -353,6 +357,38 @@ export function CalendarStateProvider({
     [visibilityHidden, setHiddenSlugs],
   )
 
+  /**
+   * Make a calendar visible, whatever is hiding it.
+   *
+   * Called after creating an event on a calendar the user had unchecked: the
+   * event saved correctly and appeared nowhere, which reads exactly like the
+   * save having failed. Three things can hide it — the persisted checkbox set,
+   * an active "show only this" isolation, and removal from the panel — so all
+   * three are cleared. Returns whether anything actually changed, so the caller
+   * can explain the sidebar moving on its own.
+   */
+  const revealCalendar = useCallback(
+    (slug: string): boolean => {
+      const hiddenByCheckbox = visibilityHidden.has(slug)
+      const hiddenByIsolation = !!isolatedSlug && isolatedSlug !== slug
+      const hiddenFromSidebar = sidebarHiddenSlugs.has(slug)
+      if (!hiddenByCheckbox && !hiddenByIsolation && !hiddenFromSidebar) return false
+
+      if (hiddenFromSidebar) restoreToSidebar(slug)
+      if (hiddenByIsolation) setIsolatedSlug(null)
+      if (hiddenByCheckbox) {
+        // Materialize the current visibility (which may be the isolation
+        // overlay) minus this calendar, exactly as the checkbox does.
+        const next = new Set(visibilityHidden)
+        next.delete(slug)
+        setIsolatedSlug(null)
+        setHiddenSlugs([...next])
+      }
+      return true
+    },
+    [visibilityHidden, isolatedSlug, sidebarHiddenSlugs, restoreToSidebar, setHiddenSlugs],
+  )
+
   const toggleIsolate = useCallback((slug: string) => {
     setIsolatedSlug((prev) => (prev === slug ? null : slug))
   }, [])
@@ -470,6 +506,7 @@ export function CalendarStateProvider({
       reloadCalendars: loadCalendarsFromStore,
       hiddenCalendarSlugs,
       toggleCalendarVisibility,
+      revealCalendar,
       isolatedSlug,
       toggleIsolate,
       calendarColorOverrides,
@@ -492,6 +529,7 @@ export function CalendarStateProvider({
       isLoadingCalendars,
       hiddenCalendarSlugs,
       toggleCalendarVisibility,
+      revealCalendar,
       isolatedSlug,
       toggleIsolate,
       calendarColorOverrides,

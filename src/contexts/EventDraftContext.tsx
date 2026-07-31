@@ -33,6 +33,7 @@ import {
 import { toRpcEventTime } from "@/lib/event-time/rpc"
 import { logger } from "@/lib/logger"
 import { parseEventText } from "@/lib/magic-parser"
+import { normalizeConferenceUrl } from "@/lib/meeting-links"
 
 import { useCalEvents } from "./CalEventsContext"
 import { useCalendars } from "./CalendarStateContext"
@@ -115,7 +116,7 @@ function getClosestNextHour(): EventTime {
 }
 
 export function EventDraftProvider({ children }: { children: ReactNode }) {
-  const { calendars } = useCalendars()
+  const { calendars, revealCalendar } = useCalendars()
   const { defaultCalendar, defaultReminders } = useSettings()
   const [isDrafting, setIsDrafting] = useState(false)
   const [draftPopoverOpen, _setDraftPopoverOpen] = useState(false)
@@ -227,12 +228,20 @@ export function EventDraftProvider({ children }: { children: ReactNode }) {
       reminders: draftReminders,
       organizer: null,
       attendees: draftEvent.attendees,
-      conference_url: draftEvent.conferenceUrl ?? null,
+      conference_url: normalizeConferenceUrl(draftEvent.conferenceUrl),
       calendar_slug: draftEvent.calendarId,
       color: null,
       updated: null,
     }
     setCalendarEvents((prev) => [...prev, optimisticEvent])
+
+    // Creating on a calendar you had unchecked used to save correctly and show
+    // nothing — indistinguishable from the save failing. Reveal it, and say so,
+    // since the left panel changing on its own needs explaining.
+    if (revealCalendar(draftEvent.calendarId)) {
+      const name = calendars.find((c) => c.slug === draftEvent.calendarId)?.name
+      toast.info(name ? `Showing “${name}” — it was hidden` : "Showing the event's calendar")
+    }
 
     logger.info("Create event:", draftEvent)
     // Close the compose popover *before* reseeding the default draft, so the
@@ -252,7 +261,8 @@ export function EventDraftProvider({ children }: { children: ReactNode }) {
       recurrence: draftEvent.recurrence ? recurrenceToRpc(draftEvent.recurrence) : null,
       reminders: draftReminders,
       attendees: draftEvent.attendees,
-      conference_url: draftEvent.conferenceUrl,
+      // Absolute, so the provider gets a URI and the join button works.
+      conference_url: normalizeConferenceUrl(draftEvent.conferenceUrl),
       // The engine mints a Meet link when set (through the owning account, so
       // dedicated create_event_with_meet call instead).
       create_google_meet: !!draftEvent.createGoogleMeet,

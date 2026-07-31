@@ -206,6 +206,12 @@ fn parse_trigger_minutes(value: &str) -> Option<i32> {
     Some(signed as i32)
 }
 
+/// http/https only — case-insensitively, since iCalendar doesn't promise a case.
+fn is_web_url(v: &str) -> bool {
+    let lower = v.to_ascii_lowercase();
+    lower.starts_with("http://") || lower.starts_with("https://")
+}
+
 fn apply_property(ev: &mut VEvent, name: &str, params: &[(String, String)], value: &str) {
     match name {
         "UID" => ev.uid = value.to_string(),
@@ -216,7 +222,11 @@ fn apply_property(ev: &mut VEvent, name: &str, params: &[(String, String)], valu
         // the purpose-built property and wins; URL is a weaker signal (some
         // clients put a web page there), so it only fills a gap.
         "CONFERENCE" => ev.conference_url = Some(value.trim().to_string()),
-        "URL" if ev.conference_url.is_none() => {
+        // Only a web link. Apple writes URL:message:<id> on events created from
+        // Mail (and messages://… for those from Messages), which is a pointer
+        // back to the email, not somewhere to join — importing those as the
+        // conference link put a bogus meeting on half the iCloud calendar.
+        "URL" if ev.conference_url.is_none() && is_web_url(value.trim()) => {
             ev.conference_url = Some(value.trim().to_string())
         }
         "STATUS" => ev.status = Some(value.to_string()),
@@ -451,6 +461,33 @@ mod tests {
         assert_eq!(
             parse_vevents(&both)[0].conference_url.as_deref(),
             Some("https://whereby.com/room")
+        );
+    }
+
+    /// Apple writes URL:message:<id> on events created from Mail and
+    /// messages://… on those from Messages. Importing those as the conference
+    /// link put a bogus meeting on half the iCloud calendar.
+    #[test]
+    fn apple_mail_urls_are_not_conference_links() {
+        for url in [
+            "message:%3Cabc@smtp-relay.sendinblue.com%3E?c=1",
+            "messages://open?message-guid=BBD49AF8",
+            "webcal://example.com/feed.ics",
+        ] {
+            let ics = SAMPLE.replace(
+                "LOCATION:Central\r\n",
+                &format!("LOCATION:Central\r\nURL:{url}\r\n"),
+            );
+            assert_eq!(parse_vevents(&ics)[0].conference_url, None, "should ignore {url}");
+        }
+        // …but a real web link in URL is still taken.
+        let web = SAMPLE.replace(
+            "LOCATION:Central\r\n",
+            "LOCATION:Central\r\nURL:https://meet.jit.si/Room\r\n",
+        );
+        assert_eq!(
+            parse_vevents(&web)[0].conference_url.as_deref(),
+            Some("https://meet.jit.si/Room")
         );
     }
 

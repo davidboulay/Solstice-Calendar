@@ -6,6 +6,7 @@ import {
   joinLabel,
   locationIsJustTheLink,
   meetingProviderLabel,
+  normalizeConferenceUrl,
   prettyUrl,
 } from "./meeting-links"
 
@@ -172,5 +173,44 @@ describe("prettyUrl", () => {
   it("drops the scheme and a trailing slash", () => {
     expect(prettyUrl("https://meet.google.com/abc-defg-hij")).toBe("meet.google.com/abc-defg-hij")
     expect(prettyUrl("http://example.com/")).toBe("example.com")
+  })
+})
+
+describe("normalizeConferenceUrl", () => {
+  it("adds the scheme the conference field lets you omit", () => {
+    // The real bug: pasted as "meet.jit.si/…", stored verbatim, and then every
+    // consumer's `new URL()` threw — no button, nothing to open, and an invalid
+    // URI written to iCloud's CONFERENCE property.
+    expect(normalizeConferenceUrl("meet.jit.si/SolsticeTest")).toBe(
+      "https://meet.jit.si/SolsticeTest",
+    )
+    expect(normalizeConferenceUrl("  us06web.zoom.us/j/1  ")).toBe("https://us06web.zoom.us/j/1")
+  })
+
+  it("leaves an absolute link exactly as typed", () => {
+    // Not URL.toString(), which would rewrite this to "https://x.com/".
+    expect(normalizeConferenceUrl("https://x.com")).toBe("https://x.com")
+    expect(normalizeConferenceUrl("http://intranet/page")).toBe("http://intranet/page")
+  })
+
+  it("rejects what isn't a web link", () => {
+    for (const v of [
+      "",
+      "   ",
+      null,
+      undefined,
+      "meeting",
+      "javascript:alert(1)",
+      "message:%3Cabc%3E",
+    ]) {
+      expect(normalizeConferenceUrl(v)).toBeNull()
+    }
+  })
+
+  it("makes a scheme-less stored link work end to end", () => {
+    const link = findMeetingLink({ conference_url: "meet.jit.si/SolsticeTest" })
+    expect(link?.label).toBe("Jitsi")
+    expect(link?.url).toBe("https://meet.jit.si/SolsticeTest")
+    expect(joinLabel(link!)).toBe("Join with Jitsi")
   })
 })
