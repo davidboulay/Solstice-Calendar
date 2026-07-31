@@ -193,7 +193,7 @@ export function EventInfo({
         {/* Above the title, where it is read before anything is attempted — the
             muted one-liner further down was missed entirely. */}
         {readonly && rights && rights.reason !== "owner" && (
-          <div className="mb-1 flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-2">
+          <div className="mb-3 flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-2">
             <UserQuestionIcon className="mt-px size-4 shrink-0 text-warning" />
             <p className="text-xs leading-snug">
               {rights.reason === "read-only-calendar" ? (
@@ -212,7 +212,7 @@ export function EventInfo({
           </div>
         )}
 
-        <div className="flex min-h-control-height items-center">
+        <div className="mb-1 flex min-h-control-height items-center">
           <Textarea
             ref={summaryRef}
             placeholder="Event Title"

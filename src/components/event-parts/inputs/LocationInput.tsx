@@ -76,10 +76,20 @@ export const LocationInput = ({
       </InputGroupAddon>
       <InputGroupTextarea
         placeholder={searchOnly ? "Add a room or location" : "Location"}
+        // A location is sometimes a 200-character meeting URL (Google puts Zoom
+        // links here). Wrapping one over six lines pushed everything else off
+        // the panel, so it stays on one line, ellipsised, with the full value in
+        // the tooltip — and scrolls sideways while being edited.
+        rows={1}
+        title={value ?? undefined}
+        wrap="off"
         // Search boxes track their own query; a normal field mirrors the value.
         value={searchOnly ? query : (value ?? "")}
         readOnly={readOnly}
-        className={"hover:border-transparent! focus:bg-transparent! pl-2"}
+        className={cn(
+          "hover:border-transparent! focus:bg-transparent! pl-2",
+          "resize-none overflow-x-auto overflow-y-hidden whitespace-pre text-ellipsis",
+        )}
         onChange={(e) => {
           setQuery(e.target.value)
           if (!searchOnly) onChange(e.target.value)

@@ -258,9 +258,10 @@ const CalendarDayButton = memo(function CalendarDayButton({
         // tint, the viewed week in the lighter hover tint.
         modifiers["viewedWeek"] && !modifiers["currentWeek"] && "bg-hover",
         modifiers["currentWeek"] && "bg-surface-today",
-        // selected day: just a heavier number — the viewed week's tint is the
-        // only band; a filled box would compete with the today block.
-        "data-[selected-single=true]:font-semibold! data-[selected-single=true]:text-foreground!",
+        // selected day: a heavier number, in the today red so the day you're
+        // looking at is findable at a glance. No filled box — that belongs to
+        // today alone, and two blocks would compete.
+        "data-[selected-single=true]:font-semibold! data-[selected-single=true]:text-today!",
         // today: a solid --today block with --background text (design §3)
         "data-[today=true]:bg-today! data-[today=true]:text-primary-foreground! data-[today=true]:font-semibold",
         className,

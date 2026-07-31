@@ -14,7 +14,6 @@ import { GlobalShortcuts } from "@/components/shortcuts/GlobalShortcuts"
 import { Sidebar } from "@/components/sidebar/Sidebar"
 import { MassDeleteConfirmDialog } from "@/components/sync/MassDeleteConfirmDialog"
 import { openSettingsWindow } from "@/components/toolbar/SettingsButton"
-import { DragRegion } from "@/components/ui/drag-region"
 
 import { AgendaFocusProvider } from "@/contexts/AgendaFocusContext"
 import { CalEventsProvider } from "@/contexts/CalEventsContext"
@@ -51,7 +50,10 @@ export function AppWindow({ preload }: { preload: Preload }) {
 function App() {
   const { calendarView, setCalendarView } = useCalendarView()
 
-  const isMd = useBreakpoint("md")
+  // The calendar is the app; the sidebar is what gives way when space runs out.
+  // Squeezing used to drop the *grid* and leave a full-width sidebar, so the
+  // window could be narrowed until no calendar was visible at all.
+  const showSidebar = useBreakpoint("sidebar")
 
   // Pop the full-screen "meeting starting" overlay a few minutes before any
   // video-call event begins.
@@ -72,24 +74,20 @@ function App() {
       <GlobalShortcuts onChangeCalendarView={setCalendarView} />
       <UpdateNotifier />
 
-      {isMd ? (
+      <AppToolbar calendarView={calendarView} onChangeCalendarView={setCalendarView} />
+      <div className="flex grow min-h-0">
+        {showSidebar && <Sidebar />}
+        <Main calendarView={calendarView} />
+      </div>
+      {/* Below the threshold a popover has nowhere to sit, so the panel slides
+          in from the side instead. */}
+      {showSidebar ? (
         <>
-          <AppToolbar calendarView={calendarView} onChangeCalendarView={setCalendarView} />
-          <div className="flex grow min-h-0">
-            <Sidebar />
-            <Main calendarView={calendarView} />
-          </div>
           <PopoverEditEvent />
           <PopoverNewEvent />
         </>
       ) : (
-        <>
-          <DragRegion className="absolute h-4! w-full" />
-          <div className="flex grow min-h-0">
-            <Sidebar />
-          </div>
-          <SheetEvent />
-        </>
+        <SheetEvent />
       )}
     </main>
   )
