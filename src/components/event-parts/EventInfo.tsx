@@ -319,7 +319,14 @@ export function EventInfo({
             readOnly={calendarReadonly ?? readonly}
           />
 
-          <NotesInput value={description} onChange={onDescriptionChange} readOnly={readonly} />
+          <NotesInput
+            value={description}
+            onChange={onDescriptionChange}
+            readOnly={readonly}
+            // Only where the provider stores HTML. iCalendar's DESCRIPTION is
+            // TEXT, so markup sent there shows up as tags in Apple Calendar.
+            rich={calendar?.provider === "google" || calendar?.provider === "outlook"}
+          />
         </div>
       </div>
 

@@ -132,7 +132,14 @@ export type EventHtml = {
  * Sanitize an event description for display. Returns null when the input isn't
  * HTML (or has no rendered content), so the caller falls back to plain text.
  */
-export function sanitizeEventHtml(raw: string): EventHtml | null {
+export function sanitizeEventHtml(
+  raw: string,
+  opts?: {
+    /** Wrap bare URLs in links. Off while editing: rewriting the text under the
+     * caret moves it, and "https://" would become a link mid-word. */
+    linkify?: boolean
+  },
+): EventHtml | null {
   if (!looksLikeHtml(raw)) return null
   let doc: Document
   try {
@@ -144,7 +151,7 @@ export function sanitizeEventHtml(raw: string): EventHtml | null {
   if (!body) return null
 
   clean(body)
-  linkifyTextNodes(body)
+  if (opts?.linkify !== false) linkifyTextNodes(body)
 
   // Nothing left worth showing (e.g. the whole thing was a tracking pixel).
   if (!body.textContent?.trim() && !body.querySelector("hr,br,table")) return null
