@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils"
 
 import { CloseIcon } from "@/icons/close"
 import { RoomIcon } from "@/icons/room"
+import { UserQuestionIcon } from "@/icons/user-question"
 
 import { NotesInput } from "./inputs/NotesInput"
 import { RsvpFooter } from "./inputs/RsvpFooter"
@@ -132,6 +133,9 @@ export function EventInfo({
 }) {
   // Rooms (Google resource calendars) are shown in the location area, never as
   // invitees. A room that declined (double-booked) is struck through.
+  // A room is an attendee, so taking one off is a removal — which needs more
+  // than the right to invite. The × used to show regardless and did nothing.
+  const canRemoveRooms = rights ? rights.canRemoveGuests : !readonly
   const rooms = (attendees ?? []).filter(isRoomAttendee)
   const guests = (attendees ?? []).filter((a) => !isRoomAttendee(a))
   const handleGuestsChange = onAttendeesChange
@@ -173,6 +177,28 @@ export function EventInfo({
     // the popover's max height was simply unreachable.
     <div className="flex flex-col grow min-h-0">
       <div className="flex flex-col gap-1 grow min-h-0 overflow-y-auto p-2">
+        {/* Above the title, where it is read before anything is attempted — the
+            muted one-liner further down was missed entirely. */}
+        {readonly && rights && rights.reason !== "owner" && (
+          <div className="mb-1 flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-2">
+            <UserQuestionIcon className="mt-px size-4 shrink-0 text-warning" />
+            <p className="text-xs leading-snug">
+              {rights.reason === "read-only-calendar" ? (
+                <>
+                  <span className="font-medium">This calendar is read-only.</span> Nothing on it can
+                  be changed from here.
+                </>
+              ) : (
+                <>
+                  <span className="font-medium">You're a guest on this event.</span> Only its
+                  organizer can change the details, so those fields are locked. Your response, your
+                  reminders, and which of your calendars it sits on are still yours.
+                </>
+              )}
+            </p>
+          </div>
+        )}
+
         <div className="flex min-h-control-height items-center">
           <Textarea
             ref={summaryRef}
@@ -232,7 +258,7 @@ export function EventInfo({
                     >
                       {room.name ?? room.email}
                     </span>
-                    {handleRemoveRoom && (
+                    {handleRemoveRoom && canRemoveRooms && (
                       <button
                         type="button"
                         onClick={() => handleRemoveRoom(room.email)}
@@ -245,7 +271,7 @@ export function EventInfo({
                   </div>
                 )
               })}
-              {!readonly && (
+              {(rights ? rights.canAddGuests : !readonly) && (
                 <LocationInput
                   searchOnly
                   value=""
@@ -303,7 +329,7 @@ export function EventInfo({
             <span className="px-2 text-xs text-muted-foreground">This calendar is read-only.</span>
           )}
 
-          {(!!guests.length || !readonly || rights?.canEditGuests) && (
+          {(!!guests.length || !readonly || rights?.canAddGuests) && (
             <>
               {!!guests.length && <Divider />}
 
@@ -312,7 +338,8 @@ export function EventInfo({
                 attendees={guests}
                 // Not `readonly`: an attendee may usually still invite others —
                 // guestsCanInviteOthers defaults to true, and we refused it.
-                readOnly={rights ? !rights.canEditGuests : readonly}
+                readOnly={rights ? !rights.canAddGuests : readonly}
+                canRemove={rights ? rights.canRemoveGuests : !readonly}
                 onAttendeesChange={handleGuestsChange}
               />
 

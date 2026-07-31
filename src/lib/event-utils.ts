@@ -54,8 +54,14 @@ export function isUserOrganizer(event: CalendarEvent, calendars: Calendar[]): bo
 export type EventPermissions = {
   /** Title, time, location, notes, repeat, conference link. */
   canEditContent: boolean
-  /** Add or remove guests and rooms. */
-  canEditGuests: boolean
+  /** Invite someone (or book a room). Google's guestsCanInviteOthers, whose
+   * default is true — so this is usually allowed even on someone else's event. */
+  canAddGuests: boolean
+  /** Take an existing guest or room off the event. Not the same right: removing
+   * the organizer's attendee is a modification of their event, so it needs
+   * guestsCanModify. Offering it without that produced a remove button that
+   * did nothing but hide itself. */
+  canRemoveGuests: boolean
   /** Move it to another of your calendars. */
   canMoveCalendar: boolean
   /** Your own reminders — always yours, they are per-user on every provider. */
@@ -71,7 +77,8 @@ export function eventPermissions(event: CalendarEvent, calendars: Calendar[]): E
   if (calendar?.read_only) {
     return {
       canEditContent: false,
-      canEditGuests: false,
+      canAddGuests: false,
+      canRemoveGuests: false,
       canMoveCalendar: false,
       canEditReminders: false,
       reason: "read-only-calendar",
@@ -81,7 +88,8 @@ export function eventPermissions(event: CalendarEvent, calendars: Calendar[]): E
   if (isUserOrganizer(event, calendars)) {
     return {
       canEditContent: true,
-      canEditGuests: true,
+      canAddGuests: true,
+      canRemoveGuests: true,
       canMoveCalendar: true,
       canEditReminders: true,
       reason: "owner",
@@ -91,7 +99,8 @@ export function eventPermissions(event: CalendarEvent, calendars: Calendar[]): E
   // An invitation. The provider's own flags decide, not our guess.
   return {
     canEditContent: event.guests_can_modify,
-    canEditGuests: event.guests_can_modify || event.guests_can_invite_others,
+    canAddGuests: event.guests_can_modify || event.guests_can_invite_others,
+    canRemoveGuests: event.guests_can_modify,
     // Moving your copy to another of your calendars is always yours to do.
     canMoveCalendar: true,
     canEditReminders: true,

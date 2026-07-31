@@ -42,7 +42,8 @@ describe("eventPermissions", () => {
     )
     expect(p).toMatchObject({
       canEditContent: true,
-      canEditGuests: true,
+      canAddGuests: true,
+      canRemoveGuests: true,
       canMoveCalendar: true,
       canEditReminders: true,
       reason: "owner",
@@ -61,23 +62,36 @@ describe("eventPermissions", () => {
   it("lets a guest invite others, which is Google's default", () => {
     // The old all-or-nothing check refused this outright, though the API allows
     // it: guestsCanInviteOthers is true unless the organizer says otherwise.
-    expect(eventPermissions(event(), [calendar()]).canEditGuests).toBe(true)
+    expect(eventPermissions(event(), [calendar()]).canAddGuests).toBe(true)
     expect(
-      eventPermissions(event({ guests_can_invite_others: false }), [calendar()]).canEditGuests,
+      eventPermissions(event({ guests_can_invite_others: false }), [calendar()]).canAddGuests,
     ).toBe(false)
+  })
+
+  it("separates inviting from removing", () => {
+    // Being allowed to invite someone is not permission to take the organizer's
+    // guests (or their booked room) off the event — that needs guestsCanModify.
+    // Conflating them gave a remove button that only hid itself.
+    const p = eventPermissions(event(), [calendar()])
+    expect(p.canAddGuests).toBe(true)
+    expect(p.canRemoveGuests).toBe(false)
+
+    const modifiable = eventPermissions(event({ guests_can_modify: true }), [calendar()])
+    expect(modifiable.canRemoveGuests).toBe(true)
   })
 
   it("honours guestsCanModify, which used to be ignored entirely", () => {
     const p = eventPermissions(event({ guests_can_modify: true }), [calendar()])
     expect(p.canEditContent).toBe(true)
-    expect(p.canEditGuests).toBe(true)
+    expect(p.canAddGuests).toBe(true)
   })
 
   it("permits nothing on a read-only calendar, not even a reminder", () => {
     const p = eventPermissions(event(), [calendar({ read_only: true })])
     expect(p).toMatchObject({
       canEditContent: false,
-      canEditGuests: false,
+      canAddGuests: false,
+      canRemoveGuests: false,
       canMoveCalendar: false,
       canEditReminders: false,
       reason: "read-only-calendar",

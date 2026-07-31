@@ -33,11 +33,15 @@ export function AttendeesDisplay({
   organizer,
   attendees,
   readOnly,
+  canRemove,
   onAttendeesChange,
 }: {
   organizer?: EventAttendee | null
   attendees?: EventAttendee[]
   readOnly?: boolean
+  /** Whether existing guests can be taken off. Defaults to whatever adding
+   * allows; on an invitation you may usually add but not remove. */
+  canRemove?: boolean
   onAttendeesChange?: (attendees: EventAttendee[]) => void
 }) {
   const [inputValue, setInputValue] = useState("")
@@ -46,6 +50,7 @@ export function AttendeesDisplay({
   const anchorRef = useRef<HTMLDivElement>(null)
 
   const canEdit = !readOnly && !!onAttendeesChange
+  const canTakeOff = canEdit && canRemove !== false
 
   const contacts = useContactSuggestions()
   const remoteContacts = useGoogleContactSearch(canEdit ? inputValue : "")
@@ -140,7 +145,7 @@ export function AttendeesDisplay({
         <AttendeeRow
           key={a.email}
           attendee={resolveName(a)}
-          onRemove={canEdit ? () => removeAttendee(attendeeKey(a.email)) : undefined}
+          onRemove={canTakeOff ? () => removeAttendee(attendeeKey(a.email)) : undefined}
         />
       ))}
 
