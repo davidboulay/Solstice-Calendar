@@ -17,7 +17,8 @@ import {
   isAllDay,
   toInteropDate,
 } from "@/lib/event-time"
-import { eventGuests } from "@/lib/event-utils"
+import { eventGuests, eventRooms } from "@/lib/event-utils"
+import { locationIsMappable, mapsUrl } from "@/lib/maps"
 import { findMeetingLink, joinLabel, locationIsJustTheLink, prettyUrl } from "@/lib/meeting-links"
 import { recurrenceToRRuleSet } from "@/lib/rrule-utils"
 import { cn } from "@/lib/utils"
@@ -120,6 +121,11 @@ export function EventDetails({
   // forwarded Zoom or an external Teams invite is a bare URL in the location or
   // the notes, so look there too (display only — never written back).
   const meeting = findMeetingLink(event)
+  // A room's name is in `location` too; only a real place gets a map link.
+  const mappable = locationIsMappable(
+    event.location,
+    eventRooms(event).map((r) => r.name),
+  )
 
   return (
     <div className="flex flex-col grow min-h-0">
@@ -163,7 +169,24 @@ export function EventDetails({
 
         {event.location && !locationIsJustTheLink(event.location, meeting) && (
           <Row icon={<RoomIcon className="size-4 text-muted-foreground" />} className="mt-4">
-            <div className="text-[13px] wrap-anywhere">{event.location}</div>
+            {mappable ? (
+              // A place opens on a map. A booked room's name or a meeting URL
+              // does not — Maps would just search for the text.
+              <button
+                type="button"
+                title="Open in Google Maps"
+                onClick={() =>
+                  void import("@tauri-apps/plugin-opener").then((m) =>
+                    m.openUrl(mapsUrl(event.location)!),
+                  )
+                }
+                className="cursor-pointer text-left text-[13px] underline decoration-divider decoration-1 underline-offset-[3px] wrap-anywhere hover:decoration-foreground"
+              >
+                {event.location}
+              </button>
+            ) : (
+              <div className="text-[13px] wrap-anywhere">{event.location}</div>
+            )}
           </Row>
         )}
 
