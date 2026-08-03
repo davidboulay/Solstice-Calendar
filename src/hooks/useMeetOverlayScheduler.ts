@@ -9,8 +9,6 @@ import { toInteropDate } from "@/lib/event-time"
 import { isDeclinedEvent } from "@/lib/event-utils"
 import { openMeetOverlay } from "@/lib/meet-overlay"
 
-/** How far ahead of a meeting's start we pop the overlay. */
-const LEAD_MS = 5 * 60 * 1000
 const TICK_MS = 30 * 1000
 const SHOWN_KEY = "meetOverlayShown"
 
@@ -38,7 +36,8 @@ function saveShown(m: Map<string, number>) {
  */
 export function useMeetOverlayScheduler() {
   const { calendarEvents } = useCalEvents()
-  const { timeFormat, notificationsEnabled, meetOverlayEnabled } = useSettings()
+  const { timeFormat, notificationsEnabled, meetOverlayEnabled, meetOverlayLeadMinutes } =
+    useSettings()
   const { calendars, hiddenCalendarSlugs } = useCalendars()
 
   const shownRef = useRef<Map<string, number>>(loadShown())
@@ -47,6 +46,7 @@ export function useMeetOverlayScheduler() {
     // Two switches: notifications overall, and this one specifically — a window
     // that fills the screen deserves its own.
     if (!notificationsEnabled || !meetOverlayEnabled) return
+    const leadMs = meetOverlayLeadMinutes * 60 * 1000
 
     const tick = () => {
       const now = Date.now()
@@ -68,8 +68,8 @@ export function useMeetOverlayScheduler() {
 
         const startMs = toInteropDate(event.start).getTime()
         if (!Number.isFinite(startMs)) continue
-        // Only meetings starting within the next lead window (and not already past).
-        if (startMs <= now || startMs > now + LEAD_MS) continue
+        // Only meetings starting within the lead window (and not already past).
+        if (startMs <= now || startMs > now + leadMs) continue
 
         const key = `${eventKey(event)}::${startMs}`
         if (shown.has(key)) continue
@@ -97,6 +97,7 @@ export function useMeetOverlayScheduler() {
     hiddenCalendarSlugs,
     notificationsEnabled,
     meetOverlayEnabled,
+    meetOverlayLeadMinutes,
     timeFormat,
   ])
 }

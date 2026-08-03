@@ -3,8 +3,15 @@ import { useId } from "react"
 import { ReminderSelect } from "@/components/event-parts/inputs/ReminderSelect"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 
-import { useSettings } from "@/contexts/SettingsContext"
+import { MEET_OVERLAY_LEAD_CHOICES, useSettings } from "@/contexts/SettingsContext"
 
 export function RemindersPage() {
   return (
@@ -21,6 +28,8 @@ const NotificationsSection = () => {
     setNotificationsEnabled,
     meetOverlayEnabled,
     setMeetOverlayEnabled,
+    meetOverlayLeadMinutes,
+    setMeetOverlayLeadMinutes,
   } = useSettings()
   const id = useId()
   const overlayId = useId()
@@ -56,9 +65,30 @@ const NotificationsSection = () => {
           </Label>
         </div>
         <p className="pl-7 text-xs text-muted-foreground">
-          Fills the screen five minutes before a meeting with a join link, with Join and Dismiss. It
-          closes itself once the meeting is underway.
+          Fills the screen before a meeting with a join link, offering Join and Dismiss. It closes
+          itself once the meeting is underway.
         </p>
+
+        <div className="flex items-center gap-2 pt-1 pl-7">
+          <span className="text-xs text-muted-foreground">Show it</span>
+          <Select
+            value={String(meetOverlayLeadMinutes)}
+            onValueChange={(v) => void setMeetOverlayLeadMinutes(Number(v))}
+            disabled={!notificationsEnabled || !meetOverlayEnabled}
+          >
+            <SelectTrigger className="w-[130px]" ghost={false}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {MEET_OVERLAY_LEAD_CHOICES.map((m) => (
+                <SelectItem key={m} value={String(m)}>
+                  {m === 1 ? "1 minute" : `${m} minutes`}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <span className="text-xs text-muted-foreground">before it starts</span>
+        </div>
       </div>
     </div>
   )

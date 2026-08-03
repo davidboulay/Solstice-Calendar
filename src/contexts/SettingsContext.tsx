@@ -13,6 +13,7 @@ import {
   TIMEZONE_LABELS_CHANGED,
   TIME_FORMAT_CHANGED,
   MEET_OVERLAY_ENABLED_CHANGED,
+  MEET_OVERLAY_LEAD_CHANGED,
   WEATHER_SETTINGS_CHANGED,
 } from "@/rpc/events"
 
@@ -60,9 +61,20 @@ function loadTimezoneLabels(): Record<string, string> {
 // in the main window), so localStorage rather than the Rust config — which is
 // for settings the reminder daemon also reads.
 const MEET_OVERLAY_ENABLED_KEY = "meetOverlayEnabled"
+const MEET_OVERLAY_LEAD_KEY = "meetOverlayLeadMinutes"
+
+/** How long before a meeting the overlay appears. */
+export const MEET_OVERLAY_LEAD_CHOICES = [1, 2, 5, 10, 15, 30] as const
+const DEFAULT_MEET_OVERLAY_LEAD = 5
 
 function loadMeetOverlayEnabled(): boolean {
   return localStorage.getItem(MEET_OVERLAY_ENABLED_KEY) !== "false"
+}
+function loadMeetOverlayLead(): number {
+  const n = Number(localStorage.getItem(MEET_OVERLAY_LEAD_KEY))
+  // Anything unparseable or off the scale falls back rather than scheduling a
+  // pop-up minutes into next week.
+  return Number.isFinite(n) && n >= 1 && n <= 120 ? n : DEFAULT_MEET_OVERLAY_LEAD
 }
 
 const WEATHER_ENABLED_KEY = "weatherEnabled"
@@ -159,6 +171,9 @@ interface SettingsContextType {
   /** Whether a video meeting pops the full-screen overlay before it starts. */
   meetOverlayEnabled: boolean
   setMeetOverlayEnabled: (enabled: boolean) => Promise<void>
+  /** Minutes before the start that the overlay appears. */
+  meetOverlayLeadMinutes: number
+  setMeetOverlayLeadMinutes: (minutes: number) => Promise<void>
   weatherLocation: string
   setWeatherLocation: (location: string) => Promise<void>
   weatherAutoLocation: boolean
@@ -195,6 +210,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [timezoneLabels, setTimezoneLabelsState] =
     useState<Record<string, string>>(loadTimezoneLabels)
   const [meetOverlayEnabled, setMeetOverlayEnabledState] = useState<boolean>(loadMeetOverlayEnabled)
+  const [meetOverlayLeadMinutes, setMeetOverlayLeadState] = useState<number>(loadMeetOverlayLead)
   const [weatherEnabled, setWeatherEnabledState] = useState<boolean>(loadWeatherEnabled)
   const [weatherLocation, setWeatherLocationState] = useState<string>(loadWeatherLocation)
   const [weatherAutoLocation, setWeatherAutoLocationState] = useState<boolean>(loadWeatherAuto)
@@ -243,6 +259,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     })
     const unlistenMeetOverlay = listen<boolean>(MEET_OVERLAY_ENABLED_CHANGED, (event) => {
       setMeetOverlayEnabledState(event.payload)
+    })
+    const unlistenMeetOverlayLead = listen<number>(MEET_OVERLAY_LEAD_CHANGED, (event) => {
+      setMeetOverlayLeadState(event.payload)
     })
     const unlistenNotifications = listen<boolean>(NOTIFICATIONS_ENABLED_CHANGED, (event) => {
       setNotificationsEnabledState(event.payload)
@@ -370,6 +389,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     await emit(MEET_OVERLAY_ENABLED_CHANGED, enabled)
   }
 
+  const setMeetOverlayLeadMinutes = async (minutes: number) => {
+    setMeetOverlayLeadState(minutes)
+    localStorage.setItem(MEET_OVERLAY_LEAD_KEY, String(minutes))
+    await emit(MEET_OVERLAY_LEAD_CHANGED, minutes)
+  }
+
   const setWeatherEnabled = async (enabled: boolean) => {
     setWeatherEnabledState(enabled)
     localStorage.setItem(WEATHER_ENABLED_KEY, String(enabled))
@@ -426,6 +451,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         notificationsEnabled,
         meetOverlayEnabled,
         setMeetOverlayEnabled,
+        meetOverlayLeadMinutes,
+        setMeetOverlayLeadMinutes,
         setNotificationsEnabled,
         autoSyncEnabled,
         setAutoSyncEnabled,
