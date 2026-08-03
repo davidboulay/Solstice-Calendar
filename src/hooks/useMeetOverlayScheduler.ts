@@ -38,13 +38,15 @@ function saveShown(m: Map<string, number>) {
  */
 export function useMeetOverlayScheduler() {
   const { calendarEvents } = useCalEvents()
-  const { timeFormat, notificationsEnabled } = useSettings()
+  const { timeFormat, notificationsEnabled, meetOverlayEnabled } = useSettings()
   const { calendars, hiddenCalendarSlugs } = useCalendars()
 
   const shownRef = useRef<Map<string, number>>(loadShown())
 
   useEffect(() => {
-    if (!notificationsEnabled) return
+    // Two switches: notifications overall, and this one specifically — a window
+    // that fills the screen deserves its own.
+    if (!notificationsEnabled || !meetOverlayEnabled) return
 
     const tick = () => {
       const now = Date.now()
@@ -89,5 +91,12 @@ export function useMeetOverlayScheduler() {
     tick()
     const id = setInterval(tick, TICK_MS)
     return () => clearInterval(id)
-  }, [calendarEvents, calendars, hiddenCalendarSlugs, notificationsEnabled, timeFormat])
+  }, [
+    calendarEvents,
+    calendars,
+    hiddenCalendarSlugs,
+    notificationsEnabled,
+    meetOverlayEnabled,
+    timeFormat,
+  ])
 }

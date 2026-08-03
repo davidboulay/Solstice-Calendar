@@ -13,6 +13,8 @@
     "core:window:allow-center",
     "notification:default",
     "dialog:allow-open",
-    "log:default"
+    "log:default",
+    "core:window:allow-set-theme",
+    "core:window:allow-destroy"
   ]
 }

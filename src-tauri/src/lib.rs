@@ -7,6 +7,10 @@ mod oauth;
 mod routes;
 #[cfg(target_os = "linux")]
 mod single_instance;
+
+/// Label of the "meeting starting" overlay window. Must match
+/// MEET_OVERLAY_LABEL in src/lib/meet-overlay.ts.
+pub const MEET_OVERLAY_LABEL: &str = "meet-overlay";
 mod tray;
 mod updater;
 

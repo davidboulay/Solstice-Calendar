@@ -16,11 +16,17 @@ export function RemindersPage() {
 }
 
 const NotificationsSection = () => {
-  const { notificationsEnabled, setNotificationsEnabled } = useSettings()
+  const {
+    notificationsEnabled,
+    setNotificationsEnabled,
+    meetOverlayEnabled,
+    setMeetOverlayEnabled,
+  } = useSettings()
   const id = useId()
+  const overlayId = useId()
 
   return (
-    <div className="flex flex-col gap-2 w-[300px]">
+    <div className="flex flex-col gap-3 w-[360px]">
       <div className="flex items-center gap-3">
         <Checkbox
           id={id}
@@ -31,6 +37,28 @@ const NotificationsSection = () => {
         <Label htmlFor={id} className="cursor-pointer text-sm">
           Enable notifications
         </Label>
+      </div>
+
+      {/* Its own switch: a full-screen window that takes the whole display is a
+          far bigger interruption than a notification, and there was no way to
+          turn it off short of turning off notifications altogether. */}
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center gap-3">
+          <Checkbox
+            id={overlayId}
+            checked={notificationsEnabled && meetOverlayEnabled}
+            disabled={!notificationsEnabled}
+            onCheckedChange={(checked) => void setMeetOverlayEnabled(checked === true)}
+            className="cursor-pointer"
+          />
+          <Label htmlFor={overlayId} className="cursor-pointer text-sm">
+            Full-screen alert before a video meeting
+          </Label>
+        </div>
+        <p className="pl-7 text-xs text-muted-foreground">
+          Fills the screen five minutes before a meeting with a join link, with Join and Dismiss. It
+          closes itself once the meeting is underway.
+        </p>
       </div>
     </div>
   )

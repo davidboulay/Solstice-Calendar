@@ -12,6 +12,7 @@ import {
   START_AT_LOGIN_CHANGED,
   TIMEZONE_LABELS_CHANGED,
   TIME_FORMAT_CHANGED,
+  MEET_OVERLAY_ENABLED_CHANGED,
   WEATHER_SETTINGS_CHANGED,
 } from "@/rpc/events"
 
@@ -55,6 +56,15 @@ function loadTimezoneLabels(): Record<string, string> {
 
 // Weather settings. Keyless (Open-Meteo) so there's nothing secret to store;
 // persisted in localStorage and synced across windows like the timezones.
+// The full-screen "meeting starting" overlay. Frontend-only (the scheduler runs
+// in the main window), so localStorage rather than the Rust config — which is
+// for settings the reminder daemon also reads.
+const MEET_OVERLAY_ENABLED_KEY = "meetOverlayEnabled"
+
+function loadMeetOverlayEnabled(): boolean {
+  return localStorage.getItem(MEET_OVERLAY_ENABLED_KEY) !== "false"
+}
+
 const WEATHER_ENABLED_KEY = "weatherEnabled"
 const WEATHER_LOCATION_KEY = "weatherLocation"
 const WEATHER_UNIT_KEY = "weatherUnit"
@@ -146,6 +156,9 @@ interface SettingsContextType {
   setTimezoneLabel: (tz: string, label: string) => Promise<void>
   weatherEnabled: boolean
   setWeatherEnabled: (enabled: boolean) => Promise<void>
+  /** Whether a video meeting pops the full-screen overlay before it starts. */
+  meetOverlayEnabled: boolean
+  setMeetOverlayEnabled: (enabled: boolean) => Promise<void>
   weatherLocation: string
   setWeatherLocation: (location: string) => Promise<void>
   weatherAutoLocation: boolean
@@ -181,6 +194,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [extraTimezones, setExtraTimezonesState] = useState<string[]>(loadExtraTimezones)
   const [timezoneLabels, setTimezoneLabelsState] =
     useState<Record<string, string>>(loadTimezoneLabels)
+  const [meetOverlayEnabled, setMeetOverlayEnabledState] = useState<boolean>(loadMeetOverlayEnabled)
   const [weatherEnabled, setWeatherEnabledState] = useState<boolean>(loadWeatherEnabled)
   const [weatherLocation, setWeatherLocationState] = useState<string>(loadWeatherLocation)
   const [weatherAutoLocation, setWeatherAutoLocationState] = useState<boolean>(loadWeatherAuto)
@@ -226,6 +240,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     })
     const unlistenDefaultCalendar = listen<string | null>(DEFAULT_CALENDAR_CHANGED, (event) => {
       setDefaultCalendarState(event.payload)
+    })
+    const unlistenMeetOverlay = listen<boolean>(MEET_OVERLAY_ENABLED_CHANGED, (event) => {
+      setMeetOverlayEnabledState(event.payload)
     })
     const unlistenNotifications = listen<boolean>(NOTIFICATIONS_ENABLED_CHANGED, (event) => {
       setNotificationsEnabledState(event.payload)
@@ -347,6 +364,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const emitWeather = (enabled: boolean, location: string, auto: boolean, unit: WeatherUnit) =>
     emit(WEATHER_SETTINGS_CHANGED, { enabled, location, auto, unit })
 
+  const setMeetOverlayEnabled = async (enabled: boolean) => {
+    setMeetOverlayEnabledState(enabled)
+    localStorage.setItem(MEET_OVERLAY_ENABLED_KEY, String(enabled))
+    await emit(MEET_OVERLAY_ENABLED_CHANGED, enabled)
+  }
+
   const setWeatherEnabled = async (enabled: boolean) => {
     setWeatherEnabledState(enabled)
     localStorage.setItem(WEATHER_ENABLED_KEY, String(enabled))
@@ -401,6 +424,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         defaultCalendar,
         setDefaultCalendar,
         notificationsEnabled,
+        meetOverlayEnabled,
+        setMeetOverlayEnabled,
         setNotificationsEnabled,
         autoSyncEnabled,
         setAutoSyncEnabled,

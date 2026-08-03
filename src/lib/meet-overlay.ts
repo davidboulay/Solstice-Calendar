@@ -1,6 +1,8 @@
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow"
 import { currentMonitor, primaryMonitor } from "@tauri-apps/api/window"
 
+import { rpc } from "@/rpc"
+
 export const MEET_OVERLAY_LABEL = "meet-overlay"
 
 /** Backstop close, a little after the overlay's own 10-minute self-dismiss. */
@@ -19,7 +21,9 @@ export async function openMeetOverlay(p: {
 }) {
   const existing = await WebviewWindow.getByLabel(MEET_OVERLAY_LABEL)
   if (existing) {
-    await existing.setFocus()
+    // Already up: raise it from the backend, where set_focus is retried
+    // alongside always-on-top.
+    await rpc.platform.focus_meet_overlay()
     return
   }
 
@@ -55,6 +59,9 @@ export async function openMeetOverlay(p: {
   // no titlebar is stranded on screen with no way to close it. This closes it
   // by label from outside, which does not depend on the overlay's JS running.
   setTimeout(() => {
-    void WebviewWindow.getByLabel(MEET_OVERLAY_LABEL).then((w) => w?.close())
+    // Through the backend, which destroys by label — the same path the buttons
+    // use, so there is one way to close this window and it doesn't depend on
+    // the overlay's own page being alive.
+    void rpc.platform.close_meet_overlay()
   }, WATCHDOG_MS)
 }
