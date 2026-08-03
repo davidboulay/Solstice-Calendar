@@ -16,6 +16,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  contents: read # private repo: without this, checkout gets "repository not found"
   issues: write
 
 jobs:
