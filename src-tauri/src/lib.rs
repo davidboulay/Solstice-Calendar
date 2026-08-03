@@ -77,7 +77,9 @@ pub async fn run() {
         // set: sessions (COSMIC exports "wayland,x11" globally) predefine it,
         // so it can't be read as a user choice — the app-specific
         // SOLSTICE_GDK_BACKEND is the explicit override instead.
-        // TODO: remove once the workspace resolves tao >= 0.36.
+        // TODO: remove once the workspace resolves tao >= 0.36. The
+        // `xwayland_workaround` test at the bottom of this file fails the day
+        // that happens, so this can't quietly outlive its reason.
         if let Ok(forced) = std::env::var("SOLSTICE_GDK_BACKEND") {
             std::env::set_var("GDK_BACKEND", forced);
         } else if needs_native_decorations()
@@ -316,4 +318,99 @@ pub async fn run() {
                 }
             }
         });
+}
+
+/// Expiry date for the `GDK_BACKEND=x11` workaround in [`run`].
+///
+/// The workaround hides the very signal that would tell us it's obsolete:
+/// forcing GTK through XWayland means the Wayland CSD path is never exercised,
+/// so the day tao's fix (tauri-apps/tao#1218) lands, nothing about running the
+/// app looks any different. Left to normal use, the block would outlive its
+/// reason indefinitely. This test is the tripwire instead — it reads the
+/// lockfile and fails as soon as a `cargo update` pulls the fix in.
+#[cfg(test)]
+mod xwayland_workaround {
+    /// First tao release carrying the Wayland CSD fix.
+    const FIX: (u32, u32, u32) = (0, 36, 0);
+
+    fn parse_version(raw: &str) -> Option<(u32, u32, u32)> {
+        let mut parts = raw.split('.');
+        let mut next = || parts.next()?.parse().ok();
+        Some((next()?, next()?, next()?))
+    }
+
+    /// Newest `tao` in a Cargo.lock. tao can appear more than once when
+    /// something in the tree holds an older major, and only the newest tells
+    /// us whether the fix is reachable.
+    fn newest_tao(lock: &str) -> Option<(u32, u32, u32)> {
+        let mut newest = None;
+        let mut lines = lock.lines();
+        while let Some(line) = lines.next() {
+            if line.trim() != "[[package]]" {
+                continue;
+            }
+            let (mut name, mut version) = (None, None);
+            for entry in lines.by_ref() {
+                let entry = entry.trim();
+                if entry.is_empty() {
+                    break;
+                }
+                if let Some(v) = entry.strip_prefix("name = ") {
+                    name = Some(v.trim_matches('"').to_owned());
+                } else if let Some(v) = entry.strip_prefix("version = ") {
+                    version = parse_version(v.trim_matches('"'));
+                }
+            }
+            if name.as_deref() == Some("tao") {
+                newest = newest.max(version);
+            }
+        }
+        newest
+    }
+
+    /// Guards the parser itself. Without this the tripwire could silently stop
+    /// recognising tao — reading as "not fixed yet" forever, which is the one
+    /// failure mode a reminder like this must not have.
+    #[test]
+    fn parser_reads_the_newest_tao() {
+        let lock = r#"
+[[package]]
+name = "tao"
+version = "0.35.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+
+[[package]]
+name = "tauri-runtime-wry"
+version = "2.11.4"
+
+[[package]]
+name = "tao"
+version = "0.34.8"
+"#;
+        assert_eq!(newest_tao(lock), Some((0, 35, 3)));
+        assert_eq!(newest_tao("[[package]]\nname = \"wry\"\nversion = \"0.55.0\""), None);
+    }
+
+    /// Fails once the lockfile carries tao >= 0.36 — at which point the
+    /// workaround is dead weight and should come out.
+    #[test]
+    fn workaround_is_still_needed() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.lock");
+        let lock = std::fs::read_to_string(path).expect("read Cargo.lock");
+        // Absence is a failure, not a pass: if tao leaves the tree entirely the
+        // workaround is also pointless, and that deserves a look either way.
+        let tao = newest_tao(&lock).expect("no tao in Cargo.lock — has the runtime changed?");
+
+        let (major, minor, patch) = tao;
+        assert!(
+            tao < FIX,
+            "Cargo.lock now resolves tao {major}.{minor}.{patch}, which carries the Wayland \
+             CSD fix (tauri-apps/tao#1218). The XWayland workaround in `run` is no longer \
+             needed:\n\n  \
+             1. Delete the `GDK_BACKEND=x11` block in src-tauri/src/lib.rs.\n  \
+             2. Verify min/max/close respond to single clicks on COSMIC (Wayland) — this \
+             regressed twice before, so check it by hand.\n  \
+             3. Delete this test module.\n"
+        );
+    }
 }
