@@ -1,6 +1,6 @@
 import { getCurrentWindow } from "@tauri-apps/api/window"
 import { openUrl } from "@tauri-apps/plugin-opener"
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 
@@ -24,26 +24,54 @@ function formatClock(ms: number, twelveHour: boolean): string {
   return `${h}:${m} ${ampm}`
 }
 
+/** How long to wait for the backend before closing the window from here.
+ *
+ * Not optional. An `await` on a call that never settles is a dead button that
+ * reports nothing — the close path only had a `catch`, so a request that hung
+ * rather than failed left no trace and no fallback. */
+const BACKEND_CLOSE_TIMEOUT_MS = 1500
+
+/** After this long still on screen, stop looking broken and say what to do. */
+const STUCK_AFTER_MS = 2500
+
+function timeout(ms: number): Promise<never> {
+  return new Promise((_, reject) => setTimeout(() => reject(new Error("timed out")), ms))
+}
+
 /**
  * Ask the backend to destroy this window, falling back to doing it here.
  *
  * The backend goes first because every exit used to live inside this page — so
  * when something here misbehaved, a fullscreen, always-on-top, undecorated
- * window with no titlebar was left with no way to close it. `destroy` rather
- * than `close`, which only *requests* a close. Failures are reported: a dead
- * close button that says nothing is how this went unnoticed.
+ * window with no titlebar was left with no way to close it. It logs its way
+ * through, both because a dead close button that says nothing is how this went
+ * unnoticed, and because a report of exactly that had left nothing in the log to
+ * tell the failures apart.
  */
-async function dismiss() {
+async function dismiss(reason: string) {
+  void logInfo(`meet overlay: close requested (${reason})`)
   try {
-    await rpc.platform.close_meet_overlay()
+    await Promise.race([rpc.platform.close_meet_overlay(reason), timeout(BACKEND_CLOSE_TIMEOUT_MS)])
     return
   } catch (e) {
-    reportFrontendError("meet overlay: backend close failed", e)
+    reportFrontendError("meet overlay: backend close failed or hung", e)
   }
+  // A different route out: this goes over core window IPC rather than our own
+  // command layer, so it can still work when that layer is the problem.
   try {
     await getCurrentWindow().destroy()
   } catch (e) {
     reportFrontendError("meet overlay: destroy failed too — window is stuck", e)
+  }
+}
+
+/** Log a line to the app's log file, never throwing. */
+async function logInfo(line: string) {
+  try {
+    const { info } = await import("@tauri-apps/plugin-log")
+    await info(line)
+  } catch {
+    // Console only.
   }
 }
 
@@ -60,11 +88,30 @@ export function MeetOverlayWindow() {
   const url = params.get("url") || ""
   const twelveHour = params.get("tf") === "12h"
 
-  const close = () => void dismiss()
+  // Whether a close is in flight, and whether it's taking suspiciously long.
+  // The complaint was a button that appeared to do nothing; now it shows that it
+  // was pressed, and if the window is still here after a few seconds it says how
+  // to get rid of it by hand.
+  const [closing, setClosing] = useState(false)
+  const [stuck, setStuck] = useState(false)
+
+  // Every exit says which one it was. "It closed on its own" and "it wouldn't
+  // close" are both reports we couldn't investigate, because the log recorded
+  // neither the trigger nor the attempt.
+  const close = (reason: string) => {
+    setClosing(true)
+    void dismiss(reason)
+  }
   const join = async () => {
     if (url) await openUrl(url)
-    await dismiss()
+    close("join")
   }
+
+  useEffect(() => {
+    if (!closing) return
+    const id = setTimeout(() => setStuck(true), STUCK_AFTER_MS)
+    return () => clearTimeout(id)
+  }, [closing])
 
   // Ask to be raised once the page is up. `focus: true` at creation is only a
   // request, and a compositor with focus-stealing prevention may refuse it —
@@ -77,7 +124,7 @@ export function MeetOverlayWindow() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close()
+      if (e.key === "Escape") close("escape key")
       if (e.key === "Enter" && url) void join()
     }
     window.addEventListener("keydown", onKey)
@@ -94,7 +141,7 @@ export function MeetOverlayWindow() {
     const endsAt = Number.isFinite(endMs) ? endMs : startedAt + MAX_ON_SCREEN_MS
     const deadline = Math.min(endsAt, startedAt + MAX_ON_SCREEN_MS)
     // Already past it (the machine was asleep): go at once.
-    const id = setTimeout(close, Math.max(0, deadline - Date.now()))
+    const id = setTimeout(() => close("meeting underway"), Math.max(0, deadline - Date.now()))
     return () => clearTimeout(id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startMs, endMs])
@@ -108,7 +155,7 @@ export function MeetOverlayWindow() {
     <div className="fixed inset-0 flex flex-col items-center justify-center gap-8 bg-background text-foreground select-none">
       <button
         type="button"
-        onClick={close}
+        onClick={(e) => close(`corner button (detail=${e.detail})`)}
         aria-label="Close"
         title="Close (Esc)"
         className="absolute top-4 right-4 grid size-8 cursor-pointer place-content-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground"
@@ -143,10 +190,24 @@ export function MeetOverlayWindow() {
             Join
           </Button>
         )}
-        <Button variant="secondary" size="lg" className="px-6 text-sm" onClick={close}>
-          Dismiss
+        <Button
+          variant="secondary"
+          size="lg"
+          className="px-6 text-sm"
+          // Deliberately not disabled while closing: this is the window that has
+          // been stuck before, and a second press must always be possible.
+          onClick={(e) => close(`dismiss button (detail=${e.detail})`)}
+        >
+          {closing ? "Closing…" : "Dismiss"}
         </Button>
       </div>
+
+      {stuck && (
+        <p className="absolute bottom-6 text-xs text-muted-foreground">
+          Still closing. If this window stays, press Alt+F4 — the compositor can close it without
+          this page.
+        </p>
+      )}
     </div>
   )
 }

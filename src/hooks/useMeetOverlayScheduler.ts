@@ -112,4 +112,47 @@ export function useMeetOverlayScheduler() {
     meetOverlayShared,
     timeFormat,
   ])
+
+  useMeetOverlayDevTrigger(timeFormat)
+}
+
+/**
+ * Ctrl+Shift+O opens the overlay with a dummy meeting — development builds only.
+ *
+ * Otherwise this window is only reachable by waiting for a real meeting to come
+ * within the lead time, which is exactly why its own exits went untested long
+ * enough for a stuck one to reach a release.
+ */
+function useMeetOverlayDevTrigger(timeFormat: string) {
+  useEffect(() => {
+    if (!import.meta.env.DEV) return
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || !e.shiftKey || e.key.toLowerCase() !== "o") return
+      e.preventDefault()
+      const startMs = Date.now() + 5 * 60 * 1000
+      void openMeetOverlay({
+        title: "Sample standup (dev trigger)",
+        startMs,
+        endMs: startMs + 30 * 60 * 1000,
+        url: "https://meet.jit.si/solstice-dev-dummy",
+        timeFormat,
+      })
+    }
+    window.addEventListener("keydown", onKey)
+
+    // `VITE_TEST_OVERLAY=1 just dev` pops it a few seconds after start, so the
+    // window can be exercised without driving the GUI — which on Wayland is not
+    // something X11 tooling can do reliably.
+    const auto = import.meta.env.VITE_TEST_OVERLAY
+      ? setTimeout(
+          () => onKey(new KeyboardEvent("keydown", { key: "O", ctrlKey: true, shiftKey: true })),
+          4000,
+        )
+      : undefined
+
+    return () => {
+      window.removeEventListener("keydown", onKey)
+      if (auto) clearTimeout(auto)
+    }
+  }, [timeFormat])
 }

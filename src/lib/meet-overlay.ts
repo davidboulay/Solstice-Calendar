@@ -52,16 +52,14 @@ export async function openMeetOverlay(p: {
     skipTaskbar: true,
   })
 
-  // Watchdog, from the opener rather than the overlay itself. The overlay
-  // dismisses itself when the meeting is underway, but every one of its exits
-  // (Escape, the buttons, that timer) lives inside its own webview — so if the
-  // webview fails to render, a fullscreen always-on-top undecorated window with
-  // no titlebar is stranded on screen with no way to close it. This closes it
-  // by label from outside, which does not depend on the overlay's JS running.
-  setTimeout(() => {
-    // Through the backend, which destroys by label — the same path the buttons
-    // use, so there is one way to close this window and it doesn't depend on
-    // the overlay's own page being alive.
-    void rpc.platform.close_meet_overlay()
-  }, WATCHDOG_MS)
+  // Watchdog, armed in the backend rather than kept as a timer here. The
+  // overlay dismisses itself when the meeting is underway, but every one of its
+  // exits (Escape, the buttons, that timer) lives inside its own webview — so if
+  // that webview fails to render, a fullscreen always-on-top undecorated window
+  // with no titlebar is stranded on screen with no way to close it. A timer in
+  // the backend closes it by label from outside, and unlike a setTimeout in this
+  // window it also survives *this* page reloading.
+  // Fire-and-forget: arming the backstop must never be able to break opening
+  // the overlay, which is the part the user is waiting for.
+  void rpc.platform.arm_meet_overlay_watchdog(WATCHDOG_MS / 1000).catch(() => {})
 }
