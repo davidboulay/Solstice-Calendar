@@ -14,6 +14,7 @@ import {
   TIME_FORMAT_CHANGED,
   MEET_OVERLAY_ENABLED_CHANGED,
   MEET_OVERLAY_LEAD_CHANGED,
+  MEET_OVERLAY_SHARED_CHANGED,
   WEATHER_SETTINGS_CHANGED,
 } from "@/rpc/events"
 
@@ -62,6 +63,7 @@ function loadTimezoneLabels(): Record<string, string> {
 // for settings the reminder daemon also reads.
 const MEET_OVERLAY_ENABLED_KEY = "meetOverlayEnabled"
 const MEET_OVERLAY_LEAD_KEY = "meetOverlayLeadMinutes"
+const MEET_OVERLAY_SHARED_KEY = "meetOverlaySharedCalendars"
 
 /** How long before a meeting the overlay appears. */
 export const MEET_OVERLAY_LEAD_CHOICES = [1, 2, 5, 10, 15, 30] as const
@@ -69,6 +71,11 @@ const DEFAULT_MEET_OVERLAY_LEAD = 5
 
 function loadMeetOverlayEnabled(): boolean {
   return localStorage.getItem(MEET_OVERLAY_ENABLED_KEY) !== "false"
+}
+/** Off by default: a colleague's calendar shared with you is full of meetings
+ * that are not yours to join, and each one would take over the screen. */
+function loadMeetOverlayShared(): boolean {
+  return localStorage.getItem(MEET_OVERLAY_SHARED_KEY) === "true"
 }
 function loadMeetOverlayLead(): number {
   const n = Number(localStorage.getItem(MEET_OVERLAY_LEAD_KEY))
@@ -174,6 +181,9 @@ interface SettingsContextType {
   /** Minutes before the start that the overlay appears. */
   meetOverlayLeadMinutes: number
   setMeetOverlayLeadMinutes: (minutes: number) => Promise<void>
+  /** Also alert for events on calendars shared with the user. Default false. */
+  meetOverlayShared: boolean
+  setMeetOverlayShared: (enabled: boolean) => Promise<void>
   weatherLocation: string
   setWeatherLocation: (location: string) => Promise<void>
   weatherAutoLocation: boolean
@@ -211,6 +221,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     useState<Record<string, string>>(loadTimezoneLabels)
   const [meetOverlayEnabled, setMeetOverlayEnabledState] = useState<boolean>(loadMeetOverlayEnabled)
   const [meetOverlayLeadMinutes, setMeetOverlayLeadState] = useState<number>(loadMeetOverlayLead)
+  const [meetOverlayShared, setMeetOverlaySharedState] = useState<boolean>(loadMeetOverlayShared)
   const [weatherEnabled, setWeatherEnabledState] = useState<boolean>(loadWeatherEnabled)
   const [weatherLocation, setWeatherLocationState] = useState<string>(loadWeatherLocation)
   const [weatherAutoLocation, setWeatherAutoLocationState] = useState<boolean>(loadWeatherAuto)
@@ -262,6 +273,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     })
     const unlistenMeetOverlayLead = listen<number>(MEET_OVERLAY_LEAD_CHANGED, (event) => {
       setMeetOverlayLeadState(event.payload)
+    })
+    const unlistenMeetOverlayShared = listen<boolean>(MEET_OVERLAY_SHARED_CHANGED, (event) => {
+      setMeetOverlaySharedState(event.payload)
     })
     const unlistenNotifications = listen<boolean>(NOTIFICATIONS_ENABLED_CHANGED, (event) => {
       setNotificationsEnabledState(event.payload)
@@ -395,6 +409,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     await emit(MEET_OVERLAY_LEAD_CHANGED, minutes)
   }
 
+  const setMeetOverlayShared = async (enabled: boolean) => {
+    setMeetOverlaySharedState(enabled)
+    localStorage.setItem(MEET_OVERLAY_SHARED_KEY, String(enabled))
+    await emit(MEET_OVERLAY_SHARED_CHANGED, enabled)
+  }
+
   const setWeatherEnabled = async (enabled: boolean) => {
     setWeatherEnabledState(enabled)
     localStorage.setItem(WEATHER_ENABLED_KEY, String(enabled))
@@ -453,6 +473,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         setMeetOverlayEnabled,
         meetOverlayLeadMinutes,
         setMeetOverlayLeadMinutes,
+        meetOverlayShared,
+        setMeetOverlayShared,
         setNotificationsEnabled,
         autoSyncEnabled,
         setAutoSyncEnabled,

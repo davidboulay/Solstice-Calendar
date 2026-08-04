@@ -21,6 +21,8 @@ export interface Calendar {
   account_name: string | null
   email: string | null
   read_only: boolean | null
+  /** The user's own calendar, not one shared with them. */
+  is_owner: boolean | null
 }
 
 /** Providers by calendar slug, refreshed on every loadCalendars — lets the
@@ -64,6 +66,7 @@ export async function loadCalendars(): Promise<Calendar[]> {
       : c.account_name || null,
     email: DEMO_MODE ? demoEmail(c.email) : c.email,
     read_only: c.read_only,
+    is_owner: c.is_owner,
   }))
 }
 

@@ -153,6 +153,8 @@ impl Engine {
                 name: c.display_name,
                 color: c.color,
                 read_only: c.read_only,
+                // CalDAV discovery only walks the user's own home set.
+                is_owner: true,
                 selected: true,
                 default_reminders: vec![],
             })?;
@@ -221,6 +223,7 @@ impl Engine {
             name: name.to_string(),
             color: color.map(str::to_string),
             read_only: false,
+            is_owner: true, // created here, by definition
             selected: true,
             default_reminders: vec![],
         };
@@ -283,6 +286,7 @@ impl Engine {
                         name: rc.name,
                         color: rc.color,
                         read_only: rc.read_only,
+                        is_owner: rc.is_owner,
                         selected: true,
                         default_reminders: rc.default_reminders,
                     })?;
@@ -300,6 +304,10 @@ impl Engine {
                         name: rc.name,
                         color: rc.color,
                         read_only: rc.read_only,
+                        // Graph's calendar list doesn't distinguish owned from
+                        // shared here; treating them as owned keeps today's
+                        // behaviour rather than silently muting alerts.
+                        is_owner: true,
                         selected: true,
                         default_reminders: vec![],
                     })?;

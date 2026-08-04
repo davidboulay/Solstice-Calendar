@@ -36,8 +36,13 @@ function saveShown(m: Map<string, number>) {
  */
 export function useMeetOverlayScheduler() {
   const { calendarEvents } = useCalEvents()
-  const { timeFormat, notificationsEnabled, meetOverlayEnabled, meetOverlayLeadMinutes } =
-    useSettings()
+  const {
+    timeFormat,
+    notificationsEnabled,
+    meetOverlayEnabled,
+    meetOverlayLeadMinutes,
+    meetOverlayShared,
+  } = useSettings()
   const { calendars, hiddenCalendarSlugs } = useCalendars()
 
   const shownRef = useRef<Map<string, number>>(loadShown())
@@ -64,6 +69,12 @@ export function useMeetOverlayScheduler() {
       for (const event of calendarEvents) {
         if (!event.conference_url) continue
         if (hiddenCalendarSlugs.has(event.calendar_slug)) continue
+        // A calendar shared with you is full of meetings that aren't yours to
+        // join, and each would take over the screen. Opt-in only.
+        if (!meetOverlayShared) {
+          const cal = calendars.find((c) => c.slug === event.calendar_slug)
+          if (cal && cal.is_owner === false) continue
+        }
         if (isDeclinedEvent(event, calendars)) continue
 
         const startMs = toInteropDate(event.start).getTime()
@@ -98,6 +109,7 @@ export function useMeetOverlayScheduler() {
     notificationsEnabled,
     meetOverlayEnabled,
     meetOverlayLeadMinutes,
+    meetOverlayShared,
     timeFormat,
   ])
 }

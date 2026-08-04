@@ -37,7 +37,10 @@ CREATE TABLE IF NOT EXISTS calendars (
     color             TEXT,
     read_only         INTEGER NOT NULL DEFAULT 0,
     selected          INTEGER NOT NULL DEFAULT 1,
-    default_reminders TEXT NOT NULL DEFAULT '[]'
+    default_reminders TEXT NOT NULL DEFAULT '[]',
+    -- Whether this is the user's own calendar rather than one shared with them.
+    -- Defaults to 1 so a pre-existing row keeps behaving as it did.
+    is_owner          INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE TABLE IF NOT EXISTS events (
@@ -91,6 +94,10 @@ pub struct Store {
 fn migrate(conn: &Connection) {
     let _ = conn.execute(
         "ALTER TABLE calendars ADD COLUMN default_reminders TEXT NOT NULL DEFAULT '[]'",
+        [],
+    );
+    let _ = conn.execute(
+        "ALTER TABLE calendars ADD COLUMN is_owner INTEGER NOT NULL DEFAULT 1",
         [],
     );
     let _ = conn.execute("ALTER TABLE sync_state ADD COLUMN last_full_sync_ms INTEGER", []);
@@ -212,13 +219,15 @@ impl Store {
         let default_reminders = serde_json::to_string(&cal.default_reminders).unwrap_or("[]".into());
         self.lock().execute(
             "INSERT INTO calendars
-               (id, account_id, remote_id, name, color, read_only, selected, default_reminders)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+               (id, account_id, remote_id, name, color, read_only, selected,
+                default_reminders, is_owner)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
              ON CONFLICT(id) DO UPDATE SET
                name = excluded.name,
                color = excluded.color,
                read_only = excluded.read_only,
-               default_reminders = excluded.default_reminders",
+               default_reminders = excluded.default_reminders,
+               is_owner = excluded.is_owner",
             params![
                 cal.id.0,
                 cal.account_id.0,
@@ -228,6 +237,7 @@ impl Store {
                 cal.read_only as i64,
                 cal.selected as i64,
                 default_reminders,
+                cal.is_owner as i64,
             ],
         )?;
         Ok(())
@@ -236,7 +246,8 @@ impl Store {
     pub fn calendars(&self) -> Result<Vec<Calendar>> {
         let conn = self.lock();
         let mut stmt = conn.prepare(
-            "SELECT id, account_id, remote_id, name, color, read_only, selected, default_reminders
+            "SELECT id, account_id, remote_id, name, color, read_only, selected,
+                    default_reminders, is_owner
              FROM calendars",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -250,6 +261,7 @@ impl Store {
                 read_only: r.get::<_, i64>(5)? != 0,
                 selected: r.get::<_, i64>(6)? != 0,
                 default_reminders: serde_json::from_str(&default_reminders).unwrap_or_default(),
+                is_owner: r.get::<_, i64>(8)? != 0,
             })
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
@@ -634,6 +646,7 @@ mod tests {
             name: "Personal".into(),
             color: Some("#d33a30".into()),
             read_only: false,
+            is_owner: true,
             selected: true,
             default_reminders: vec![],
         }

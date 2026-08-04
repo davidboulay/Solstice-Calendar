@@ -7,6 +7,13 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 
 import { cn } from "@/lib/utils"
 
+/** How far the month/year dropdowns reach: a decade either side of now, which
+ * covers moving an old event and planning years ahead. */
+const PICKER_RANGE = {
+  from: new Date(new Date().getFullYear() - 10, 0),
+  to: new Date(new Date().getFullYear() + 10, 11),
+}
+
 export const DatePicker = ({
   date,
   setDate,
@@ -42,6 +49,10 @@ export const DatePicker = ({
           selected={date ?? undefined}
           defaultMonth={date ?? undefined}
           captionLayout="dropdown"
+          // Without these, a dropdown caption stops at the end of the current
+          // year — which is why no event could be dated past December.
+          startMonth={PICKER_RANGE.from}
+          endMonth={PICKER_RANGE.to}
           onSelect={(date) => {
             setDate(date ?? null)
             setOpen(false)

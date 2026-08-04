@@ -19,6 +19,8 @@ pub struct RemoteCalendar {
     pub name: String,
     pub color: Option<String>,
     pub read_only: bool,
+    /// accessRole == "owner". A calendar shared with you is "writer"/"reader".
+    pub is_owner: bool,
     pub primary: bool,
     /// Minutes-before-start applied to events that use the calendar default.
     pub default_reminders: Vec<i32>,
@@ -64,6 +66,7 @@ impl GoogleClient {
                 color: c["backgroundColor"].as_str().map(String::from),
                 // "reader"/"freeBusyReader" can't write; "owner"/"writer" can.
                 read_only: !matches!(c["accessRole"].as_str(), Some("owner") | Some("writer")),
+                is_owner: c["accessRole"].as_str() == Some("owner"),
                 primary: c["primary"].as_bool().unwrap_or(false),
                 default_reminders: c["defaultReminders"]
                     .as_array()

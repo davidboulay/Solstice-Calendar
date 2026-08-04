@@ -64,7 +64,13 @@ email: string;
 /**
  * The owning account's label (user-renamable; defaults to the address).
  */
-account_name: string; name: string; color: string | null; read_only: boolean; selected: boolean }
+account_name: string; name: string; color: string | null; read_only: boolean; 
+/**
+ * The user's own calendar rather than one shared with them — see
+ * model::Calendar. `read_only` can't answer this: a calendar shared with
+ * write access is writable but still isn't yours.
+ */
+is_owner: boolean; selected: boolean }
 
 /**
  * A sync deletion blocked by the mass-delete guard, pending user confirmation.

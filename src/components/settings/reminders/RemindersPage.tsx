@@ -30,9 +30,12 @@ const NotificationsSection = () => {
     setMeetOverlayEnabled,
     meetOverlayLeadMinutes,
     setMeetOverlayLeadMinutes,
+    meetOverlayShared,
+    setMeetOverlayShared,
   } = useSettings()
   const id = useId()
   const overlayId = useId()
+  const sharedId = useId()
 
   return (
     <div className="flex flex-col gap-3 w-[360px]">
@@ -88,6 +91,23 @@ const NotificationsSection = () => {
             </SelectContent>
           </Select>
           <span className="text-xs text-muted-foreground">before it starts</span>
+        </div>
+
+        <div className="flex items-start gap-3 pl-7">
+          <Checkbox
+            id={sharedId}
+            checked={meetOverlayShared}
+            disabled={!notificationsEnabled || !meetOverlayEnabled}
+            onCheckedChange={(checked) => void setMeetOverlayShared(checked === true)}
+            className="mt-0.5 cursor-pointer"
+          />
+          <Label htmlFor={sharedId} className="cursor-pointer text-xs leading-snug">
+            Include calendars shared with me
+            <span className="block text-muted-foreground">
+              Off by default — someone else's calendar is full of meetings that aren't yours to
+              join, and each one would take over the screen.
+            </span>
+          </Label>
         </div>
       </div>
     </div>

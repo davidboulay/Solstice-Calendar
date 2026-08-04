@@ -39,6 +39,10 @@ pub struct EngineCalendar {
     pub name: String,
     pub color: Option<String>,
     pub read_only: bool,
+    /// The user's own calendar rather than one shared with them — see
+    /// model::Calendar. `read_only` can't answer this: a calendar shared with
+    /// write access is writable but still isn't yours.
+    pub is_owner: bool,
     pub selected: bool,
 }
 
@@ -234,6 +238,7 @@ impl EngineApi for EngineApiImpl {
                     name: c.name,
                     color: c.color,
                     read_only: c.read_only,
+                    is_owner: c.is_owner,
                     selected: c.selected,
                 }
             })
@@ -260,6 +265,7 @@ impl EngineApi for EngineApiImpl {
             name: cal.name,
             color: cal.color,
             read_only: false,
+            is_owner: true,
             selected: true,
         })
     }

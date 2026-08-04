@@ -33,6 +33,11 @@ export const ComposeEventInput = ({ onExit }: { onExit: () => void }) => {
   // Automatically jump to the day the event is created for:
   useJumpToStartDate({ isDrafting, draftStart: draftEvent.start })
 
+  // Nothing about a text box says "this parses English", so the field says so
+  // itself: an example as the placeholder, and what it recognises underneath
+  // until you start typing.
+  const showHint = isDrafting && !text
+
   return (
     <div className="relative w-full">
       {showText && <MagicSegments text={displayText} inputRef={inputRef} />}
@@ -42,7 +47,7 @@ export const ComposeEventInput = ({ onExit }: { onExit: () => void }) => {
         data-compose-event-input
         ghost={false}
         value={showText ? displayText : ""}
-        placeholder={isDrafting ? "Meeting at 3pm" : ""}
+        placeholder={isDrafting ? "Try: Lunch with Sam tomorrow 12:30 at Café de Flore" : ""}
         readOnly={!isDrafting}
         tabIndex={isDrafting ? 0 : -1}
         onChange={(e) => setText(e.target.value)}
@@ -80,6 +85,13 @@ export const ComposeEventInput = ({ onExit }: { onExit: () => void }) => {
           showText && displayText && "pr-9",
         )}
       />
+
+      {showHint && (
+        <p className="mt-1 px-1 text-[11px] leading-snug text-muted-foreground">
+          Type it in plain English — the date, time, place and “every week” are picked out as you
+          go, and the form below fills in. A time without am/pm before 12 is treated as morning.
+        </p>
+      )}
 
       {isDrafting && text && (
         <Button

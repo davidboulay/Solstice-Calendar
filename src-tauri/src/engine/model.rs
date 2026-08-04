@@ -57,6 +57,11 @@ pub struct Calendar {
     /// Hex color if the provider supplies one.
     pub color: Option<String>,
     pub read_only: bool,
+    /// The user's own calendar, rather than one shared with them. Google's
+    /// accessRole distinguishes these ("owner" vs "writer"/"reader"), and
+    /// read_only can't: a calendar shared with write access is writable but
+    /// still isn't yours. iCloud and local calendars are always the user's own.
+    pub is_owner: bool,
     /// Whether the user has this calendar shown/enabled.
     pub selected: bool,
     /// Minutes-before-start the provider applies when an event uses its default

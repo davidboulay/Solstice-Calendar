@@ -137,6 +137,7 @@ mod tests {
             name: "Personal".into(),
             color: None,
             read_only: false,
+            is_owner: true,
             selected: true,
             default_reminders: vec![],
         };

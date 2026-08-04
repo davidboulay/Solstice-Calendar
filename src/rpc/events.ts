@@ -13,6 +13,7 @@ export const TIMEZONE_LABELS_CHANGED = "timezone-labels-changed"
 export const WEATHER_SETTINGS_CHANGED = "weather-settings-changed"
 export const MEET_OVERLAY_ENABLED_CHANGED = "meet-overlay-enabled-changed"
 export const MEET_OVERLAY_LEAD_CHANGED = "meet-overlay-lead-changed"
+export const MEET_OVERLAY_SHARED_CHANGED = "meet-overlay-shared-changed"
 // Local-only calendar customizations (kept in localStorage) that the main
 // window's sidebar/views must reflect when edited from the Settings window.
 export const ACCOUNT_NAME_OVERRIDES_CHANGED = "account-name-overrides-changed"
