@@ -71,6 +71,8 @@ interface EventDraftContextType {
   requestCloseDraft: () => void
   /** Discard the draft (used by the confirmation dialog). */
   discardDraft: () => void
+  /** Whether the draft has anything the user typed and would mind losing. */
+  draftHasContent: () => boolean
   /** Create the draft event then close (used by the confirmation dialog). */
   confirmAddDraft: () => void
 
@@ -337,6 +339,7 @@ export function EventDraftProvider({ children }: { children: ReactNode }) {
       confirmDiscardOpen,
       requestCloseDraft,
       discardDraft,
+      draftHasContent,
       confirmAddDraft,
       defaultCalendarId,
       draftEvent,
@@ -352,6 +355,7 @@ export function EventDraftProvider({ children }: { children: ReactNode }) {
       confirmDiscardOpen,
       requestCloseDraft,
       discardDraft,
+      draftHasContent,
       confirmAddDraft,
       defaultCalendarId,
       draftEvent,

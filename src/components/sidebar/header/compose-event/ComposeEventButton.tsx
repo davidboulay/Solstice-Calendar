@@ -14,9 +14,21 @@ import { PlusIcon } from "@/icons/plus"
 import { useFlyAnimation } from "../FlyAnimation"
 import { ComposeEventInput } from "./ComposeEventInput"
 
+/**
+ * Whether a click landed in a floating layer — a popover, a select menu, a
+ * dialog. Radix renders those into <body>, so they're inside no ref of ours
+ * even when opened from within the composer.
+ */
+function inPortalledLayer(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false
+  return !!target.closest(
+    "[data-slot=popover-content], [data-slot=select-content], [role=dialog], [role=listbox]",
+  )
+}
+
 export function ComposeEventButton() {
-  const { isDrafting, setIsDrafting } = useEventDraft()
-  const { isFlying } = useFlyAnimation()
+  const { isDrafting, setIsDrafting, draftHasContent } = useEventDraft()
+  const { isFlying, cardRef } = useFlyAnimation()
 
   const { text } = useEventText()
 
@@ -29,10 +41,20 @@ export function ComposeEventButton() {
     containerRef.current?.querySelector("input")?.blur()
   }
 
-  useOnClickOutside(containerRef, () => {
-    if (text === "" && isDrafting) {
-      exitDraft()
-    }
+  // What counts as "outside" has to be the whole composer, not just this input.
+  // The card holding the event's fields is a *sibling* of this container (it's
+  // rendered by SidebarHeader, below the toolbar), and the date picker and the
+  // calendar/repeat menus it opens are portalled to <body>. So a mousedown on
+  // any field, or on a day in the date picker, looked like a click away and
+  // collapsed the composer — which is what made the panel unusable: one click
+  // and it was gone, with the mini calendar sliding back into view.
+  useOnClickOutside([containerRef, cardRef], (event) => {
+    if (!isDrafting) return
+    if (inPortalledLayer(event.target)) return
+    // Only ever close an untouched composer. Anything typed — here or in the
+    // fields below — is the user's work, and a stray click shouldn't drop it.
+    if (text !== "" || draftHasContent()) return
+    exitDraft()
   })
 
   useEffect(() => {

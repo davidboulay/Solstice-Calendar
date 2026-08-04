@@ -3,7 +3,7 @@ members = ["reminder-core", "notifierd", "solstice-config"]
 
 [package]
 name = "solstice"
-version = "1.4.25"
+version = "1.4.26"
 description = "Native calendar for Linux with Google, Outlook and iCloud sync"
 authors = ["David Boulay"]
 edition = "2024"
