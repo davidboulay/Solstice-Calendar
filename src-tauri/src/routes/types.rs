@@ -46,6 +46,25 @@ pub enum ResponseStatus {
     NeedsAction,
 }
 
+/// Who may see an event's details when someone else looks at your calendar.
+///
+/// `Default` means "whatever the calendar is set to" — the providers all have
+/// that notion and it's what an event gets when nobody chooses. `Confidential`
+/// isn't offered in the UI, but it exists so an event that already carries it
+/// (set in Google Calendar, or by another client) round-trips instead of being
+/// quietly downgraded to private on the next save.
+///
+/// Google `visibility`, iCalendar `CLASS`, Graph `sensitivity`.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "lowercase")]
+pub enum EventVisibility {
+    #[default]
+    Default,
+    Public,
+    Private,
+    Confidential,
+}
+
 #[derive(Clone, Serialize, Deserialize, Type)]
 pub struct EventAttendee {
     pub name: Option<String>,
@@ -76,11 +95,62 @@ pub struct CalendarEvent {
     /// Google's `guestsCanInviteOthers`, whose default is *true* — so refusing
     /// to let an attendee add a guest was us being wrong, not Google.
     pub guests_can_invite_others: bool,
+    /// Whether the event makes you look busy to someone checking your
+    /// availability, or leaves you free. Busy is every provider's default, so
+    /// an event that says nothing reads as busy.
+    ///
+    /// Google `transparency` (opaque/transparent), iCalendar `TRANSP`,
+    /// Graph `showAs`.
+    /// This occurrence was moved away from where the pattern put it — the
+    /// organizer edited *this one*, not the series. Responding to it can only
+    /// mean this one, so nothing should ask about "all events".
+    pub moved_occurrence: bool,
+    pub busy: bool,
+    pub visibility: EventVisibility,
     pub calendar_slug: String,
     pub color: Option<String>,
     /// RFC 3339 timestamp of the event's last modification (DTSTAMP/LAST-MODIFIED).
     /// Used by the frontend to cheaply detect content changes for reload dedup.
     pub updated: Option<String>,
+}
+
+/// One person's availability over the queried window.
+#[derive(Clone, Serialize, Deserialize, Type)]
+pub struct PersonAvailability {
+    pub email: String,
+    /// False when their calendar isn't ours to see. Google answers **200** for
+    /// those, with an empty busy list and an `errors` entry — so this flag is the
+    /// only thing separating "free all day" from "we couldn't ask", and the UI
+    /// must show them differently.
+    pub visible: bool,
+    pub busy: Vec<BusyBlock>,
+}
+
+/// Unix millis as f64: specta refuses to export i64 across the RPC boundary,
+/// and JS numbers are doubles anyway.
+#[derive(Clone, Serialize, Deserialize, Type)]
+pub struct BusyBlock {
+    pub start_ms: f64,
+    pub end_ms: f64,
+    /// Present only where the person shares event details with you. Free/busy
+    /// alone never carries one, so most blocks are untitled — and a block with no
+    /// title has no details to open either.
+    pub title: Option<String>,
+    pub location: Option<String>,
+    pub description: Option<String>,
+    pub organizer: Option<String>,
+    /// Google's link to the event, for opening it where it can be changed.
+    pub html_link: Option<String>,
+}
+
+/// What a Google Meet meeting does on its own once it starts. Read from the Meet
+/// space; there is no equivalent on any other provider, and no way to write it.
+#[derive(Clone, Copy, Serialize, Deserialize, Type)]
+pub struct MeetArtifacts {
+    /// Gemini's "take notes for me".
+    pub notes: bool,
+    pub recording: bool,
+    pub transcription: bool,
 }
 
 #[derive(Serialize, Deserialize, Type)]
@@ -124,6 +194,15 @@ pub struct CreateEventInput {
     /// sets isOnlineMeeting and reads back the join URL.
     #[serde(default)]
     pub create_teams_meeting: bool,
+    /// See CalendarEvent::busy. Defaults to busy, as the providers do.
+    #[serde(default = "default_busy")]
+    pub busy: bool,
+    #[serde(default)]
+    pub visibility: EventVisibility,
+}
+
+fn default_busy() -> bool {
+    true
 }
 
 /// Input for updating an event
@@ -169,6 +248,11 @@ pub struct UpdateEventInput {
     /// Auto-provision a Microsoft Teams meeting on save (Outlook only).
     #[serde(default)]
     pub create_teams_meeting: bool,
+    /// See CalendarEvent::busy. Defaults to busy, as the providers do.
+    #[serde(default = "default_busy")]
+    pub busy: bool,
+    #[serde(default)]
+    pub visibility: EventVisibility,
 }
 
 /// Input for splitting a recurring series at a given instance ("this and

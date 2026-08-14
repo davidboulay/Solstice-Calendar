@@ -247,23 +247,25 @@ export function useDayRangeLayout(
         const spanning = lastMs - firstMs >= MS_PER_DAY
 
         if (spanning) {
-          // Multi-day timed events go to all-day bar
+          // Multi-day timed events ride in the all-day bar. They were drawn as a
+          // band across the grid for a while, which was honest about their hours
+          // and too loud to live with — a three-day event painted over three
+          // columns buries the meetings inside it. The bar keeps them out of the
+          // way; `timedStart` keeps them honest by showing when they begin.
           if (firstMs > rangeLastDayMs || lastMs < rangeStartMs) continue
 
           const clampedFirstMs = Math.max(firstMs, rangeStartMs)
           const clampedLastMs = Math.min(lastMs, rangeLastDayMs)
 
-          const startCol = daysDiff(clampedFirstMs, rangeStartMs) + 1
-          const endCol = daysDiff(clampedLastMs, rangeStartMs) + 2
-
           allDayItems.push({
             event,
             calendarColor,
-            startCol,
-            endCol,
+            startCol: daysDiff(clampedFirstMs, rangeStartMs) + 1,
+            endCol: daysDiff(clampedLastMs, rangeStartMs) + 2,
             lane: 0,
             isStart: firstMs >= rangeStartMs,
             isEnd: lastMs <= rangeLastDayMs,
+            timedStart: true,
           })
         } else {
           // Single-day timed event
@@ -302,7 +304,15 @@ export function useDayRangeLayout(
     }
 
     // Sort and assign lanes for all-day items
+    // Lane order, and the first key is whose calendar it is. Your own main
+    // calendar goes on top: the bar fills with holidays, birthdays and
+    // subscribed feeds, and the thing you actually blocked out shouldn't be
+    // pushed under them by being shorter.
+    const isPrimary = (item: AllDayLaneItem) =>
+      calMap.get(item.event.calendar_slug)?.is_primary !== false
     allDayItems.sort((a, b) => {
+      const mine = Number(isPrimary(b)) - Number(isPrimary(a))
+      if (mine !== 0) return mine
       const spanDiff = b.endCol - b.startCol - (a.endCol - a.startCol)
       if (spanDiff !== 0) return spanDiff
       return a.startCol - b.startCol

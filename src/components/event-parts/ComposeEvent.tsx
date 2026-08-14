@@ -2,6 +2,7 @@ import { type Ref, useCallback, useEffect, useRef, useState } from "react"
 import { rrulestr } from "rrule"
 
 import { EventInfo } from "@/components/event-parts/EventInfo"
+import { FindTimePanel } from "@/components/event-parts/FindTimePanel"
 import { CalendarItem } from "@/components/event-parts/inputs/CalendarSelect"
 import { Button } from "@/components/ui/button"
 import {
@@ -27,16 +28,20 @@ import {
   normalizeAllDayRange,
   toAllDay,
   toTimedAtStartOfDay,
+  fromDate,
 } from "@/lib/event-time"
 import { alignStartToRecurrence, rruleToRecurrence } from "@/lib/rrule-utils"
 
 export const ComposeEventInner = ({
+  wide,
   summaryRef,
   onCreated,
   onBeforeCreate,
   onTabOut,
   onCancel,
 }: {
+  /** Two-column field layout, for the create modal. */
+  wide?: boolean
   summaryRef?: Ref<HTMLTextAreaElement>
   onCreated: () => void
   onBeforeCreate?: (start: EventTime) => void
@@ -48,6 +53,7 @@ export const ComposeEventInner = ({
   const { draftEvent, setDraftEvent, draftReminders, setDraftReminders, createDraftEvent } =
     useEventDraft()
   const [confirmCancelOpen, setConfirmCancelOpen] = useState(false)
+  const [findingTime, setFindingTime] = useState(false)
   const [meetAvailable, setMeetAvailable] = useState(false)
   const [teamsEnabled, setTeamsEnabled] = useState(true)
 
@@ -162,10 +168,32 @@ export const ComposeEventInner = ({
     )
   }
 
+  if (findingTime) {
+    return (
+      <FindTimePanel
+        calendarSlug={draftEvent.calendarId ?? ""}
+        organizer={null}
+        attendees={draftEvent.attendees}
+        start={start}
+        end={end}
+        onPick={(pickedStart, pickedEnd) =>
+          setDraftEvent({
+            ...draftEvent,
+            start: fromDate(new Date(pickedStart)),
+            end: fromDate(new Date(pickedEnd)),
+          })
+        }
+        onBack={() => setFindingTime(false)}
+      />
+    )
+  }
+
   return (
     <>
       <div>
         <EventInfo
+          wide={wide}
+          onFindTime={() => setFindingTime(true)}
           summaryRef={summaryRef}
           summary={summary}
           onClose={onCreate}
@@ -184,6 +212,10 @@ export const ComposeEventInner = ({
             setDraftEvent({ ...draftEvent, createGoogleMeet: create })
           }}
           canCreateMeet={canCreateMeet}
+          busy={draftEvent.busy}
+          onBusyChange={(busy) => setDraftEvent({ ...draftEvent, busy })}
+          visibility={draftEvent.visibility}
+          onVisibilityChange={(visibility) => setDraftEvent({ ...draftEvent, visibility })}
           calendar={calendar}
           onDescriptionChange={(newDescription) => {
             setDraftEvent({ ...draftEvent, description: newDescription || null })

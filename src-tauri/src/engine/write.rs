@@ -5,7 +5,7 @@
 use chrono::{Local, NaiveDateTime, SecondsFormat, TimeZone, Utc};
 use serde_json::{json, Value};
 
-use crate::routes::types::{CreateEventInput, RpcEventTime};
+use crate::routes::types::{CreateEventInput, EventVisibility, RpcEventTime};
 
 /// A Google Calendar `events.insert` body.
 pub fn google_event_body(input: &CreateEventInput) -> Value {
@@ -51,6 +51,11 @@ pub fn google_event_body(input: &CreateEventInput) -> Value {
                 .collect::<Vec<_>>(),
         });
     }
+    // Both of these are enumerated fields with a "same as the default" value, so
+    // they're always stated: that makes an insert and a patch identical here, and
+    // a patch has to say "opaque"/"default" outright to undo a previous choice.
+    body["transparency"] = json!(if input.busy { "opaque" } else { "transparent" });
+    body["visibility"] = json!(google_visibility(input.visibility));
     if input.create_google_meet {
         // Ask Google to mint a Meet link. insert_event sends
         // conferenceDataVersion=1 and map_event reads the resulting hangoutLink
@@ -63,6 +68,15 @@ pub fn google_event_body(input: &CreateEventInput) -> Value {
         });
     }
     body
+}
+
+fn google_visibility(v: EventVisibility) -> &'static str {
+    match v {
+        EventVisibility::Default => "default",
+        EventVisibility::Public => "public",
+        EventVisibility::Private => "private",
+        EventVisibility::Confidential => "confidential",
+    }
 }
 
 /// Removals a patch must state outright, because `events.patch` reads an
@@ -131,6 +145,15 @@ pub fn google_patch_body(input: &CreateEventInput, clears: PatchClears) -> Value
         }
     }
     body
+}
+
+fn ics_class(v: EventVisibility) -> Option<&'static str> {
+    match v {
+        EventVisibility::Default => None,
+        EventVisibility::Public => Some("PUBLIC"),
+        EventVisibility::Private => Some("PRIVATE"),
+        EventVisibility::Confidential => Some("CONFIDENTIAL"),
+    }
 }
 
 /// A single EXDATE value as a UTC iCal stamp (or a plain date for all-day).
@@ -235,6 +258,16 @@ pub fn build_vevent_lines(
         // would corrupt the link.
         lines.push(format!("CONFERENCE;VALUE=URI;FEATURE=VIDEO:{url}"));
         lines.push(format!("URL:{url}"));
+    }
+    // TRANSP is always written: its absence means OPAQUE, so "free" has to be
+    // stated, and a re-PUT that dropped the line would silently turn a free
+    // event busy again.
+    lines.push(format!("TRANSP:{}", if input.busy { "OPAQUE" } else { "TRANSPARENT" }));
+    // CLASS only when the user chose one. There's no iCalendar value meaning
+    // "as the calendar is set", and writing CLASS:PUBLIC for that would be
+    // claiming a choice nobody made.
+    if let Some(class) = ics_class(input.visibility) {
+        lines.push(format!("CLASS:{class}"));
     }
     if let Some(rec) = &input.recurrence {
         lines.push(format!("RRULE:{}", rec.rrule));
@@ -476,6 +509,45 @@ mod tests {
         assert!(google_patch_body(&i, PatchClears { recurrence: true, ..Default::default() })["recurrence"].is_null());
     }
 
+    /// Both fields are stated on every write, including the defaults: a patch
+    /// that omitted them could never undo a previous choice.
+    #[test]
+    fn busy_and_visibility_are_always_stated() {
+        let i = input();
+        let body = google_event_body(&i);
+        assert_eq!(body["transparency"], "opaque");
+        assert_eq!(body["visibility"], "default");
+
+        let mut free_private = input();
+        free_private.busy = false;
+        free_private.visibility = EventVisibility::Private;
+        let body = google_event_body(&free_private);
+        assert_eq!(body["transparency"], "transparent");
+        assert_eq!(body["visibility"], "private");
+
+        // And a patch back to the defaults says so, rather than going silent.
+        let patch = google_patch_body(&i, PatchClears::default());
+        assert_eq!(patch["transparency"], "opaque");
+        assert_eq!(patch["visibility"], "default");
+    }
+
+    /// TRANSP always, CLASS only when the user chose one — iCalendar has no
+    /// value meaning "as the calendar is set", and CLASS:PUBLIC would be
+    /// claiming a choice nobody made.
+    #[test]
+    fn vevent_writes_transp_always_and_class_only_when_chosen() {
+        let lines = build_vevent_lines("u1", &input(), "20260601T090000Z", None, None);
+        assert!(lines.contains(&"TRANSP:OPAQUE".to_string()));
+        assert!(!lines.iter().any(|l| l.starts_with("CLASS:")));
+
+        let mut i = input();
+        i.busy = false;
+        i.visibility = EventVisibility::Private;
+        let lines = build_vevent_lines("u1", &i, "20260601T090000Z", None, None);
+        assert!(lines.contains(&"TRANSP:TRANSPARENT".to_string()));
+        assert!(lines.contains(&"CLASS:PRIVATE".to_string()));
+    }
+
     fn input() -> CreateEventInput {
         CreateEventInput {
             calendar_slug: "google:me::primary".into(),
@@ -498,6 +570,8 @@ mod tests {
                 response_status: None,
             }],
             conference_url: None,
+            busy: true,
+            visibility: crate::routes::types::EventVisibility::Default,
             create_google_meet: false,
             create_teams_meeting: false,
         }

@@ -95,6 +95,12 @@
   --surface-toolbar: #efebe6;
   --surface-grid: #fbfaf8;
   --surface-today: #ede7dc;
+  /* Somebody else's busy time, drawn over your week. Deliberately outside the
+     app's warm neutrals and its one red: it marks time that isn't yours, so it
+     has to read as foreign at a glance rather than as another Solstice surface. */
+  --overlay-1: #f2600c;
+  --overlay-2: #d1198a;
+  --overlay-3: #0e8f9e;
   --surface-track: #e4ded6;
   --text-faint: #b6ab9b;
 }
@@ -164,6 +170,9 @@ body {
   --color-surface-grid: var(--surface-grid);
   --color-surface-today: var(--surface-today);
   --color-surface-track: var(--surface-track);
+  --color-overlay-1: var(--overlay-1);
+  --color-overlay-2: var(--overlay-2);
+  --color-overlay-3: var(--overlay-3);
   --color-faint: var(--text-faint);
   --color-border-button: var(--border-button);
 
@@ -293,3 +302,35 @@ body {
 /* --color-border: var(--border); */
 /* --color-input: var(--input); */
 /* --color-ring: var(--ring); */
+
+/* Somebody else's time, over your week. It shimmers slowly so a tile that isn't
+   yours can't be mistaken for one that is — and holds still for anyone who asked
+   the system for less motion. */
+@keyframes overlay-sheen {
+  0% {
+    background-position: -140% 0;
+  }
+  100% {
+    background-position: 240% 0;
+  }
+}
+.overlay-sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 35%,
+    color-mix(in srgb, var(--overlay-tint) 55%, transparent) 50%,
+    transparent 65%
+  );
+  background-size: 220% 100%;
+  animation: overlay-sheen 3.2s linear infinite;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .overlay-sheen::after {
+    animation: none;
+    background: none;
+  }
+}

@@ -6,8 +6,8 @@ import "@/global.css"
 
 import { UpdateNotifier } from "@/components/UpdateNotifier"
 import { AppToolbar } from "@/components/chrome/AppToolbar"
+import { NewEventDialog } from "@/components/event-parts/NewEventDialog"
 import { PopoverEditEvent } from "@/components/event-parts/PopoverEditEvent"
-import { PopoverNewEvent } from "@/components/event-parts/PopoverNewEvent"
 import { SheetEvent } from "@/components/event-parts/SheetInfo"
 import { Main } from "@/components/main/Main"
 import { GlobalShortcuts } from "@/components/shortcuts/GlobalShortcuts"
@@ -84,7 +84,7 @@ function App() {
       {showSidebar ? (
         <>
           <PopoverEditEvent />
-          <PopoverNewEvent />
+          <NewEventDialog />
         </>
       ) : (
         <SheetEvent />

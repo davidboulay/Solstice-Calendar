@@ -69,6 +69,12 @@ fn split_occurrence_id(id: &str) -> (&str, Option<&str>) {
 pub struct Engine {
     store: Store,
     creds: CredentialStore,
+    /// Live access tokens by account, with the instant they stop being usable.
+    ///
+    /// Minting one costs two hops (us → the OAuth proxy → Google) and Google
+    /// issues them for an hour, so doing it per request made every small read —
+    /// availability, a Meet space — wait on an avoidable round trip.
+    tokens: std::sync::Mutex<std::collections::HashMap<AccountId, (String, i64)>>,
 }
 
 impl Engine {
@@ -79,6 +85,7 @@ impl Engine {
         Ok(Self {
             store: Store::open(dir.join("engine.db"))?,
             creds: CredentialStore::open(dir.join("secrets"))?,
+            tokens: Default::default(),
         })
     }
 
@@ -104,6 +111,11 @@ impl Engine {
     /// (e.g. the smoke test) can reuse it after driving OAuth itself.
     pub async fn register_connected(&self, account: &Account, refresh: &str) -> Result<()> {
         self.creds.put(&account.id, refresh)?;
+        // A reconnect exists to widen what the account may do, so the token from
+        // the old grant — which still has the old scopes — must not be reused.
+        if let Ok(mut cache) = self.tokens.lock() {
+            cache.remove(&account.id);
+        }
         self.store.upsert_account(account, Utc::now().timestamp_millis())?;
         self.refresh_calendars(account).await?;
         Ok(())
@@ -155,6 +167,10 @@ impl Engine {
                 read_only: c.read_only,
                 // CalDAV discovery only walks the user's own home set.
                 is_owner: true,
+                // CalDAV has no "primary" flag, so every iCloud calendar counts
+                // as one. Better than picking one by name and being wrong about
+                // which alerts you get.
+                is_primary: true,
                 selected: true,
                 default_reminders: vec![],
             })?;
@@ -164,6 +180,9 @@ impl Engine {
 
     pub fn remove_account(&self, id: &AccountId) -> Result<()> {
         self.creds.delete(id)?;
+        if let Ok(mut cache) = self.tokens.lock() {
+            cache.remove(id);
+        }
         self.store.remove_account(id) // cascades calendars/events/state/outbox
     }
 
@@ -224,6 +243,7 @@ impl Engine {
             color: color.map(str::to_string),
             read_only: false,
             is_owner: true, // created here, by definition
+            is_primary: true,
             selected: true,
             default_reminders: vec![],
         };
@@ -242,13 +262,28 @@ impl Engine {
         self.store.remove_calendar(&cal.id)
     }
 
-    /// Mint a fresh access token for an account from its stored refresh token.
+    /// An access token for an account, reusing the live one where there is one.
+    ///
+    /// Kept a minute short of its real expiry so a token can't lapse between the
+    /// check here and the request that uses it.
     async fn access_token(&self, id: &AccountId) -> Result<String> {
+        const MARGIN_MS: i64 = 60_000;
+        let now = Utc::now().timestamp_millis();
+        if let Some((token, good_until)) = self.tokens.lock().ok().and_then(|c| c.get(id).cloned()) {
+            if good_until > now {
+                return Ok(token);
+            }
+        }
+
         let refresh = self
             .creds
             .get(id)?
             .ok_or_else(|| anyhow!("no stored credential for {}", id.0))?;
-        google_meet::access_token(&refresh).await
+        let (token, ttl_secs) = google_meet::access_token_with_expiry(&refresh).await?;
+        if let Ok(mut cache) = self.tokens.lock() {
+            cache.insert(id.clone(), (token.clone(), now + ttl_secs * 1000 - MARGIN_MS));
+        }
+        Ok(token)
     }
 
     /// Microsoft access token. Graph rotates the refresh token on every
@@ -287,6 +322,7 @@ impl Engine {
                         color: rc.color,
                         read_only: rc.read_only,
                         is_owner: rc.is_owner,
+                        is_primary: rc.is_primary,
                         selected: true,
                         default_reminders: rc.default_reminders,
                     })?;
@@ -308,6 +344,7 @@ impl Engine {
                         // shared here; treating them as owned keeps today's
                         // behaviour rather than silently muting alerts.
                         is_owner: true,
+                        is_primary: rc.is_primary,
                         selected: true,
                         default_reminders: vec![],
                     })?;
@@ -1136,6 +1173,107 @@ impl Engine {
     /// Fetch a single event from the provider, with its recurrence (RRULE)
     /// populated — used by the UI to edit a whole recurring series ("all
     /// events") by reading the master. Read-only.
+    /// Availability for a list of addresses, asked through the account that owns
+    /// `calendar_slug` — availability is only ever visible *to somebody*, and the
+    /// answer differs by who is asking.
+    ///
+    /// Google only. Graph's `getSchedule` needs no more than the scope we already
+    /// request, so Outlook is a small addition once an account can connect; iCloud
+    /// rejected the standard CalDAV free/busy request outright, so there is no
+    /// path there. Everyone else comes back not-visible rather than pretending
+    /// they're free.
+    pub async fn availability(
+        &self,
+        calendar_slug: &str,
+        emails: &[String],
+        from_ms: i64,
+        to_ms: i64,
+    ) -> Result<Vec<super::google::api::PersonBusy>> {
+        let cal = self.calendar_by_slug(calendar_slug)?;
+        let account = self.account_of(&cal)?;
+        if account.provider != Provider::Google {
+            log::debug!(
+                "availability: {calendar_slug} is {:?} — no free/busy source",
+                account.provider
+            );
+            return Ok(emails
+                .iter()
+                .map(|email| super::google::api::PersonBusy {
+                    email: email.clone(),
+                    visible: false,
+                    busy: Vec::new(),
+                })
+                .collect());
+        }
+        let token = self.access_token(&account.id).await?;
+        let mut people =
+            super::google::api::fetch_freebusy(&token, emails, from_ms, to_ms).await?;
+
+        // Free/busy says *when*, never *what*. For anyone who shares event details
+        // with you, events.list says what too — so ask, and keep the untitled
+        // blocks for everyone who doesn't (the common case).
+        //
+        // All at once. One request per person after the free/busy call meant four
+        // round trips in series for three people, and the panel sat empty for the
+        // sum of them.
+        let titled = futures::future::join_all(people.iter().map(|person| {
+            let token = token.clone();
+            let email = person.email.clone();
+            let visible = person.visible;
+            async move {
+                if !visible {
+                    return None;
+                }
+                super::google::api::fetch_titled_busy(&token, &email, from_ms, to_ms)
+                    .await
+                    // A failure here costs only the titles, so it must not lose
+                    // the availability we already have.
+                    .unwrap_or_else(|e| {
+                        log::debug!("availability: titles for {email} failed: {e}");
+                        None
+                    })
+            }
+        }))
+        .await;
+
+        for (person, slots) in people.iter_mut().zip(titled) {
+            if let Some(slots) = slots {
+                log::debug!("availability: {} shares details", person.email);
+                person.busy = slots;
+            }
+        }
+        Ok(people)
+    }
+
+    /// What a meeting will do on its own once it starts: Gemini notes,
+    /// recording, transcription. Google only — these live on the Meet space, and
+    /// no other provider has an equivalent.
+    ///
+    /// `Ok(None)` covers every ordinary "nothing to say" case: a non-Google
+    /// calendar, a link that isn't Meet, or a space this account can't see
+    /// (somebody else's meeting). Only a real failure is an error.
+    pub async fn meet_artifacts(
+        &self,
+        calendar_slug: &str,
+        conference_url: &str,
+    ) -> Result<Option<super::google::api::MeetArtifacts>> {
+        let Some(code) = super::google::api::meet_code_from_url(conference_url) else {
+            log::debug!("meet artifacts: not a Meet link, skipped");
+            return Ok(None);
+        };
+        let cal = self.calendar_by_slug(calendar_slug)?;
+        let account = self.account_of(&cal)?;
+        if account.provider != Provider::Google {
+            log::debug!(
+                "meet artifacts: {calendar_slug} is {:?}, not Google — skipped",
+                account.provider
+            );
+            return Ok(None);
+        }
+        let token = self.access_token(&account.id).await?;
+        super::google::api::fetch_meet_artifacts(&token, &code).await
+    }
+
     pub async fn get_event(
         &self,
         calendar_slug: &str,
@@ -1288,6 +1426,10 @@ impl Engine {
                 })
                 .unwrap_or_default(),
             conference_url: None,
+            // A split series starts from the master's content; these two aren't
+            // read back from it, so they take the provider defaults.
+            busy: true,
+            visibility: crate::routes::types::EventVisibility::Default,
             create_google_meet: false,
             create_teams_meeting: master["isOnlineMeeting"].as_bool().unwrap_or(false),
         };
@@ -1423,6 +1565,10 @@ impl Engine {
                 })
                 .collect(),
             conference_url: None,
+            // A split series starts from the master's content; these two aren't
+            // read back from it, so they take the provider defaults.
+            busy: true,
+            visibility: crate::routes::types::EventVisibility::Default,
             create_google_meet: false,
             create_teams_meeting: false,
         };
@@ -1605,6 +1751,8 @@ fn update_to_create(input: &UpdateEventInput, calendar_slug: &str) -> CreateEven
         // these too.)
         create_google_meet: input.create_google_meet,
         create_teams_meeting: input.create_teams_meeting,
+        busy: input.busy,
+        visibility: input.visibility,
     }
 }
 

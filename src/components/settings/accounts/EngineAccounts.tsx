@@ -11,6 +11,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 
 import { rpc } from "@/rpc"
@@ -23,6 +29,7 @@ import { getProviderDisplayName, getProviderIcon } from "@/lib/providers"
 import { cn } from "@/lib/utils"
 
 import { ChevronDownIcon } from "@/icons/chevron-down"
+import { MoreHorizIcon } from "@/icons/more-horiz"
 import { PlusIcon } from "@/icons/plus"
 
 import { AddAccountModal } from "./AddAccountModal"
@@ -43,6 +50,8 @@ export function EngineAccounts() {
   const [renameValue, setRenameValue] = useState("")
   // Account id whose provider-feature fold-out is open (one at a time).
   const [expandedId, setExpandedId] = useState<string | null>(null)
+  // Account id currently waiting on a sign-in window.
+  const [reconnectingId, setReconnectingId] = useState<string | null>(null)
 
   const refresh = async () => {
     try {
@@ -88,6 +97,31 @@ export function EngineAccounts() {
     setRenameTarget(null)
   }
 
+  /**
+   * Sign in again as an account already connected.
+   *
+   * A token only ever carries the permissions it was granted, so when the app
+   * starts asking for something new the account needs one fresh consent —
+   * without losing its calendars, its custom name or its synced events, which
+   * removing and re-adding would all throw away.
+   */
+  const reconnect = async (account: EngineAccount) => {
+    setReconnectingId(account.id)
+    try {
+      await rpc.engine.reconnect_account(account.id)
+      await refresh()
+      await reloadCalendars()
+      toast.success(`${account.email || account.display_name} reconnected`)
+    } catch (err) {
+      // Includes the case worth naming: signing in as somebody else. The
+      // backend refuses that outright rather than adding a second account.
+      const message = err instanceof Error ? err.message : String(err)
+      toast.error("Couldn't reconnect", { description: message })
+    } finally {
+      setReconnectingId(null)
+    }
+  }
+
   return (
     <div className="flex flex-col gap-5 w-full max-w-[520px]">
       {accounts.length === 0 ? (
@@ -116,26 +150,14 @@ export function EngineAccounts() {
                       {!a.enabled && " · disabled"}
                     </div>
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setRenameTarget(a)
-                      setRenameValue(hasCustomName ? a.display_name : "")
-                    }}
-                  >
-                    Rename
-                  </Button>
-                  {!isLocal && (
-                    <Button variant="ghost" size="sm" onClick={() => setRemoveTarget(a)}>
-                      Remove
-                    </Button>
-                  )}
+                  {/* Options stays on the row: it discloses the panel below
+                      rather than doing something, and buried in a menu nobody
+                      would find the provider settings. */}
                   {hasFeatures && (
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="gap-1"
+                      className="gap-1 shrink-0"
                       onClick={() => setExpandedId(expanded ? null : a.id)}
                     >
                       Options
@@ -144,6 +166,58 @@ export function EngineAccounts() {
                       />
                     </Button>
                   )}
+                  {/* The actions themselves fold into one menu — the same one
+                      the Calendars page uses. Spelled out on the row, they left
+                      an account called "LO…" with its address cut to "Go…". */}
+                  <DropdownMenu modal={false}>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7 shrink-0"
+                        aria-label={`Actions for ${a.display_name || a.email}`}
+                      >
+                        <MoreHorizIcon className="size-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem
+                        onSelect={(e) => {
+                          e.preventDefault()
+                          setRenameTarget(a)
+                          setRenameValue(hasCustomName ? a.display_name : "")
+                        }}
+                      >
+                        Rename
+                      </DropdownMenuItem>
+                      {/* OAuth providers only: an iCloud app password carries no
+                          permissions to re-grant, and local calendars have no
+                          sign-in at all. */}
+                      {(a.provider === "google" || a.provider === "outlook") && (
+                        <DropdownMenuItem
+                          disabled={reconnectingId === a.id}
+                          // Lets the menu close, unlike the two items that open a
+                          // dialog: this one sends you to the browser, and a menu
+                          // still hanging over the window when you come back is
+                          // just litter. Reopen it and the item says it's waiting.
+                          onSelect={() => void reconnect(a)}
+                        >
+                          {reconnectingId === a.id ? "Waiting for sign-in…" : "Reconnect"}
+                        </DropdownMenuItem>
+                      )}
+                      {!isLocal && (
+                        <DropdownMenuItem
+                          variant="destructive"
+                          onSelect={(e) => {
+                            e.preventDefault()
+                            setRemoveTarget(a)
+                          }}
+                        >
+                          Remove
+                        </DropdownMenuItem>
+                      )}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 </div>
                 {expanded && hasFeatures && (
                   <div className="border-t border-divider px-3 py-3 pl-11">

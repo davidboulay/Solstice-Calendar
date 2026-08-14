@@ -4,6 +4,22 @@ import { createTauRPCProxy as createProxy, type InferCommandOutput } from 'taurp
 type TAURI_CHANNEL<T> = (response: T) => void
 
 
+/**
+ * Unix millis as f64: specta refuses to export i64 across the RPC boundary,
+ * and JS numbers are doubles anyway.
+ */
+export type BusyBlock = { start_ms: number; end_ms: number; 
+/**
+ * Present only where the person shares event details with you. Free/busy
+ * alone never carries one, so most blocks are untitled — and a block with no
+ * title has no details to open either.
+ */
+title: string | null; location: string | null; description: string | null; organizer: string | null; 
+/**
+ * Google's link to the event, for opening it where it can be changed.
+ */
+html_link: string | null }
+
 export type CalendarEvent = { id: string; recurring_event_id: string | null; summary: string; description: string | null; location: string | null; start: RpcEventTime; end: RpcEventTime; status: string; recurrence: RpcRecurrence | null; master_recurrence: RpcRecurrence | null; reminders: number[]; organizer: EventAttendee | null; attendees: EventAttendee[]; conference_url: string | null; 
 /**
  * Google's `guestsCanModify`: an attendee may edit the event itself, and
@@ -15,7 +31,19 @@ guests_can_modify: boolean;
  * Google's `guestsCanInviteOthers`, whose default is *true* — so refusing
  * to let an attendee add a guest was us being wrong, not Google.
  */
-guests_can_invite_others: boolean; calendar_slug: string; color: string | null; 
+guests_can_invite_others: boolean; 
+/**
+ * Whether the event makes you look busy to someone checking your
+ * availability, or leaves you free. Busy is every provider's default, so
+ * an event that says nothing reads as busy.
+ * 
+ * Google `transparency` (opaque/transparent), iCalendar `TRANSP`,
+ * Graph `showAs`.
+ * This occurrence was moved away from where the pattern put it — the
+ * organizer edited *this one*, not the series. Responding to it can only
+ * mean this one, so nothing should ask about "all events".
+ */
+moved_occurrence: boolean; busy: boolean; visibility: EventVisibility; calendar_slug: string; color: string | null; 
 /**
  * RFC 3339 timestamp of the event's last modification (DTSTAMP/LAST-MODIFIED).
  * Used by the frontend to cheaply detect content changes for reload dedup.
@@ -39,7 +67,11 @@ create_google_meet?: boolean;
  * Auto-provision a Microsoft Teams meeting (Outlook only). The engine
  * sets isOnlineMeeting and reads back the join URL.
  */
-create_teams_meeting?: boolean }
+create_teams_meeting?: boolean; 
+/**
+ * See CalendarEvent::busy. Defaults to busy, as the providers do.
+ */
+busy?: boolean; visibility?: EventVisibility }
 
 export type EngineAccount = { id: string; provider: string; email: string; display_name: string; 
 /**
@@ -70,7 +102,11 @@ account_name: string; name: string; color: string | null; read_only: boolean;
  * model::Calendar. `read_only` can't answer this: a calendar shared with
  * write access is writable but still isn't yours.
  */
-is_owner: boolean; selected: boolean }
+is_owner: boolean; 
+/**
+ * The account's main calendar, as opposed to a secondary or shared one.
+ */
+is_primary: boolean; selected: boolean }
 
 /**
  * A sync deletion blocked by the mass-delete guard, pending user confirmation.
@@ -78,6 +114,19 @@ is_owner: boolean; selected: boolean }
 export type EngineSyncBlocked = { calendar_slug: string; calendar_name: string; delete_count: number }
 
 export type EventAttendee = { name: string | null; email: string; response_status: ResponseStatus | null }
+
+/**
+ * Who may see an event's details when someone else looks at your calendar.
+ * 
+ * `Default` means "whatever the calendar is set to" — the providers all have
+ * that notion and it's what an event gets when nobody chooses. `Confidential`
+ * isn't offered in the UI, but it exists so an event that already carries it
+ * (set in Google Calendar, or by another client) round-trips instead of being
+ * quietly downgraded to private on the next save.
+ * 
+ * Google `visibility`, iCalendar `CLASS`, Graph `sensitivity`.
+ */
+export type EventVisibility = "default" | "public" | "private" | "confidential"
 
 /**
  * A Google contact returned for invitee autocomplete.
@@ -97,6 +146,28 @@ connected: boolean;
  * Per-feature toggles (only meaningful when connected).
  */
 meet_enabled: boolean; contacts_enabled: boolean }
+
+/**
+ * What a Google Meet meeting does on its own once it starts. Read from the Meet
+ * space; there is no equivalent on any other provider, and no way to write it.
+ */
+export type MeetArtifacts = { 
+/**
+ * Gemini's "take notes for me".
+ */
+notes: boolean; recording: boolean; transcription: boolean }
+
+/**
+ * One person's availability over the queried window.
+ */
+export type PersonAvailability = { email: string; 
+/**
+ * False when their calendar isn't ours to see. Google answers **200** for
+ * those, with an empty busy list and an `errors` entry — so this flag is the
+ * only thing separating "free all day" from "we couldn't ask", and the UI
+ * must show them differently.
+ */
+visible: boolean; busy: BusyBlock[] }
 
 export type ResponseStatus = "accepted" | "declined" | "tentative" | "needs-action"
 
@@ -193,7 +264,11 @@ create_google_meet?: boolean;
 /**
  * Auto-provision a Microsoft Teams meeting on save (Outlook only).
  */
-create_teams_meeting?: boolean }
+create_teams_meeting?: boolean; 
+/**
+ * See CalendarEvent::busy. Defaults to busy, as the providers do.
+ */
+busy?: boolean; visibility?: EventVisibility }
 
 export type UpdateInfo = { 
 /**
@@ -217,7 +292,7 @@ deb_url: string | null;
  */
 error: string | null }
 
-const ARGS_MAP = { 'config':'{"get_appearance":[],"get_auto_sync_enabled":[],"get_default_calendar":[],"get_default_reminders":[],"get_notifications_enabled":[],"get_start_at_login":[],"get_start_minimized":[],"get_time_format":[],"set_appearance":["appearance"],"set_auto_sync_enabled":["enabled"],"set_default_calendar":["calendar_slug"],"set_default_reminders":["minutes"],"set_notifications_enabled":["enabled"],"set_start_at_login":["enabled"],"set_start_minimized":["enabled"],"set_time_format":["format"]}', 'engine':'{"connect_google":["display_name"],"connect_icloud":["apple_id","app_password","display_name"],"connect_outlook":["display_name"],"create_event":["input"],"create_local_calendar":["name","color"],"delete_event":["calendar_slug","event_id"],"delete_local_calendar":["calendar_slug"],"get_event":["calendar_slug","event_id"],"list_accounts":[],"list_calendars":[],"list_events":["calendar_slugs","start_ms","end_ms"],"list_invites":["calendar_slugs"],"remove_account":["account_id"],"rename_account":["account_id","display_name"],"rsvp":["calendar_slug","event_id","response"],"search_events":["calendar_slugs","query"],"search_google_contacts":["query"],"search_places":["query"],"set_account_enabled":["account_id","enabled"],"set_calendar_selected":["calendar_slug","selected"],"split_recurring_series_at":["input"],"sync":["allow_mass_delete"],"update_event":["input"]}', 'google':'{"connect":[],"disconnect":[],"meet_status":[],"outlook_features":[],"set_features":["meet_enabled","contacts_enabled"],"set_outlook_features":["teams_enabled","contacts_enabled"]}', 'platform':'{"arm_meet_overlay_watchdog":["seconds"],"check_for_update":[],"close_meet_overlay":["reason"],"focus_meet_overlay":[],"install_update":["deb_url"],"needs_native_decorations":[],"restart_app":[],"set_tray_pending":["pending"]}' }
+const ARGS_MAP = { 'config':'{"get_appearance":[],"get_auto_sync_enabled":[],"get_default_calendar":[],"get_default_reminders":[],"get_notifications_enabled":[],"get_start_at_login":[],"get_start_minimized":[],"get_time_format":[],"set_appearance":["appearance"],"set_auto_sync_enabled":["enabled"],"set_default_calendar":["calendar_slug"],"set_default_reminders":["minutes"],"set_notifications_enabled":["enabled"],"set_start_at_login":["enabled"],"set_start_minimized":["enabled"],"set_time_format":["format"]}', 'engine':'{"availability":["calendar_slug","emails","from_ms","to_ms"],"connect_google":["display_name"],"connect_icloud":["apple_id","app_password","display_name"],"connect_outlook":["display_name"],"create_event":["input"],"create_local_calendar":["name","color"],"delete_event":["calendar_slug","event_id"],"delete_local_calendar":["calendar_slug"],"get_event":["calendar_slug","event_id"],"list_accounts":[],"list_calendars":[],"list_events":["calendar_slugs","start_ms","end_ms"],"list_invites":["calendar_slugs"],"meet_artifacts":["calendar_slug","conference_url"],"reconnect_account":["account_id"],"remove_account":["account_id"],"rename_account":["account_id","display_name"],"rsvp":["calendar_slug","event_id","response"],"search_events":["calendar_slugs","query"],"search_google_contacts":["query"],"search_places":["query"],"set_account_enabled":["account_id","enabled"],"set_calendar_selected":["calendar_slug","selected"],"split_recurring_series_at":["input"],"sync":["allow_mass_delete"],"update_event":["input"]}', 'google':'{"connect":[],"disconnect":[],"meet_status":[],"outlook_features":[],"set_features":["meet_enabled","contacts_enabled"],"set_outlook_features":["teams_enabled","contacts_enabled"]}', 'platform':'{"arm_meet_overlay_watchdog":["seconds"],"check_for_update":[],"close_meet_overlay":["reason"],"focus_meet_overlay":[],"install_update":["deb_url"],"needs_native_decorations":[],"restart_app":[],"set_tray_pending":["pending"]}' }
 export type Router = { "config": {get_appearance: () => Promise<string>, 
 get_auto_sync_enabled: () => Promise<boolean>, 
 get_default_calendar: () => Promise<string | null>, 
@@ -234,7 +309,8 @@ set_notifications_enabled: (enabled: boolean) => Promise<null>,
 set_start_at_login: (enabled: boolean) => Promise<null>, 
 set_start_minimized: (enabled: boolean) => Promise<null>, 
 set_time_format: (format: TimeFormat) => Promise<null>},
-"engine": {connect_google: (displayName: string | null) => Promise<EngineAccount>, 
+"engine": {availability: (calendarSlug: string, emails: string[], fromMs: number, toMs: number) => Promise<PersonAvailability[]>, 
+connect_google: (displayName: string | null) => Promise<EngineAccount>, 
 connect_icloud: (appleId: string, appPassword: string, displayName: string | null) => Promise<EngineAccount>, 
 connect_outlook: (displayName: string | null) => Promise<EngineAccount>, 
 create_event: (input: CreateEventInput) => Promise<CalendarEvent>, 
@@ -246,6 +322,8 @@ list_accounts: () => Promise<EngineAccount[]>,
 list_calendars: () => Promise<EngineCalendar[]>, 
 list_events: (calendarSlugs: string[], startMs: number, endMs: number) => Promise<CalendarEvent[]>, 
 list_invites: (calendarSlugs: string[]) => Promise<CalendarEvent[]>, 
+meet_artifacts: (calendarSlug: string, conferenceUrl: string) => Promise<MeetArtifacts | null>, 
+reconnect_account: (accountId: string) => Promise<EngineAccount>, 
 remove_account: (accountId: string) => Promise<null>, 
 rename_account: (accountId: string, displayName: string) => Promise<null>, 
 rsvp: (calendarSlug: string, eventId: string, response: string) => Promise<null>, 

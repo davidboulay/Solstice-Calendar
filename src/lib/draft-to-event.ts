@@ -40,6 +40,9 @@ export function draftToCalendarEvent(draft: DraftEvent): CalendarEvent | null {
     // A draft you're creating is yours: you are its organizer.
     guests_can_modify: true,
     guests_can_invite_others: true,
+    moved_occurrence: false,
+    busy: true,
+    visibility: "default",
     calendar_slug: draft.calendarId ?? "",
     color: unassigned ? UNASSIGNED_DRAFT_COLOR : null,
     updated: null,

@@ -69,11 +69,15 @@ export function useMeetOverlayScheduler() {
       for (const event of calendarEvents) {
         if (!event.conference_url) continue
         if (hiddenCalendarSlugs.has(event.calendar_slug)) continue
-        // A calendar shared with you is full of meetings that aren't yours to
-        // join, and each would take over the screen. Opt-in only.
+        // Only your main calendar takes over the screen. Ownership was the wrong
+        // test: a team calendar you created and share with others is owned by
+        // you, and its meetings still aren't the ones you personally need to
+        // drop everything for. Google's `primary` (Graph's `isDefaultCalendar`)
+        // is the calendar your own invitations land on, which is the one you want
+        // shouting at you. Everything else is opt-in.
         if (!meetOverlayShared) {
           const cal = calendars.find((c) => c.slug === event.calendar_slug)
-          if (cal && cal.is_owner === false) continue
+          if (cal && cal.is_primary === false) continue
         }
         if (isDeclinedEvent(event, calendars)) continue
 

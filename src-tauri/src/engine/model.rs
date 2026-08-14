@@ -62,6 +62,12 @@ pub struct Calendar {
     /// read_only can't: a calendar shared with write access is writable but
     /// still isn't yours. iCloud and local calendars are always the user's own.
     pub is_owner: bool,
+    /// The account's main calendar — Google's `primary`, Graph's
+    /// `isDefaultCalendar`. Distinct from `is_owner`: a team calendar you created
+    /// and share with others is owned by you and still isn't the one your own
+    /// invitations land on. CalDAV has no such flag, so iCloud calendars all read
+    /// as primary rather than guessing.
+    pub is_primary: bool,
     /// Whether the user has this calendar shown/enabled.
     pub selected: bool,
     /// Minutes-before-start the provider applies when an event uses its default

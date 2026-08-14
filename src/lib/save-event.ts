@@ -44,6 +44,8 @@ export async function updateAndSyncEvent(
       // CONFERENCE property demands one) and not "meet.jit.si/abc".
       conference_url: normalizeConferenceUrl(current.conference_url),
       create_google_meet: !!opts?.createGoogleMeet,
+      busy: current.busy,
+      visibility: current.visibility,
     })
     // Sync just the affected calendar(s) — both for a move.
     await syncCalendars([original.calendar_slug, current.calendar_slug])

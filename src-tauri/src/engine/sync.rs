@@ -138,6 +138,7 @@ mod tests {
             color: None,
             read_only: false,
             is_owner: true,
+            is_primary: true,
             selected: true,
             default_reminders: vec![],
         };

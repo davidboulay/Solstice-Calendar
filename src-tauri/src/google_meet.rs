@@ -124,16 +124,28 @@ pub async fn exchange_code(
 }
 
 /// Mint a short-lived access token from the stored refresh token, via the proxy.
-pub async fn access_token(refresh_token: &str) -> Result<String> {
+///
+/// Also returns how long it lasts, so callers can hold on to it. Every mint is
+/// two network hops — us to the proxy, the proxy to Google — and Google issues
+/// these for an hour, so re-minting per request was paying that twice for nothing.
+pub async fn access_token_with_expiry(refresh_token: &str) -> Result<(String, i64)> {
     let body = post_proxy(&json!({
         "grant_type": "refresh_token",
         "refresh_token": refresh_token,
     }))
     .await?;
-    body["access_token"]
+    let token = body["access_token"]
         .as_str()
         .map(String::from)
-        .ok_or_else(|| anyhow!("Google did not return an access token"))
+        .ok_or_else(|| anyhow!("Google did not return an access token"))?;
+    // Google sends expires_in (seconds, typically 3599). Absent, assume the
+    // documented hour and shave a margin off it below.
+    let ttl = body["expires_in"].as_i64().unwrap_or(3600);
+    Ok((token, ttl))
+}
+
+pub async fn access_token(refresh_token: &str) -> Result<String> {
+    access_token_with_expiry(refresh_token).await.map(|(t, _)| t)
 }
 
 // --- Contacts (Google People API) ---------------------------------------

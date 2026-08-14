@@ -45,6 +45,10 @@ pub struct VEvent {
     pub exdates: Vec<String>,
     pub recurrence_id: Option<IcalTime>,
     pub status: Option<String>,
+    /// TRANSP: OPAQUE (busy, the RFC default) or TRANSPARENT (free).
+    pub transparency: Option<String>,
+    /// CLASS: PUBLIC / PRIVATE / CONFIDENTIAL.
+    pub class: Option<String>,
     pub organizer: Option<String>,
     pub attendees: Vec<Attendee>,
     pub last_modified_ms: Option<i64>,
@@ -139,7 +143,7 @@ pub fn to_record(ev: &VEvent, cal: &CalendarId) -> Option<EventRecord> {
                 Some(rid) => (format!("{}#{}", ev.uid, rid.raw), Some(ev.uid.as_str())),
                 None => (ev.uid.clone(), None),
             };
-            normalized_payload(
+            let mut p = normalized_payload(
                 &payload_id,
                 recurring,
                 ev.summary.as_deref(),
@@ -153,7 +157,20 @@ pub fn to_record(ev: &VEvent, cal: &CalendarId) -> Option<EventRecord> {
                 organizer,
                 attendees,
                 &ev.reminders,
-            )
+            );
+            // TRANSP defaults to OPAQUE per RFC 5545, so silence means busy.
+            p["busy"] = serde_json::json!(ev.transparency.as_deref() != Some("TRANSPARENT"));
+            // CLASS's own default is PUBLIC, but a calendar's default is a
+            // provider notion above iCalendar: an event that never stated a
+            // CLASS is left as "as the calendar is set" rather than being
+            // reported as deliberately public.
+            match ev.class.as_deref() {
+                Some("PUBLIC") => p["visibility"] = serde_json::json!("public"),
+                Some("PRIVATE") => p["visibility"] = serde_json::json!("private"),
+                Some("CONFIDENTIAL") => p["visibility"] = serde_json::json!("confidential"),
+                _ => {}
+            }
+            p
         },
     })
 }
@@ -230,6 +247,8 @@ fn apply_property(ev: &mut VEvent, name: &str, params: &[(String, String)], valu
             ev.conference_url = Some(value.trim().to_string())
         }
         "STATUS" => ev.status = Some(value.to_string()),
+        "TRANSP" => ev.transparency = Some(value.trim().to_ascii_uppercase()),
+        "CLASS" => ev.class = Some(value.trim().to_ascii_uppercase()),
         "RRULE" => ev.rrule = Some(value.to_string()),
         "EXDATE" => ev.exdates.extend(value.split(',').map(|v| v.trim().to_string())),
         "DTSTART" => ev.start = parse_time(params, value),
@@ -494,6 +513,23 @@ mod tests {
     #[test]
     fn no_conference_property_means_none() {
         assert_eq!(parse_vevents(SAMPLE)[0].conference_url, None);
+    }
+
+    /// TRANSP and CLASS read back — and their absence means "busy" and "as the
+    /// calendar is set", not "free" and "deliberately public".
+    #[test]
+    fn parses_transp_and_class() {
+        let ics = SAMPLE.replace(
+            "STATUS:CONFIRMED\r\n",
+            "STATUS:CONFIRMED\r\nTRANSP:TRANSPARENT\r\nCLASS:PRIVATE\r\n",
+        );
+        let e = &parse_vevents(&ics)[0];
+        assert_eq!(e.transparency.as_deref(), Some("TRANSPARENT"));
+        assert_eq!(e.class.as_deref(), Some("PRIVATE"));
+
+        let bare = &parse_vevents(SAMPLE)[0];
+        assert!(bare.transparency.is_none());
+        assert!(bare.class.is_none());
     }
 
     #[test]

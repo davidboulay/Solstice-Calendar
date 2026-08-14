@@ -4,6 +4,7 @@ import ReactDOM from "react-dom/client"
 import { ErrorBoundary } from "@/components/ErrorBoundary"
 
 import { CalendarStateProvider } from "@/contexts/CalendarStateContext"
+import { PeopleOverlayProvider } from "@/contexts/PeopleOverlayContext"
 import { SettingsProvider } from "@/contexts/SettingsContext"
 
 import { preloadCalendarData, type Preload } from "@/lib/preload-data"
@@ -91,12 +92,14 @@ async function bootstrap() {
           guard firing) is precisely the case that used to blank the window. */}
       <ErrorBoundary label={appWindow === "settings" ? "settings window" : "main window"}>
         <SettingsProvider>
-          <CalendarStateProvider
-            initialCalendars={preload.initialCalendars}
-            initialDate={preload.initialDate}
-          >
-            {appWindow === "settings" ? <SettingsWindow /> : <AppWindow preload={preload} />}
-          </CalendarStateProvider>
+          <PeopleOverlayProvider>
+            <CalendarStateProvider
+              initialCalendars={preload.initialCalendars}
+              initialDate={preload.initialDate}
+            >
+              {appWindow === "settings" ? <SettingsWindow /> : <AppWindow preload={preload} />}
+            </CalendarStateProvider>
+          </PeopleOverlayProvider>
         </SettingsProvider>
       </ErrorBoundary>
     </React.StrictMode>,

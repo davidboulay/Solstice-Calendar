@@ -1,9 +1,11 @@
 import { format } from "date-fns"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 
-import type { EventAttendee, ResponseStatus } from "@/rpc/bindings"
+import { rpc } from "@/rpc"
+import type { EventAttendee, MeetArtifacts, ResponseStatus } from "@/rpc/bindings"
 
 import { useSettings } from "@/contexts/SettingsContext"
 
@@ -25,8 +27,10 @@ import { cn } from "@/lib/utils"
 
 import { BellIcon } from "@/icons/bell"
 import { CalendarIcon } from "@/icons/calendar"
+import { ClockIcon } from "@/icons/clock"
 import { CloseIcon } from "@/icons/close"
 import { CopyIcon } from "@/icons/copy"
+import { EyeIcon } from "@/icons/eye"
 import { NotesIcon } from "@/icons/notes"
 import { PencilIcon } from "@/icons/pencil"
 import { RoomIcon } from "@/icons/room"
@@ -121,6 +125,7 @@ export function EventDetails({
   // forwarded Zoom or an external Teams invite is a bare URL in the location or
   // the notes, so look there too (display only — never written back).
   const meeting = findMeetingLink(event)
+  const artifacts = useMeetArtifacts(event.calendar_slug, meeting?.url)
   // A room's name is in `location` too; only a real place gets a map link.
   const mappable = locationIsMappable(
     event.location,
@@ -218,6 +223,16 @@ export function EventDetails({
           </Row>
         )}
 
+        {/* What the meeting will do by itself. Read from the Meet space — the
+            calendar event says nothing about any of it — and only for meetings
+            on a Google calendar that this account can see. Recording leads:
+            it's the one people most want to know about before they speak. */}
+        {artifacts && (
+          <Row icon={<NotesIcon className="size-4 text-muted-foreground" />} className="mt-2.5">
+            <div className="text-[13px] text-muted-foreground">{describeArtifacts(artifacts)}</div>
+          </Row>
+        )}
+
         {guests.length > 0 && (
           <Row icon={<UserIcon className="size-4 text-muted-foreground" />} className="mt-4">
             <div className="flex items-baseline gap-2">
@@ -267,6 +282,27 @@ export function EventDetails({
           </Row>
         )}
 
+        {/* How the event appears to other people. A local calendar has no
+            audience — nobody queries it for your availability and nobody can
+            open it — so neither line means anything there. */}
+        {calendar?.provider !== "local" && (
+          <Row icon={<ClockIcon className="size-4 text-muted-foreground" />} className="mt-4">
+            <div className="text-[13px] text-muted-foreground">
+              {event.busy ? "Shows you as busy" : "Shows you as free"}
+            </div>
+          </Row>
+        )}
+
+        {/* Only when it's been set to something. "Default visibility" on every
+            event would be a line that says the event is ordinary. */}
+        {calendar?.provider !== "local" && event.visibility !== "default" && (
+          <Row icon={<EyeIcon className="size-4 text-muted-foreground" />} className="mt-1.5">
+            <div className="text-[13px] text-muted-foreground">
+              {VISIBILITY_SUMMARY[event.visibility]}
+            </div>
+          </Row>
+        )}
+
         <Row icon={<CalendarIcon className="size-4 text-muted-foreground" />} className="mt-4">
           <div className="text-[13px] text-muted-foreground truncate">
             {[calendar?.name ?? event.calendar_slug, event.organizer?.name]
@@ -282,6 +318,55 @@ export function EventDetails({
       )}
     </div>
   )
+}
+
+/**
+ * Gemini notes / recording / transcription for a Meet meeting.
+ *
+ * One extra request, made when the panel opens rather than for every event on
+ * the grid. Null whenever there's nothing to say — not a Meet link, not a Google
+ * calendar, or somebody else's meeting whose space we can't see — so the row
+ * simply doesn't appear instead of showing a guess.
+ */
+function useMeetArtifacts(calendarSlug: string, meetingUrl?: string) {
+  const [artifacts, setArtifacts] = useState<MeetArtifacts | null>(null)
+
+  useEffect(() => {
+    setArtifacts(null)
+    if (!meetingUrl) return
+    let live = true
+    void rpc.engine
+      .meet_artifacts(calendarSlug, meetingUrl)
+      .then((found) => {
+        if (live) setArtifacts(found)
+      })
+      // Silent: this is a detail about the meeting, not the meeting itself, and
+      // a failed lookup shouldn't put an error over an event you just opened.
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [calendarSlug, meetingUrl])
+
+  return artifacts
+}
+
+/** Recording first — the one worth knowing before you speak. */
+function describeArtifacts(a: MeetArtifacts): string {
+  const on = [
+    a.recording && "Being recorded",
+    a.transcription && "Transcribed",
+    a.notes && "Gemini takes notes",
+  ].filter(Boolean)
+  return on.length ? on.join(" · ") : "No notes or recording"
+}
+
+/** Said from the reader's side: what the setting does, not what it's called. */
+const VISIBILITY_SUMMARY: Record<string, string> = {
+  public: "Visible to anyone who can see this calendar",
+  private: "Private — only you and the guests",
+  confidential: "Confidential",
+  default: "",
 }
 
 /** Icon-rail row: a 16px icon column, content beside it at a shared x. */

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useRef } from "react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -9,17 +9,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover"
 
 import { useCalEvents } from "@/contexts/CalEventsContext"
 import { useEventDraft } from "@/contexts/EventDraftContext"
 
-import { getDraftAnchor } from "@/lib/draft-anchor"
-
 import { ComposeEventInner } from "./ComposeEvent"
-import { useEventPopoverTabTrap } from "./useEventPopoverTabTrap"
 
-export function PopoverNewEvent() {
+/** The create-an-event form, as a centered modal over the calendar. */
+export function NewEventDialog() {
   const {
     draftPopoverOpen,
     setDraftPopoverOpen,
@@ -30,22 +27,7 @@ export function PopoverNewEvent() {
     confirmAddDraft,
   } = useEventDraft()
   const { activeEvent } = useCalEvents()
-  const anchorRef = useRef<HTMLDivElement>(null)
-  const contentRef = useRef<HTMLDivElement>(null)
   const summaryRef = useRef<HTMLTextAreaElement>(null)
-  const [pos, setPos] = useState({ top: 0, left: 0, width: 0, height: 0 })
-
-  useLayoutEffect(() => {
-    if (!draftPopoverOpen) return
-
-    const anchor = getDraftAnchor()
-    if (!anchor) return
-
-    // Keep the anchor's full rect: a real width/height is what lets Radix
-    // place the card beside the slot and flip sides at the viewport edge.
-    const rect = anchor.getBoundingClientRect()
-    setPos({ top: rect.top, left: rect.left, width: rect.width, height: rect.height })
-  }, [draftPopoverOpen])
 
   // Focus the summary textarea after the context menu finishes restoring focus
   useEffect(() => {
@@ -63,61 +45,50 @@ export function PopoverNewEvent() {
     }
   }, [activeEvent])
 
-  useEventPopoverTabTrap({ enabled: draftPopoverOpen, contentRef })
-
   return (
     <>
-      <Popover
+      {/* A centered modal rather than a card pinned to the clicked slot. At
+          350px the form had become a very long column — and a new event is a
+          task you're doing, not a thing you're glancing at beside the grid, so
+          it can have the screen's middle and the width to lay out in two. */}
+      <Dialog
+        // Not modal. A modal Radix dialog puts `pointer-events: none` on <body>
+        // for as long as it's open (and can leave it there if it unmounts while
+        // another layer is closing) — which makes the grid behind it dead, so
+        // clicking an event to open its details does nothing. Composing an event
+        // doesn't need to seize the window; clicking away already asks whether to
+        // keep the draft.
+        modal={false}
         open={draftPopoverOpen}
         onOpenChange={(open) => {
           if (!open) requestCloseDraft()
         }}
       >
-        <PopoverAnchor
-          ref={anchorRef}
-          className="fixed pointer-events-none"
-          style={{ top: pos.top, left: pos.left, width: pos.width, height: pos.height }}
-        />
-        <PopoverContent
-          ref={contentRef}
-          className="w-[350px] max-h-[80vh] overflow-y-auto p-0 shadow-2xl"
-          side="right"
-          align="start"
-          sideOffset={12}
-          collisionPadding={16}
+        <DialogContent
+          showCloseButton={false}
+          className="flex max-h-[85vh] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[640px]"
           onOpenAutoFocus={(e) => e.preventDefault()}
-          onPointerDownOutside={(e) => {
+          onInteractOutside={(e) => {
+            // A portalled Select (calendar, repeat, reminders) counts as inside
+            // the form, not as a click away from it.
             const target = e.target as HTMLElement
-            // Don't dismiss when interacting with a portaled Select dropdown
-            // (calendar/repeat/reminder) inside the compose form.
             if (target.closest("[data-radix-popper-content-wrapper],[role='listbox']")) {
               e.preventDefault()
-              return
             }
-            if (target.closest("[data-event-clickable]")) {
-              e.preventDefault()
-            } else {
-              window.addEventListener(
-                "click",
-                (ev) => {
-                  ev.stopPropagation()
-                  ev.preventDefault()
-                },
-                { capture: true, once: true },
-              )
-            }
-          }}
-          onFocusOutside={(e) => {
-            e.preventDefault()
           }}
         >
+          <DialogTitle className="sr-only">New event</DialogTitle>
+          <DialogDescription className="sr-only">
+            Fill in the details, then add it to your calendar.
+          </DialogDescription>
           <ComposeEventInner
+            wide
             summaryRef={summaryRef}
             onCreated={() => setDraftPopoverOpen(false)}
             onCancel={() => setDraftPopoverOpen(false)}
           />
-        </PopoverContent>
-      </Popover>
+        </DialogContent>
+      </Dialog>
 
       {/* Standalone — NOT nested in the Popover. Nesting it inside the (still
           mounted) popover let the popover's onPointerDownOutside swallow clicks

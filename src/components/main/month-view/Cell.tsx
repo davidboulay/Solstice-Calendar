@@ -94,6 +94,8 @@ export function MonthDayCell({
       location: null,
       recurrence: null,
       attendees: [],
+      busy: true,
+      visibility: "default",
     })
     setDraftAnchor(el)
     setDraftPopoverOpen(true)

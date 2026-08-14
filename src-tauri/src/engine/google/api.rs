@@ -21,6 +21,7 @@ pub struct RemoteCalendar {
     pub read_only: bool,
     /// accessRole == "owner". A calendar shared with you is "writer"/"reader".
     pub is_owner: bool,
+    pub is_primary: bool,
     pub primary: bool,
     /// Minutes-before-start applied to events that use the calendar default.
     pub default_reminders: Vec<i32>,
@@ -67,6 +68,7 @@ impl GoogleClient {
                 // "reader"/"freeBusyReader" can't write; "owner"/"writer" can.
                 read_only: !matches!(c["accessRole"].as_str(), Some("owner") | Some("writer")),
                 is_owner: c["accessRole"].as_str() == Some("owner"),
+                is_primary: c["primary"].as_bool().unwrap_or(false),
                 primary: c["primary"].as_bool().unwrap_or(false),
                 default_reminders: c["defaultReminders"]
                     .as_array()
@@ -372,6 +374,14 @@ pub fn map_event(e: &Value, cal: &CalendarId, default_reminders: &[i32]) -> Opti
     })
     .map(|mut rec| {
         rec.payload["guests_can_modify"] = serde_json::json!(guests_can_modify);
+        // "transparent" is Google's word for "doesn't make me busy"; anything
+        // else (including an absent field) is busy.
+        rec.payload["busy"] = serde_json::json!(e["transparency"].as_str() != Some("transparent"));
+        // "default" means "as the calendar is set", which is also what an absent
+        // visibility means — so it's stored as-is and needs no special case.
+        if let Some(v) = e["visibility"].as_str() {
+            rec.payload["visibility"] = serde_json::json!(v);
+        }
         rec.payload["guests_can_invite_others"] = serde_json::json!(guests_can_invite_others);
         rec
     })
@@ -520,4 +530,332 @@ mod tests {
     fn rejects_unkeyable() {
         assert!(map_event(&json!({ "status": "confirmed" }), &cal(), &[]).is_none());
     }
+}
+
+/// Reading a meeting's Gemini/recording settings from the Google Meet API.
+///
+/// These live on the Meet *space*, not on the calendar event — the Calendar API
+/// carries nothing about them — and a space can be addressed by the meeting code
+/// in the event's Meet link.
+///
+/// Read-only by design, not by omission: `spaces.patch` refuses a space that
+/// Google Calendar created with 403 "Permission denied on resource Space" even
+/// when the signed-in user organizes the meeting, so there is nothing to write.
+const MEET_SPACES_URL: &str = "https://meet.googleapis.com/v2/spaces";
+
+/// What a meeting will do on its own once it starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct MeetArtifacts {
+    pub notes: bool,
+    pub recording: bool,
+    pub transcription: bool,
+}
+
+/// The meeting code out of a Meet URL: `meet.google.com/abc-defg-hij` →
+/// `abc-defg-hij`. None for anything else, including other providers' links and
+/// Meet URLs that carry a lookup alias rather than a code.
+pub fn meet_code_from_url(url: &str) -> Option<String> {
+    let rest = url.split("meet.google.com/").nth(1)?;
+    let code = rest.split(['?', '#', '/']).next()?.trim();
+    let parts: Vec<&str> = code.split('-').collect();
+    let shaped = parts.len() == 3
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphabetic()));
+    shaped.then(|| code.to_string())
+}
+
+/// Fetch a space's artifact settings. `Ok(None)` when the space isn't visible to
+/// this account — plenty of meetings are somebody else's, and that is ordinary
+/// rather than an error worth surfacing.
+pub async fn fetch_meet_artifacts(access_token: &str, code: &str) -> Result<Option<MeetArtifacts>> {
+    let res = reqwest::Client::new()
+        .get(format!("{MEET_SPACES_URL}/{code}"))
+        .bearer_auth(access_token)
+        .send()
+        .await?;
+    if !res.status().is_success() {
+        log::debug!("meet space {code}: {} — treating as not visible", res.status());
+        return Ok(None);
+    }
+    let v: serde_json::Value = res.json().await?;
+    let cfg = &v["config"]["artifactConfig"];
+    // No artifactConfig at all means the space didn't tell us — which is not the
+    // same as "nothing is switched on", and must not be reported as such. The
+    // caller shows a row only when we positively read the settings.
+    if !cfg.is_object() {
+        log::debug!("meet space {code}: no artifactConfig in the response");
+        return Ok(None);
+    }
+    let on = |path: &str, key: &str| cfg[path][key].as_str() == Some("ON");
+    Ok(Some(MeetArtifacts {
+        notes: on("smartNotesConfig", "autoSmartNotesGeneration"),
+        recording: on("recordingConfig", "autoRecordingGeneration"),
+        transcription: on("transcriptionConfig", "autoTranscriptionGeneration"),
+    }))
+}
+
+#[cfg(test)]
+mod meet_tests {
+    use super::meet_code_from_url;
+
+    #[test]
+    fn reads_the_code_out_of_a_meet_link() {
+        assert_eq!(
+            meet_code_from_url("https://meet.google.com/abc-defg-hij").as_deref(),
+            Some("abc-defg-hij")
+        );
+        // Query strings and trailing paths are common on links people paste.
+        assert_eq!(
+            meet_code_from_url("https://meet.google.com/abc-defg-hij?authuser=0&hs=1").as_deref(),
+            Some("abc-defg-hij")
+        );
+        // Not Meet, and Meet without a code-shaped path.
+        assert!(meet_code_from_url("https://us06web.zoom.us/j/123").is_none());
+        assert!(meet_code_from_url("https://meet.google.com/lookup/xyz123").is_none());
+        assert!(meet_code_from_url("https://meet.google.com/").is_none());
+    }
+}
+
+/// Free/busy lookup — the data behind "find a time".
+///
+/// Needs the `calendar.events.freebusy` scope; a token without it is refused
+/// outright with ACCESS_TOKEN_SCOPE_INSUFFICIENT.
+const FREEBUSY_URL: &str = "https://www.googleapis.com/calendar/v3/freeBusy";
+
+/// One person's answer. `visible: false` is the case that matters most: Google
+/// replies **200** for someone whose calendar you can't see, with an empty busy
+/// list and an `errors` entry beside it — so code that reads only `busy` would
+/// show them as free all day, every day, and suggest a time nobody checked.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PersonBusy {
+    pub email: String,
+    pub visible: bool,
+    /// Occupied time. A title is present only where the person shares event
+    /// details with you — free/busy alone never carries one.
+    pub busy: Vec<BusySlot>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BusySlot {
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub title: Option<String>,
+    pub location: Option<String>,
+    pub description: Option<String>,
+    pub organizer: Option<String>,
+    /// Google's own link to the event, for opening it where it can be changed.
+    pub html_link: Option<String>,
+}
+
+pub async fn fetch_freebusy(
+    access_token: &str,
+    emails: &[String],
+    from_ms: i64,
+    to_ms: i64,
+) -> Result<Vec<PersonBusy>> {
+    use chrono::TimeZone as _;
+    let rfc3339 = |ms: i64| {
+        chrono::Utc
+            .timestamp_millis_opt(ms)
+            .single()
+            .map(|t| t.to_rfc3339())
+            .unwrap_or_default()
+    };
+    let body = json!({
+        "timeMin": rfc3339(from_ms),
+        "timeMax": rfc3339(to_ms),
+        "items": emails.iter().map(|e| json!({ "id": e })).collect::<Vec<_>>(),
+    });
+    let res = reqwest::Client::new()
+        .post(FREEBUSY_URL)
+        .bearer_auth(access_token)
+        .json(&body)
+        .send()
+        .await?;
+    if !res.status().is_success() {
+        let status = res.status();
+        let text = res.text().await.unwrap_or_default();
+        return Err(anyhow!("freeBusy {status}: {text}"));
+    }
+    let v: Value = res.json().await?;
+    Ok(parse_freebusy(&v, emails))
+}
+
+/// Split out from the request so the shape — including the 200-with-errors case
+/// — is unit-tested rather than trusted.
+pub fn parse_freebusy(v: &Value, emails: &[String]) -> Vec<PersonBusy> {
+    emails
+        .iter()
+        .map(|email| {
+            let entry = &v["calendars"][email];
+            // An `errors` entry means "not yours to see", whatever `busy` says.
+            let visible = entry.is_object() && !entry["errors"].is_array();
+            let busy = entry["busy"]
+                .as_array()
+                .map(|blocks| {
+                    blocks
+                        .iter()
+                        .filter_map(|b| {
+                            Some(BusySlot {
+                                start_ms: parse_rfc3339_ms(b["start"].as_str()?)?,
+                                end_ms: parse_rfc3339_ms(b["end"].as_str()?)?,
+                                title: None,
+                                location: None,
+                                description: None,
+                                organizer: None,
+                                html_link: None,
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            PersonBusy {
+                email: email.clone(),
+                visible,
+                busy,
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod freebusy_tests {
+    use super::*;
+
+    #[test]
+    fn reads_blocks_and_marks_the_invisible() {
+        // Both halves came back 200 from the live API; the difference is `errors`.
+        let v = json!({
+            "calendars": {
+                "me@lojel.com": { "busy": [
+                    { "start": "2026-08-14T06:00:00Z", "end": "2026-08-14T07:30:00Z" }
+                ]},
+                "outsider@gmail.com": {
+                    "errors": [{ "domain": "global", "reason": "notFound" }],
+                    "busy": []
+                }
+            }
+        });
+        let emails = vec!["me@lojel.com".to_string(), "outsider@gmail.com".to_string()];
+        let got = parse_freebusy(&v, &emails);
+
+        assert!(got[0].visible);
+        assert_eq!(got[0].busy.len(), 1);
+        assert_eq!(got[0].busy[0].start_ms, 1786687200000); // 2026-08-14T06:00:00Z
+        // Free/busy carries no titles; only events.list does.
+        assert!(got[0].busy[0].title.is_none());
+
+        // The trap: empty busy + errors must never read as "free all day".
+        assert!(!got[1].visible);
+        assert!(got[1].busy.is_empty());
+    }
+
+    #[test]
+    fn a_missing_entry_is_not_visible() {
+        // Google omitting someone entirely is also "we don't know", not "free".
+        let got = parse_freebusy(&json!({ "calendars": {} }), &["who@x.com".to_string()]);
+        assert!(!got[0].visible);
+    }
+}
+
+/// A colleague's events *with titles*, when they share details with you.
+///
+/// `freeBusy` never carries a title — by design, it's the "when am I taken"
+/// endpoint. But `events.list` on someone else's calendar id succeeds whenever
+/// they've shared event details with you (a Workspace domain often does within
+/// the organisation), and that response has summaries in it.
+///
+/// `Ok(None)` means the calendar refused us: they share free/busy only, or not at
+/// all. That isn't an error — it's the normal case for most people — so the
+/// caller keeps the untitled blocks free/busy already gave it.
+pub async fn fetch_titled_busy(
+    access_token: &str,
+    email: &str,
+    from_ms: i64,
+    to_ms: i64,
+) -> Result<Option<Vec<BusySlot>>> {
+    use chrono::TimeZone as _;
+    let rfc3339 = |ms: i64| {
+        chrono::Utc
+            .timestamp_millis_opt(ms)
+            .single()
+            .map(|t| t.to_rfc3339())
+            .unwrap_or_default()
+    };
+    let url = url::Url::parse_with_params(
+        &format!("{CAL_V3}/calendars/{}/events", enc(email)),
+        &[
+            ("singleEvents", "true".to_string()),
+            ("orderBy", "startTime".to_string()),
+            ("maxResults", "250".to_string()),
+            ("timeMin", rfc3339(from_ms)),
+            ("timeMax", rfc3339(to_ms)),
+            // Only what a strip needs. Asking for less also means a calendar
+            // shared as "free/busy only" can't leak anything through a field we
+            // didn't intend to read.
+            // Only what a read-only detail view shows. Asking for named fields
+            // also means a calendar shared as free/busy-only can't leak through
+            // something we didn't intend to read.
+            (
+                "fields",
+                "items(start,end,summary,location,description,organizer(email,displayName),\
+                 htmlLink,transparency,status,eventType)"
+                    .to_string(),
+            ),
+        ],
+    )?;
+
+    let res = reqwest::Client::new()
+        .get(url.as_str())
+        .bearer_auth(access_token)
+        .send()
+        .await?;
+    if !res.status().is_success() {
+        log::debug!("titles for {email}: {} — free/busy only", res.status());
+        return Ok(None);
+    }
+    let body: Value = res.json().await?;
+    let slots = body["items"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter(|e| e["status"].as_str() != Some("cancelled"))
+                // "transparent" events don't occupy time, so they don't belong on
+                // a busy strip — this is what free/busy leaves out too.
+                .filter(|e| e["transparency"].as_str() != Some("transparent"))
+                .filter_map(|e| {
+                    let start = event_time_ms(&e["start"])?;
+                    let end = event_time_ms(&e["end"])?;
+                    Some(BusySlot {
+                        start_ms: start,
+                        end_ms: end,
+                        title: e["summary"].as_str().map(str::to_string),
+                        location: str_nonempty(&e["location"]),
+                        description: str_nonempty(&e["description"]),
+                        organizer: e["organizer"]["displayName"]
+                            .as_str()
+                            .or_else(|| e["organizer"]["email"].as_str())
+                            .map(str::to_string),
+                        html_link: str_nonempty(&e["htmlLink"]),
+                    })
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    Ok(Some(slots))
+}
+
+/// A Google event start/end, which is either a dateTime or an all-day date.
+fn event_time_ms(v: &Value) -> Option<i64> {
+    if let Some(dt) = v["dateTime"].as_str() {
+        return parse_rfc3339_ms(dt);
+    }
+    let date = v["date"].as_str()?;
+    parse_rfc3339_ms(&format!("{date}T00:00:00Z"))
+}
+
+fn str_nonempty(v: &Value) -> Option<String> {
+    v.as_str().filter(|s| !s.trim().is_empty()).map(str::to_string)
 }

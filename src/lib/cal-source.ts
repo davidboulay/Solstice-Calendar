@@ -23,6 +23,8 @@ export interface Calendar {
   read_only: boolean | null
   /** The user's own calendar, not one shared with them. */
   is_owner: boolean | null
+  /** The account's main calendar, as opposed to a secondary or shared one. */
+  is_primary: boolean | null
 }
 
 /** Providers by calendar slug, refreshed on every loadCalendars — lets the
@@ -67,6 +69,7 @@ export async function loadCalendars(): Promise<Calendar[]> {
     email: DEMO_MODE ? demoEmail(c.email) : c.email,
     read_only: c.read_only,
     is_owner: c.is_owner,
+    is_primary: c.is_primary,
   }))
 }
 

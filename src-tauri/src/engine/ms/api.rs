@@ -17,6 +17,8 @@ pub struct RemoteCalendar {
     pub name: String,
     pub color: Option<String>,
     pub read_only: bool,
+    /// Graph's `isDefaultCalendar`: the one this mailbox's invitations land on.
+    pub is_primary: bool,
 }
 
 pub struct GraphClient {
@@ -43,6 +45,7 @@ impl GraphClient {
                 name: c["name"].as_str().unwrap_or_default().to_string(),
                 color: c["hexColor"].as_str().filter(|s| !s.is_empty()).map(String::from),
                 read_only: !c["canEdit"].as_bool().unwrap_or(true),
+                is_primary: c["isDefaultCalendar"].as_bool().unwrap_or(false),
             })
             .collect())
     }
@@ -266,6 +269,18 @@ pub fn map_event(e: &Value, cal: &CalendarId) -> Option<EventRecord> {
         Vec::new()
     };
 
+    // Graph's showAs has five values; "free" is the only one that leaves you
+    // available. workingElsewhere and oof both occupy the slot.
+    let busy = e["showAs"].as_str() != Some("free");
+    // sensitivity: normal | personal | private | confidential. "normal" is the
+    // calendar default; "personal" has no counterpart elsewhere and is closest
+    // to private.
+    let visibility = match e["sensitivity"].as_str() {
+        Some("private") | Some("personal") => Some("private"),
+        Some("confidential") => Some("confidential"),
+        _ => None,
+    };
+
     Some(EventRecord {
         calendar_id: cal.clone(),
         uid,
@@ -275,18 +290,25 @@ pub fn map_event(e: &Value, cal: &CalendarId) -> Option<EventRecord> {
         start_ms: parse_graph_time(&e["start"], all_day),
         end_ms: parse_graph_time(&e["end"], all_day),
         status,
-        payload: normalized_payload(
-            &id,
-            series_master,
-            e["subject"].as_str(),
-            e["bodyPreview"].as_str().filter(|s| !s.is_empty()),
-            e["location"]["displayName"].as_str().filter(|s| !s.is_empty()),
-            all_day,
-            conference_url,
-            organizer,
-            attendees,
-            &reminders,
-        ),
+        payload: {
+            let mut p = normalized_payload(
+                &id,
+                series_master,
+                e["subject"].as_str(),
+                e["bodyPreview"].as_str().filter(|s| !s.is_empty()),
+                e["location"]["displayName"].as_str().filter(|s| !s.is_empty()),
+                all_day,
+                conference_url,
+                organizer,
+                attendees,
+                &reminders,
+            );
+            p["busy"] = json!(busy);
+            if let Some(v) = visibility {
+                p["visibility"] = json!(v);
+            }
+            p
+        },
     })
 }
 
@@ -362,7 +384,7 @@ pub fn graph_event_body(
     input: &crate::routes::types::CreateEventInput,
     want_teams: bool,
 ) -> Option<Value> {
-    use crate::routes::types::RpcEventTime;
+    use crate::routes::types::{EventVisibility, RpcEventTime};
 
     let time = |t: &RpcEventTime| match t {
         RpcEventTime::Date { date } => json!({ "dateTime": format!("{date}T00:00:00"), "timeZone": "UTC" }),
@@ -404,6 +426,14 @@ pub fn graph_event_body(
                 .collect(),
         );
     }
+    // Always stated, like the other enumerated fields: Graph patches are partial,
+    // so "back to busy" and "back to the calendar default" have to be said.
+    body["showAs"] = json!(if input.busy { "busy" } else { "free" });
+    body["sensitivity"] = json!(match input.visibility {
+        EventVisibility::Default | EventVisibility::Public => "normal",
+        EventVisibility::Private => "private",
+        EventVisibility::Confidential => "confidential",
+    });
     if let Some(mins) = input.reminders.first() {
         body["isReminderOn"] = json!(true);
         body["reminderMinutesBeforeStart"] = json!(mins);

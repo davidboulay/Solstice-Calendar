@@ -7,8 +7,8 @@ import { useCalendarNavigation } from "@/contexts/CalendarStateContext"
 
 import { useCalendarView } from "@/hooks/useCalendarView"
 
-import { ChevronDownIcon } from "@/icons/chevron-down"
-import { ChevronUpIcon } from "@/icons/chevron-up"
+import { ChevronLeftIcon } from "@/icons/chevron-left"
+import { ChevronRightIcon } from "@/icons/chevron-right"
 
 import { Calendar, EventDotsProvider } from "./Calendar"
 import { useEventDotsByDate } from "./useEventDotsByDate"
@@ -62,6 +62,8 @@ export function Minical() {
   )
 }
 
+/** Month stepper. Left/right rather than up/down: a month is a step sideways
+ * along the year, the same direction the grid moves when you page through it. */
 const ArrowKeys = () => {
   const { activeDate, navigateToDate } = useCalendarNavigation()
 
@@ -72,18 +74,20 @@ const ArrowKeys = () => {
         size="icon-sm"
         round
         tabIndex={-1}
+        aria-label="Previous month"
         onClick={() => navigateToDate(subMonths(activeDate, 1))}
       >
-        <ChevronUpIcon className="size-4" />
+        <ChevronLeftIcon className="size-4" />
       </Button>
       <Button
         variant="ghost"
         size="icon-sm"
         round
         tabIndex={-1}
+        aria-label="Next month"
         onClick={() => navigateToDate(addMonths(activeDate, 1))}
       >
-        <ChevronDownIcon className="size-4" />
+        <ChevronRightIcon className="size-4" />
       </Button>
     </div>
   )

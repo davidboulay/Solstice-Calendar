@@ -206,6 +206,8 @@ mod tests {
             reminders: vec![],
             attendees: vec![],
             conference_url: None,
+            busy: true,
+            visibility: crate::routes::types::EventVisibility::Default,
             create_google_meet: false,
             create_teams_meeting: false,
         }

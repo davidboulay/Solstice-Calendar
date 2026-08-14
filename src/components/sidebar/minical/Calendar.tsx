@@ -47,14 +47,16 @@ function Calendar({
 }) {
   const defaultClassNames = getDefaultClassNames()
 
-  // Two week markers, styled per-day (tiles, not a row ribbon — see
-  // CalendarDayButton): the week containing today always carries the today
-  // tint; the currently *viewed* week (the selected date's) a lighter one.
-  // Date-range matchers, not week numbers: getWeek defaults to Sunday-start
-  // weeks while the picker starts Monday, which shifted the marker by one
-  // row every Sunday.
+  // One marker, styled per-day (tiles, not a row ribbon — see
+  // CalendarDayButton): the days the main view is currently showing. There used
+  // to be a second, heavier tint on the week containing today, which meant that
+  // whenever you navigated away the band stayed behind on today's week and the
+  // week you were actually looking at was barely marked. Today keeps its own
+  // filled block; it doesn't need a week around it.
+  //
+  // Date ranges, not week numbers: getWeek defaults to Sunday-start weeks while
+  // the picker starts Monday, which shifted the marker by one row every Sunday.
   const weekOpts = { weekStartsOn: 1 as const }
-  const today = new Date()
   const selectedDate =
     props.mode === "single" && props.selected instanceof Date ? props.selected : undefined
   const viewed =
@@ -62,10 +64,7 @@ function Calendar({
     (selectedDate
       ? { from: startOfWeek(selectedDate, weekOpts), to: endOfWeek(selectedDate, weekOpts) }
       : undefined)
-  const weekModifiers = {
-    currentWeek: { from: startOfWeek(today, weekOpts), to: endOfWeek(today, weekOpts) },
-    ...(viewed ? { viewedWeek: viewed } : {}),
-  }
+  const weekModifiers = viewed ? { viewedWeek: viewed } : {}
 
   return (
     <DayPicker
@@ -253,11 +252,11 @@ const CalendarDayButton = memo(function CalendarDayButton({
       className={cn(
         "data-[range-middle=true]:bg-accent data-[range-middle=true]:text-accent-foreground data-[range-start=true]:bg-primary data-[range-start=true]:text-primary-foreground data-[range-end=true]:bg-primary data-[range-end=true]:text-primary-foreground flex w-full min-w-(--cell-size) flex-col gap-1 leading-none font-normal group-data-[focused=true]/day:relative group-data-[focused=true]/day:z-10 data-[range-end=true]:rounded-md data-[range-end=true]:rounded-r-md data-[range-middle=true]:rounded-none data-[range-start=true]:rounded-md data-[range-start=true]:rounded-l-md p-1 size-8 rounded-[4px]! text-[11px] numerical",
         defaultClassNames.day,
-        // Week markers as per-day tiles (the buttons sit centred in wider
-        // cells, so natural gaps separate them): today's week in the today
-        // tint, the viewed week in the lighter hover tint.
-        modifiers["viewedWeek"] && !modifiers["currentWeek"] && "bg-hover",
-        modifiers["currentWeek"] && "bg-surface-today",
+        // The viewed range as per-day tiles (the buttons sit centred in wider
+        // cells, so natural gaps separate them). Same tint the main grid gives
+        // the day you're on, so the sidebar and the grid agree about where you
+        // are.
+        modifiers["viewedWeek"] && "bg-surface-today",
         // selected day: a heavier number, in the today red so the day you're
         // looking at is findable at a glance. No filled box — that belongs to
         // today alone, and two blocks would compete.

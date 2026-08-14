@@ -41,6 +41,11 @@ interface CalendarsContextType {
   toggleCalendarVisibility: (slug: string) => void
   /** Slug of the calendar currently isolated (only it visible), or null. */
   isolatedSlug: string | null
+  /** Show only this calendar, or release with null. */
+  isolateCalendar: (slug: string | null) => void
+  /** Capture which calendars are shown/hidden and what's isolated. */
+  visibilitySnapshot: () => { hidden: string[]; isolated: string | null }
+  restoreVisibility: (snap: { hidden: string[]; isolated: string | null }) => void
   /**
    * Toggle "isolate" for a calendar: when turned on, only that calendar is
    * shown and all others hidden; when turned off, the prior visibility set is
@@ -393,6 +398,31 @@ export function CalendarStateProvider({
     setIsolatedSlug((prev) => (prev === slug ? null : slug))
   }, [])
 
+  // Set or clear it outright. The overlay needs that rather than a toggle: it
+  // isolates when someone's time goes on the grid and releases when they come
+  // off, and a toggle would flip the wrong way if the state already matched.
+  const isolateCalendar = useCallback((slug: string | null) => setIsolatedSlug(slug), [])
+
+  /**
+   * The whole visibility picture, for a mode that means to hand it back.
+   *
+   * Isolation alone wasn't enough to restore: checking a calendar back on while
+   * the overlay was up both cleared the isolation and edited the saved hidden
+   * list, so leaving the overlay had nothing to return to. This captures both.
+   */
+  const visibilitySnapshot = useCallback(
+    () => ({ hidden: [...hiddenSlugs], isolated: isolatedSlug }),
+    [hiddenSlugs, isolatedSlug],
+  )
+
+  const restoreVisibility = useCallback(
+    (snap: { hidden: string[]; isolated: string | null }) => {
+      setHiddenSlugs(snap.hidden)
+      setIsolatedSlug(snap.isolated)
+    },
+    [setHiddenSlugs],
+  )
+
   const scrollToDateRef = useRef<((date: Date, behavior?: ScrollBehavior) => void) | null>(null)
   const scrollToNowRef = useRef<(() => void) | null>(null)
   const [nowLineVisible, setNowLineVisible] = useState(false)
@@ -509,6 +539,9 @@ export function CalendarStateProvider({
       revealCalendar,
       isolatedSlug,
       toggleIsolate,
+      isolateCalendar,
+      visibilitySnapshot,
+      restoreVisibility,
       calendarColorOverrides,
       setCalendarColor,
       resetCalendarColor,
@@ -531,6 +564,9 @@ export function CalendarStateProvider({
       toggleCalendarVisibility,
       revealCalendar,
       isolatedSlug,
+      isolateCalendar,
+      visibilitySnapshot,
+      restoreVisibility,
       toggleIsolate,
       calendarColorOverrides,
       setCalendarColor,

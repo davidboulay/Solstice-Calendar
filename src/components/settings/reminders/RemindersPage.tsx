@@ -102,10 +102,11 @@ const NotificationsSection = () => {
             className="mt-0.5 cursor-pointer"
           />
           <Label htmlFor={sharedId} className="cursor-pointer text-xs leading-snug">
-            Include calendars shared with me
+            Include my other calendars
             <span className="block text-muted-foreground">
-              Off by default — someone else's calendar is full of meetings that aren't yours to
-              join, and each one would take over the screen.
+              Off by default. Only your main calendar takes over the screen — a shared or team
+              calendar is full of meetings that aren't yours to join, even one you own, and each
+              would fill the display.
             </span>
           </Label>
         </div>

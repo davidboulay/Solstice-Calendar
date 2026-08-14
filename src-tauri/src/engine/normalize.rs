@@ -11,7 +11,9 @@ use chrono::{TimeZone, Utc};
 use serde_json::{json, Value};
 
 use super::model::{EventRecord, EventStatus};
-use crate::routes::types::{CalendarEvent, EventAttendee, ResponseStatus, RpcEventTime};
+use crate::routes::types::{
+    CalendarEvent, EventAttendee, EventVisibility, ResponseStatus, RpcEventTime,
+};
 
 /// Normalize a provider response-status token ("needsAction", "NEEDS-ACTION",
 /// "ACCEPTED", …) to our canonical kebab form.
@@ -52,6 +54,27 @@ pub fn normalized_payload(
         // Minutes-before-start; the reminder loop turns these into triggers.
         "reminders": reminders,
     })
+}
+
+/// Payload token → visibility. Anything unrecognised means "as the calendar is
+/// set", which is also what an absent value means.
+/// RECURRENCE-IDs arrive in whatever form the provider writes: an RFC 3339
+/// timestamp from Google, an iCalendar stamp from CalDAV. Only the first is
+/// comparable to a millisecond start, and an unparseable one simply means we
+/// can't tell — which reads as "not moved" rather than a guess.
+fn parse_rfc3339_ms_opt(s: &str) -> Option<i64> {
+    chrono::DateTime::parse_from_rfc3339(s)
+        .ok()
+        .map(|t| t.timestamp_millis())
+}
+
+fn visibility_from(s: &str) -> EventVisibility {
+    match s {
+        "public" => EventVisibility::Public,
+        "private" => EventVisibility::Private,
+        "confidential" => EventVisibility::Confidential,
+        _ => EventVisibility::Default,
+    }
 }
 
 pub fn to_rpc_event(rec: &EventRecord, calendar_slug: &str) -> CalendarEvent {
@@ -99,6 +122,24 @@ pub fn to_rpc_event(rec: &EventRecord, calendar_slug: &str) -> CalendarEvent {
             .get("guests_can_invite_others")
             .and_then(Value::as_bool)
             .unwrap_or(false),
+        // RECURRENCE-ID is where the pattern said this occurrence starts; the
+        // record's start is where it actually does. Different means somebody
+        // moved this one instance.
+        moved_occurrence: rec
+            .recurrence_id
+            .as_deref()
+            .and_then(parse_rfc3339_ms_opt)
+            .zip(rec.start_ms)
+            .map(|(original, actual)| original != actual)
+            .unwrap_or(false),
+        // Busy unless the provider said otherwise: every one of them treats an
+        // event with nothing stated as taking up your time.
+        busy: p.get("busy").and_then(Value::as_bool).unwrap_or(true),
+        visibility: p
+            .get("visibility")
+            .and_then(Value::as_str)
+            .map(visibility_from)
+            .unwrap_or_default(),
         calendar_slug: calendar_slug.to_string(),
         color: str_opt(p, "color"),
         updated: rec.updated_ms.map(ms_to_rfc3339),

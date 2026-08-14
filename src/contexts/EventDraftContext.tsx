@@ -11,7 +11,7 @@ import {
 import { toast } from "sonner"
 
 import { rpc } from "@/rpc"
-import type { EventAttendee } from "@/rpc/bindings"
+import type { EventAttendee, EventVisibility } from "@/rpc/bindings"
 
 import {
   type CalendarEvent,
@@ -52,6 +52,9 @@ interface DraftEvent {
   conferenceUrl?: string | null
   /** Auto-create a Google Meet link on save (via the Calendar REST API). */
   createGoogleMeet?: boolean
+  /** Whether the event makes you look busy. Busy is every provider's default. */
+  busy: boolean
+  visibility: EventVisibility
 }
 
 interface EventTextContextType {
@@ -145,6 +148,8 @@ export function EventDraftProvider({ children }: { children: ReactNode }) {
       location: null,
       recurrence: null,
       attendees: [],
+      busy: true,
+      visibility: "default",
       conferenceUrl: null,
     }
   }, [defaultCalendarId])
@@ -234,6 +239,9 @@ export function EventDraftProvider({ children }: { children: ReactNode }) {
       // A draft you're creating is yours: you are its organizer.
       guests_can_modify: true,
       guests_can_invite_others: true,
+      moved_occurrence: false,
+      busy: draftEvent.busy,
+      visibility: draftEvent.visibility,
       calendar_slug: draftEvent.calendarId,
       color: null,
       updated: null,
@@ -271,6 +279,8 @@ export function EventDraftProvider({ children }: { children: ReactNode }) {
       // The engine mints a Meet link when set (through the owning account, so
       // dedicated create_event_with_meet call instead).
       create_google_meet: !!draftEvent.createGoogleMeet,
+      busy: draftEvent.busy,
+      visibility: draftEvent.visibility,
     })
 
     if (draftEvent.recurrence) {

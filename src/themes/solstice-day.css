@@ -35,6 +35,9 @@
   --surface-toolbar: #efebe6;
   --surface-grid: #fbfaf8;
   --surface-today: #ede7dc; /* today-column tint */
+  --overlay-1: #f2600c;
+  --overlay-2: #d1198a;
+  --overlay-3: #0e8f9e;
   --surface-track: #e4ded6; /* segmented-control track */
   --text-faint: #b6ab9b;
 }

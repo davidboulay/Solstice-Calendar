@@ -17,6 +17,10 @@ export type AllDayLaneItem = {
   lane: number
   isStart: boolean
   isEnd: boolean
+  /** A timed event that runs past midnight, riding in the all-day bar. It keeps
+   * its start time in the label — without it, an event with real hours is
+   * indistinguishable from one that has none. */
+  timedStart?: boolean
 }
 
 export type TimedEventItem = {

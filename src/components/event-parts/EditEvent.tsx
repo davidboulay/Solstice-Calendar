@@ -5,6 +5,7 @@ import { toast } from "sonner"
 import { DeleteConfirmDialog } from "@/components/event-parts/DeleteConfirmDialog"
 import { EventDetails } from "@/components/event-parts/EventDetails"
 import { EventInfo } from "@/components/event-parts/EventInfo"
+import { FindTimePanel } from "@/components/event-parts/FindTimePanel"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -32,7 +33,9 @@ import {
   normalizeAllDayRange,
   toAllDay,
   toTimedAtStartOfDay,
+  fromDate,
 } from "@/lib/event-time"
+import { eventGuests } from "@/lib/event-utils"
 import {
   calendarSelfEmails,
   getUserResponseStatus,
@@ -75,6 +78,8 @@ export const EditEvent = ({
   const [pendingRsvp, setPendingRsvp] = useState<ResponseStatus | null>(null)
   // The panel opens as a composed read view; the pencil switches to the form.
   const [editing, setEditing] = useState(false)
+  // Find-a-time replaces the panel's contents; leaving it returns you here.
+  const [findingTime, setFindingTime] = useState(false)
 
   const { triggerDelete, deleteDialogProps } = useDeleteEvent()
 
@@ -244,7 +249,11 @@ export const EditEvent = ({
   // whole series (like Google); single events respond directly.
   const handleRsvp = (response: ResponseStatus) => {
     if (!dirtyEvent) return
-    if (dirtyEvent.recurring_event_id !== null) {
+    // Only ask about scope when there's a real choice. An occurrence the
+    // organizer moved on its own is no longer where the pattern puts it, so a
+    // response to it can only mean this one — being asked "this event or all?"
+    // about a change that was only ever about one event is nonsense.
+    if (dirtyEvent.recurring_event_id !== null && !dirtyEvent.moved_occurrence) {
       setPendingRsvp(response)
       return
     }
@@ -385,6 +394,35 @@ export const EditEvent = ({
     )
   }
 
+  // Find-a-time takes the whole panel, so it's a mode rather than a section.
+  if (findingTime) {
+    return (
+      <>
+        <FindTimePanel
+          calendarSlug={dirtyEvent.calendar_slug}
+          organizer={dirtyEvent.organizer}
+          attendees={eventGuests(dirtyEvent)}
+          start={start}
+          end={end}
+          onPick={
+            isReadonly
+              ? undefined
+              : (pickedStart, pickedEnd) =>
+                  setDirtyEvent(
+                    withDates(
+                      dirtyEvent,
+                      fromDate(new Date(pickedStart)),
+                      fromDate(new Date(pickedEnd)),
+                    ),
+                  )
+          }
+          onBack={() => setFindingTime(false)}
+        />
+        {dialogs}
+      </>
+    )
+  }
+
   return (
     // min-h-0 so EventInfo's field area can shrink below its content height and
     // actually scroll; the padding now lives on that scroll area.
@@ -457,6 +495,11 @@ export const EditEvent = ({
         reminders={dirtyEvent.reminders}
         onReminderAdd={handleReminderAdd}
         onReminderRemove={handleReminderRemove}
+        onFindTime={() => setFindingTime(true)}
+        busy={dirtyEvent.busy}
+        onBusyChange={(busy) => setDirtyEvent({ ...dirtyEvent, busy })}
+        visibility={dirtyEvent.visibility}
+        onVisibilityChange={(visibility) => setDirtyEvent({ ...dirtyEvent, visibility })}
         onRsvp={isAttendee ? handleRsvp : undefined}
         userResponseStatus={userResponseStatus}
         isPendingInvite={isPendingInvite}

@@ -4,7 +4,10 @@ mod google_meet;
 mod linux_reminders;
 mod notifications;
 mod oauth;
-mod routes;
+// Public because the engine's own public API speaks in these types —
+// `Engine::update_event(UpdateEventInput)` isn't callable if the type can't be
+// named. The examples that exercise the real write path need exactly that.
+pub mod routes;
 #[cfg(target_os = "linux")]
 mod single_instance;
 

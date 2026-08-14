@@ -12,6 +12,7 @@ import { useCalEvents } from "@/contexts/CalEventsContext"
 import { useCalendarNavigation, useCalendars } from "@/contexts/CalendarStateContext"
 import { useCreateEventGate } from "@/contexts/CreateEventGateContext"
 import { useEventDraft } from "@/contexts/EventDraftContext"
+import { usePeopleBusy, usePeopleOverlay } from "@/contexts/PeopleOverlayContext"
 import { useRecurrenceEdit } from "@/contexts/RecurrenceEditContext"
 import { useSettings } from "@/contexts/SettingsContext"
 
@@ -34,6 +35,8 @@ import {
   withRangeEndWallclockTime,
   withRangeStartWallclockTime,
   type EventTime,
+  formatTime,
+  toInteropDate,
 } from "@/lib/event-time"
 import {
   guestAcceptance,
@@ -53,6 +56,7 @@ import { CloudIcon } from "@/icons/cloud"
 import { SunIcon } from "@/icons/sun"
 
 import { AllDayContextMenu } from "./AllDayContextMenu"
+import { PeopleBusyLayer } from "./PeopleBusyLayer"
 import { ScheduledDayContextMenu } from "./ScheduledDayContextMenu"
 
 // Hour-row height adapts to the viewport: taller windows get roomy rows (up to
@@ -139,7 +143,22 @@ export function WeekTimeGrid({
   } = useEventDraft()
   const { canCreate, promptToConnect } = useCreateEventGate()
   const { requestSave } = useRecurrenceEdit()
-  const { timeFormat, extraTimezones, timezoneLabels, allDayVisibleCount } = useSettings()
+  const { timeFormat, extraTimezones, timezoneLabels, allDayVisibleCount, defaultCalendar } =
+    useSettings()
+
+  // Free/busy is answered relative to whoever asks, and only Google answers at
+  // all — so the question goes through your own Google calendar: your default
+  // one if it is one, otherwise your main one.
+  const askingSlug =
+    calendars.find((c) => c.slug === defaultCalendar && c.provider === "google")?.slug ??
+    calendars.find((c) => c.provider === "google" && c.is_primary !== false)?.slug ??
+    null
+  const { colorOf: overlayColorOf } = usePeopleOverlay()
+  const peopleBusy = usePeopleBusy(
+    askingSlug,
+    days[0]?.date.getTime() ?? 0,
+    (days[days.length - 1]?.date.getTime() ?? 0) + 24 * 60 * 60 * 1000,
+  )
 
   // Commit a drag-move/resize: turn the new start/end minutes-of-day into the
   // event's local wallclock times and save (recurring events prompt this/all).
@@ -570,6 +589,8 @@ export function WeekTimeGrid({
       location: null,
       recurrence: null,
       attendees: [],
+      busy: true,
+      visibility: "default",
     })
 
     if (!opts.allDay) {
@@ -932,6 +953,15 @@ export function WeekTimeGrid({
                 onMouseDown={(e) => startDragCreate(day.date, e)}
                 onDoubleClick={(e) => handleDoubleClickCreate(day.date, e)}
               >
+                {/* Somebody else's commitments, if you're looking at anyone —
+                    behind your own events, and never clickable. */}
+                <PeopleBusyLayer
+                  people={peopleBusy}
+                  colorOf={overlayColorOf}
+                  dayStartMs={day.date.getTime()}
+                  hourHeight={hourHeight}
+                  timeFormat={timeFormat}
+                />
                 {dragCreate?.dayKey === day.dateKey && (
                   <DragCreatePreview
                     startMin={dragCreate.startMin}

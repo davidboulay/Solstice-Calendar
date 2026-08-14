@@ -1,6 +1,7 @@
 import { CalendarList } from "./calendars/CalendarList"
 import { SidebarHeader } from "./header/SidebarHeader"
 import { Minical } from "./minical/Minical"
+import { PeopleOverlaySection } from "./people/PeopleOverlaySection"
 import { TimezoneClock } from "./timezones/TimezoneClock"
 
 export function Sidebar() {
@@ -14,6 +15,10 @@ export function Sidebar() {
       <SidebarHeader />
       <Minical />
       <TimezoneClock />
+      {/* Directly above the calendar list: it's about whose calendars you're
+          looking at, so it belongs with them rather than wedged between the
+          month and the clocks. */}
+      <PeopleOverlaySection />
       <CalendarList />
     </div>
   )

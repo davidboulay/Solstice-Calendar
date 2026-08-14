@@ -3,9 +3,12 @@ import { useRef, useState } from "react"
 import { EventContextMenu } from "@/components/EventContextMenu"
 import { UntitledEventText } from "@/components/ui/untitled-event-text"
 
+import { useSettings } from "@/contexts/SettingsContext"
+
 import type { AllDayLaneItem } from "@/hooks/cal-events/useMonthEventLayout"
 import { pointAnchorFromClick, setEventAnchor } from "@/lib/event-anchor"
 import { getEventBlockClasses, getEventBlockColors, getEventBlockStyle } from "@/lib/event-styles"
+import { formatTime } from "@/lib/event-time"
 import { cn } from "@/lib/utils"
 
 export function WeekAllDayBar({
@@ -37,6 +40,9 @@ export function WeekAllDayBar({
   dimmed: boolean
   onClick: () => void
 }) {
+  // Read here rather than threaded through every call site — the format is a
+  // global preference, and this is the only place in the bar that needs it.
+  const { timeFormat } = useSettings()
   const ref = useRef<HTMLDivElement>(null)
   const [contextOpen, setContextOpen] = useState(false)
 
@@ -98,6 +104,15 @@ export function WeekAllDayBar({
           )}
           style={{ left: gutterWidth + 6 }}
         >
+          {/* A timed event in this bar keeps its start time: without it there's
+              nothing to distinguish "Mon 14:00 → Wed 16:00" from an event that
+              genuinely has no hours. Only where it starts, since that's the only
+              column the time belongs to. */}
+          {item.timedStart && item.isStart && (
+            <span className="numerical mr-1 font-normal opacity-75">
+              {formatTime(item.event.start, timeFormat)}
+            </span>
+          )}
           {item.event.summary || <UntitledEventText />}
         </span>
       </div>

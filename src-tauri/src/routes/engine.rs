@@ -10,7 +10,8 @@ use tauri::{AppHandle, Runtime};
 use crate::engine::model::{CalendarId, Provider};
 use crate::engine::normalize::to_rpc_event;
 use crate::routes::types::{
-    CalendarEvent, CreateEventInput, GoogleContact, SplitRecurringSeriesInput, UpdateEventInput,
+    BusyBlock, CalendarEvent, CreateEventInput, GoogleContact, MeetArtifacts, PersonAvailability,
+    SplitRecurringSeriesInput, UpdateEventInput,
 };
 use crate::routes::TauResult;
 
@@ -43,6 +44,8 @@ pub struct EngineCalendar {
     /// model::Calendar. `read_only` can't answer this: a calendar shared with
     /// write access is writable but still isn't yours.
     pub is_owner: bool,
+    /// The account's main calendar, as opposed to a secondary or shared one.
+    pub is_primary: bool,
     pub selected: bool,
 }
 
@@ -72,6 +75,25 @@ pub trait EngineApi {
     ) -> TauResult<EngineAccount>;
     async fn list_accounts() -> TauResult<Vec<EngineAccount>>;
     async fn remove_account(account_id: String) -> TauResult<()>;
+    // Gemini notes / recording / transcription for a meeting, read from the Meet
+    // space. None when there's nothing to say — see the resolver.
+    async fn meet_artifacts(
+        calendar_slug: String,
+        conference_url: String,
+    ) -> TauResult<Option<MeetArtifacts>>;
+    // Availability for a list of addresses, for "find a time".
+    async fn availability(
+        calendar_slug: String,
+        emails: Vec<String>,
+        from_ms: f64,
+        to_ms: f64,
+    ) -> TauResult<Vec<PersonAvailability>>;
+    // Re-run the sign-in for an account already connected, replacing its stored
+    // token in place. OAuth providers only — see the resolver.
+    async fn reconnect_account<R: Runtime>(
+        app_handle: AppHandle<R>,
+        account_id: String,
+    ) -> TauResult<EngineAccount>;
     // Set the label shown for the account in the sidebar and settings.
     async fn rename_account(account_id: String, display_name: String) -> TauResult<()>;
     // Enable/disable an account: disabled accounts keep credentials and data
@@ -199,6 +221,119 @@ impl EngineApi for EngineApiImpl {
             .collect())
     }
 
+    /// Sign in again as an account that's already connected.
+    ///
+    /// A token carries the scopes it was granted, and nothing gives it more
+    /// later — so when the app starts asking for something new (availability,
+    /// meeting settings), every existing account needs one fresh consent. That
+    /// shouldn't cost the user their calendars: removing and re-adding drops
+    /// every stored event and resyncs from scratch, and loses the account's
+    /// custom name and its enabled state with it.
+    ///
+    /// This keeps the account row and swaps only the credential — account ids
+    /// are derived from the address (`google:{email}`), so consenting as the
+    /// same person lands on the same row.
+    ///
+    /// Which is also the hazard: Google's chooser is happy to sign you in as
+    /// somebody else, and that would quietly add a *second* account instead of
+    /// repairing this one. So the result is checked, and a mismatch is refused
+    /// with both addresses named rather than half-applied.
+    async fn reconnect_account<R: Runtime>(
+        self,
+        app_handle: AppHandle<R>,
+        account_id: String,
+    ) -> TauResult<EngineAccount> {
+        let eng = crate::engine::engine().map_err(|e| e.to_string())?;
+        let existing = eng
+            .store()
+            .accounts()
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .find(|a| a.id.0 == account_id)
+            .ok_or_else(|| "That account is no longer connected.".to_string())?;
+
+        // The OAuth dance alone, so the identity can be checked *before* anything
+        // is written. connect_google would have already stored the new account by
+        // the time we could compare, leaving the wrong one behind.
+        let (candidate, refresh) = match existing.provider {
+            Provider::Google => crate::engine::google::oauth::connect(&app_handle).await,
+            Provider::Outlook => crate::engine::ms::oauth::connect(&app_handle).await,
+            // iCloud authenticates with an app-specific password, which carries
+            // no scopes to re-grant; local calendars have no sign-in at all.
+            Provider::ICloud | Provider::Local => {
+                return Err("Only Google and Outlook accounts sign in again.".to_string())
+            }
+        }
+        .map_err(|e| e.to_string())?;
+        refocus_app(&app_handle);
+
+        if candidate.id != existing.id {
+            return Err(format!(
+                "That signed in as {}, but this account is {}. Nothing was changed — try again and choose {}.",
+                candidate.email, existing.email, existing.email
+            ));
+        }
+
+        // Same account: swap the credential, keep the row. upsert_account leaves
+        // the display_name and enabled flag alone on conflict, so a custom label
+        // and a disabled account both survive.
+        eng.register_connected(&candidate, &refresh)
+            .await
+            .map_err(|e| e.to_string())?;
+        account_dto_fresh(&existing.id)
+    }
+
+    async fn meet_artifacts(
+        self,
+        calendar_slug: String,
+        conference_url: String,
+    ) -> TauResult<Option<MeetArtifacts>> {
+        let eng = crate::engine::engine().map_err(|e| e.to_string())?;
+        let found = eng
+            .meet_artifacts(&calendar_slug, &conference_url)
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(found.map(|a| MeetArtifacts {
+            notes: a.notes,
+            recording: a.recording,
+            transcription: a.transcription,
+        }))
+    }
+
+    async fn availability(
+        self,
+        calendar_slug: String,
+        emails: Vec<String>,
+        from_ms: f64,
+        to_ms: f64,
+    ) -> TauResult<Vec<PersonAvailability>> {
+        let eng = crate::engine::engine().map_err(|e| e.to_string())?;
+        let found = eng
+            .availability(&calendar_slug, &emails, from_ms as i64, to_ms as i64)
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(found
+            .into_iter()
+            .map(|p| PersonAvailability {
+                email: p.email,
+                visible: p.visible,
+                busy: p
+                    .busy
+                    .into_iter()
+                    .map(|slot| BusyBlock {
+                        start_ms: slot.start_ms as f64,
+                        end_ms: slot.end_ms as f64,
+                        title: slot.title,
+                        location: slot.location,
+                        description: slot.description,
+                        organizer: slot.organizer,
+                        html_link: slot.html_link,
+                    })
+                    .collect(),
+            })
+            .collect())
+    }
+
     async fn remove_account(self, account_id: String) -> TauResult<()> {
         let eng = crate::engine::engine().map_err(|e| e.to_string())?;
         eng.remove_account(&crate::engine::model::AccountId(account_id))
@@ -239,6 +374,7 @@ impl EngineApi for EngineApiImpl {
                     color: c.color,
                     read_only: c.read_only,
                     is_owner: c.is_owner,
+                    is_primary: c.is_primary,
                     selected: c.selected,
                 }
             })
@@ -266,6 +402,7 @@ impl EngineApi for EngineApiImpl {
             color: cal.color,
             read_only: false,
             is_owner: true,
+            is_primary: true,
             selected: true,
         })
     }
