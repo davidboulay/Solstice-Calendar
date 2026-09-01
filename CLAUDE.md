@@ -99,6 +99,13 @@ Tauri has no pacman bundler target, so the PKGBUILDs install every file by hand.
 If you change what the deb ships (a new resource, another binary, a unit file),
 change the PKGBUILDs too or Arch silently loses it.
 
+`scripts/make-arch-pkg.sh` owns the PKGBUILD-bin placeholder substitution and the
+makepkg run. Both `just package-arch-bin` and the `arch-package` job in
+`.github/workflows/release.yml` call it — keep it that way rather than inlining
+the sed in either place, or the release asset and the local package will drift.
+That job runs in an Arch container, repacks the .deb the `build` job made, and
+attaches the .pkg.tar.zst to the release.
+
 The in-app updater only installs updates on dpkg systems. `updater::detect_install_kind`
 gates it: on pacman or AppImage installs `deb_url` comes back null and
 `install_hint` carries the manual route instead. Both update surfaces

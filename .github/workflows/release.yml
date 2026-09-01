@@ -116,3 +116,68 @@ jobs:
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.tauri-args }}
+
+      # Hand the .deb to the arch-package job, which repacks it. An artifact
+      # rather than a re-download of the release asset: it keeps that job
+      # independent of upload timing and of the release being publicly readable.
+      - name: Upload the .deb for the Arch job
+        if: matrix.runner == 'ubuntu-22.04'
+        uses: actions/upload-artifact@v4
+        with:
+          name: solstice-deb
+          path: solstice/src-tauri/target/release/bundle/deb/Solstice_*_amd64.deb
+          if-no-files-found: error
+          retention-days: 1
+
+  # Arch package. Tauri has no pacman bundler target, so this repacks the .deb
+  # built above through aur/PKGBUILD-bin, exactly as `just package-arch-bin`
+  # does locally — same script, so the two can't drift. Runs in an Arch
+  # container because that is where makepkg lives.
+  #
+  # The release already exists by now (tauri-action created it), so this only
+  # attaches one more asset; if this job fails the release simply lacks the
+  # pacman package rather than being lost.
+  arch-package:
+    needs: [check-version, build]
+    if: needs.check-version.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      # git for actions/checkout, github-cli to attach the asset. makepkg,
+      # fakeroot and bsdtar come with base-devel. A full -Syu, not a bare -Sy,
+      # to avoid a partial upgrade.
+      - name: Install tooling
+        run: pacman -Syu --noconfirm --needed git github-cli
+
+      - uses: actions/checkout@v5
+
+      - name: Download the .deb built above
+        uses: actions/download-artifact@v4
+        with:
+          name: solstice-deb
+          path: deb
+
+      - name: Build the pacman package
+        env:
+          VERSION: ${{ needs.check-version.outputs.version }}
+        run: |
+          # makepkg refuses to run as root, which is this container's only user.
+          useradd -m builder
+          install -d -o builder -g builder /tmp/arch-pkg
+          # The checkout is root-owned; builder needs to read the PKGBUILD,
+          # LICENSE and the .deb out of it.
+          chmod -R a+rX "$GITHUB_WORKSPACE"
+          # `su -` so HOME is /home/builder, not root's; makepkg reads ~/.
+          su - builder -c \
+            "'$GITHUB_WORKSPACE/scripts/make-arch-pkg.sh' \
+             '$GITHUB_WORKSPACE/deb/Solstice_${VERSION}_amd64.deb' \
+             /tmp/arch-pkg --nodeps"
+          ls -l /tmp/arch-pkg/*.pkg.tar.zst
+
+      - name: Attach it to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.check-version.outputs.version }}
+        run: |
+          gh release upload "v${VERSION}" /tmp/arch-pkg/*.pkg.tar.zst \
+            --repo "$GITHUB_REPOSITORY" --clobber

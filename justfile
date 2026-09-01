@@ -137,21 +137,12 @@ package-arch-bin:
     echo "No .deb for $ver. Run \`just build\` first (or point at one by hand)." >&2
     exit 1
   fi
-  work="src-tauri/target/arch-pkg/bin"
-  rm -rf "$work" && mkdir -p "$work"
-  cp "$deb" "$work/Solstice_${ver}_amd64.deb"
-  cp LICENSE "$work"/
-  deb_sha="$(sha256sum "$work/Solstice_${ver}_amd64.deb" | cut -d' ' -f1)"
-  lic_sha="$(sha256sum "$work/LICENSE" | cut -d' ' -f1)"
-  sed -e "s/VERSION_PLACEHOLDER/$ver/" \
-      -e "s|SOURCE_PLACEHOLDER|Solstice_${ver}_amd64.deb|" \
-      -e "s/DEB_SHA_PLACEHOLDER/$deb_sha/" \
-      -e "s/LICENSE_SHA_PLACEHOLDER/$lic_sha/" \
-      aur/PKGBUILD-bin > "$work/PKGBUILD"
-  ( cd "$work" && makepkg -f )
+  # The substitution + makepkg run lives in scripts/make-arch-pkg.sh, shared
+  # with the release workflow so the two can't drift apart.
+  pkg="$(scripts/make-arch-pkg.sh "$deb" src-tauri/target/arch-pkg/bin | tail -1)"
   echo
   echo "Built from $deb"
-  echo "Install with: sudo pacman -U $(ls "$work"/*.pkg.tar.zst)"
+  echo "Install with: sudo pacman -U $pkg"
 
 # Publish the Arch package into a local pacman repo (~/.local/share/solstice-pacman),
 # so updating is just `sudo pacman -Sy solstice-calendar-bin`. The pacman-side

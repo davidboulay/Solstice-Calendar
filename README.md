@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>A fast, native-feeling calendar for Linux.</b><br>
-  Google + iCloud sync on a local-first engine, in a warm two-appearance design.
+  Google, Outlook and iCloud sync on a local-first engine, in a warm two-appearance design.
 </p>
 
 ---
@@ -16,24 +16,24 @@
   <img src="docs/media/screenshot-night.png" width="49%" alt="Solstice Night — week view" />
 </p>
 
-Solstice is a desktop calendar built with Tauri v2 (Rust) and React. Sync runs on a native engine — per-account OAuth for Google, CalDAV for iCloud, incremental updates into a local SQLite store — so the app is instant offline and every account signs in on its own.
+Solstice is a desktop calendar built with Tauri v2 (Rust) and React. Sync runs on a native engine — per-account OAuth for Google and Microsoft, CalDAV for iCloud, incremental updates into a local SQLite store — so the app is instant offline and every account signs in on its own.
 
 ## Design
 
 - **Solstice Day & Night** — one warm palette in a light and a dark voice. Pick either, or follow the system dark-mode setting live (Settings → Appearance), with a one-click Day/Night toggle in the toolbar.
 - **Your calendars, our colors** — Google's calendar colors are translated into the Solstice palette (Tomato becomes Clay, Banana becomes Wheat, Peacock becomes Lagoon…), so every calendar keeps its identity while the whole app reads as one family. Tile fills and text derive from each hue automatically in both appearances.
 - **A calm, legible week** — titles first on every tile (time beneath, never overlapping), a pixel-exact now-line with its dot on today's column (it ripples when you jump to Now), quiet hour rules, and daily weather in the day headers.
-- **Composed event details** — a Google-style read panel: title led by the calendar color, date/recurrence/secondary-zone lines, a filled Join-with-Meet button, the guest list with RSVP badges, and a pinned Going? footer. Editing sits one pencil-click away with explicit Save/Cancel.
+- **Composed event details** — a Google-style read panel: title led by the calendar color, date/recurrence/secondary-zone lines, a filled Join button that names the provider (Meet, Teams, or just "Join meeting"), the guest list with RSVP badges, and a pinned Going? footer. Editing sits one pencil-click away with explicit Save/Cancel.
 - Typeface: **Inter Tight** throughout, tabular numerals for every time, date and count.
 
 ## Sync & data
 
-- **Native engine** — Google (per-account sign-in, incremental sync with a daily deep pass) and iCloud (app-specific password, CalDAV), plus device-local calendars that never leave your machine.
-- **Recurring events, fully** — edit or delete one occurrence, the whole series, or "this and future events" on Google, iCloud, and local calendars alike.
+- **Native engine** — Google (per-account sign-in, incremental sync with a daily deep pass), Microsoft Outlook (MS Graph) and iCloud (app-specific password, CalDAV), plus device-local calendars that never leave your machine.
+- **Recurring events, fully** — edit or delete one occurrence, the whole series, or "this and future events" on Google, Outlook, iCloud, and local calendars alike.
 - **Safe sync** — a mass-delete guard holds back suspicious server-side wipes until you confirm them.
 - **Named accounts** — name each account as you connect it ("Work", "Personal"); the name labels its calendar group in the sidebar and can be changed anytime.
 - **Invitations & RSVP** — accept / decline / maybe from the toolbar badge or the event panel, on the account that owns the calendar (multi-account safe).
-- **Google Meet** — mint a real Meet link when creating an event; join or copy it from the event panel.
+- **Meeting links** — mint a real Google Meet or Microsoft Teams link when creating an event (per-account toggle); join or copy it from the event panel.
 
 ## Living with it
 
@@ -41,7 +41,7 @@ Solstice is a desktop calendar built with Tauri v2 (Rust) and React. Sync runs o
 - **Multiple time zones** — up to two extra zones in the week-view rails and event details; label any zone, including your own ("PARIS" instead of "GMT+2"), with live sidebar clocks.
 - **Weather** — daily forecast via [Open-Meteo](https://open-meteo.com), no API key needed.
 - **Runs in the background** — closing the window keeps Solstice in the tray so reminders keep firing; optional start-at-login.
-- **Self-updating** — checks GitHub Releases and installs the newer `.deb` in place.
+- **Self-updating on Debian derivatives** — checks GitHub Releases and installs the newer `.deb` in place. On the Arch package it reports the new version and leaves the install to `pacman`, which owns the binary.
 
 ## Install
 
@@ -65,7 +65,7 @@ Download the `.deb` from the [latest release](https://github.com/davidboulay/Sol
 sudo apt install ./Solstice_*_amd64.deb
 ```
 
-An `.AppImage` and `.rpm` are also attached to each release.
+An `.AppImage`, an `.rpm` and an Arch `.pkg.tar.zst` are also attached to each release.
 
 #### Updating
 
@@ -73,26 +73,35 @@ Installed from the APT repository, Solstice updates with the rest of your system
 
 ### Arch / Omarchy
 
-Solstice isn't in the AUR yet, so build the package from this repo. With a Rust
-and Node toolchain (`rust`, `pnpm`, `just`, `base-devel`), build from source:
+Solstice isn't in the AUR yet, but every release ships a ready-built package.
+Download the `.pkg.tar.zst` from the
+[latest release](https://github.com/davidboulay/Solstice-Calendar/releases/latest)
+and install it — no toolchain, no checkout:
+
+```sh
+sudo pacman -U solstice-calendar-bin-*-x86_64.pkg.tar.zst
+```
+
+To build it yourself from a checkout instead, either from source — which needs a
+Rust and Node toolchain (`rust`, `pnpm`, `just`, `base-devel`):
 
 ```sh
 just package-arch
 sudo pacman -U src-tauri/target/arch-pkg/source/*.pkg.tar.zst
 ```
 
-Without a toolchain, repack a release `.deb` instead — no patching or
-relinking is involved: the Ubuntu build needs the same library sonames Arch
-ships (`webkit2gtk-4.1`, `gtk3`, `libayatana-appindicator`, `libnotify`) and
-targets an older glibc.
+Or repack a `.deb` without any toolchain — this is what CI does for the release
+asset above, and no patching or relinking is involved: the Ubuntu build needs
+the same library sonames Arch ships (`webkit2gtk-4.1`, `gtk3`,
+`libayatana-appindicator`, `libnotify`) and targets an older glibc.
 
 ```sh
 just package-arch-bin
 sudo pacman -U src-tauri/target/arch-pkg/bin/*.pkg.tar.zst
 ```
 
-Both packages lay out the same files as the `.deb` — the same binary path, the
-same reminder daemon and user unit — so Solstice behaves identically on either
+All three lay out the same files as the `.deb` — the same binary path, the same
+reminder daemon and user unit — so Solstice behaves identically on either
 distro, and enables its reminder service itself on first launch.
 
 #### Updating
