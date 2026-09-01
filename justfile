@@ -96,6 +96,86 @@ publish: build
   # for a 1.4.10 build).
   echo "Published: Solstice_${ver}_amd64.deb"
 
+# ---- ARCH / PACMAN PACKAGING
+#
+# Arch has no Tauri bundler target, so the Arch package is built from
+# aur/PKGBUILD (source) or aur/PKGBUILD-bin (repack of the .deb). Both lay the
+# files out exactly like the .deb, so an Arch box and a Pop box run the same
+# paths. All three recipes below need to run ON Arch — makepkg and fakeroot
+# come from base-devel.
+
+# Build the Arch package from source. Needs the full toolchain (rust, pnpm) and
+# clones the tag from GitHub, so the working tree is not what gets built —
+# tag and push first. Prints the .pkg.tar.zst to install with `pacman -U`.
+package-arch:
+  #!/usr/bin/env bash
+  set -euo pipefail
+  ver="$(python3 -c 'import json;print(json.load(open("src-tauri/tauri.conf.json"))["version"])')"
+  work="src-tauri/target/arch-pkg/source"
+  rm -rf "$work" && mkdir -p "$work"
+  sed "s/VERSION_PLACEHOLDER/$ver/" aur/PKGBUILD > "$work/PKGBUILD"
+  cp aur/solstice.desktop "$work"/
+  ( cd "$work" && makepkg -f )
+  echo
+  echo "Built: $(ls "$work"/*.pkg.tar.zst)"
+  echo "Install with: sudo pacman -U $(ls "$work"/*.pkg.tar.zst)"
+
+# Repack the already-built .deb into an Arch package. No Rust/Node toolchain
+# needed — it reuses the binaries from `just build` (or from the local APT
+# repo, so a build made on Pop can be installed on Arch straight off the disk).
+package-arch-bin:
+  #!/usr/bin/env bash
+  set -euo pipefail
+  ver="$(python3 -c 'import json;print(json.load(open("src-tauri/tauri.conf.json"))["version"])')"
+  deb="src-tauri/target/release/bundle/deb/Solstice_${ver}_amd64.deb"
+  # Fall back to the local APT repo: on Arch there may be no fresh build tree,
+  # but a .deb published from the Pop side is already sitting there.
+  if [[ ! -f "$deb" ]]; then
+    deb="$HOME/.local/share/solstice-apt/Solstice_${ver}_amd64.deb"
+  fi
+  if [[ ! -f "$deb" ]]; then
+    echo "No .deb for $ver. Run \`just build\` first (or point at one by hand)." >&2
+    exit 1
+  fi
+  work="src-tauri/target/arch-pkg/bin"
+  rm -rf "$work" && mkdir -p "$work"
+  cp "$deb" "$work/Solstice_${ver}_amd64.deb"
+  cp LICENSE "$work"/
+  deb_sha="$(sha256sum "$work/Solstice_${ver}_amd64.deb" | cut -d' ' -f1)"
+  lic_sha="$(sha256sum "$work/LICENSE" | cut -d' ' -f1)"
+  sed -e "s/VERSION_PLACEHOLDER/$ver/" \
+      -e "s|SOURCE_PLACEHOLDER|Solstice_${ver}_amd64.deb|" \
+      -e "s/DEB_SHA_PLACEHOLDER/$deb_sha/" \
+      -e "s/LICENSE_SHA_PLACEHOLDER/$lic_sha/" \
+      aur/PKGBUILD-bin > "$work/PKGBUILD"
+  ( cd "$work" && makepkg -f )
+  echo
+  echo "Built from $deb"
+  echo "Install with: sudo pacman -U $(ls "$work"/*.pkg.tar.zst)"
+
+# Publish the Arch package into a local pacman repo (~/.local/share/solstice-pacman),
+# so updating is just `sudo pacman -Sy solstice-calendar-bin`. The pacman-side
+# twin of `just publish`.
+# One-time setup — add to /etc/pacman.conf (above [core]):
+#   [solstice]
+#   SigLevel = Optional TrustAll
+#   Server = file:///home/davidboulay/.local/share/solstice-pacman
+publish-arch: package-arch-bin
+  #!/usr/bin/env bash
+  set -euo pipefail
+  repo="$HOME/.local/share/solstice-pacman"
+  mkdir -p "$repo"
+  pkg="$(ls src-tauri/target/arch-pkg/bin/*.pkg.tar.zst)"
+  cp "$pkg" "$repo"/
+  cd "$repo"
+  # Keep the last 3 versions, same as the APT flow — old packages here are dead
+  # weight and pacman only ever installs what the db points at.
+  ls -1 *.pkg.tar.zst | sort -V | head -n -3 | xargs -r rm -f
+  repo-add --quiet solstice.db.tar.gz *.pkg.tar.zst
+  chmod -R o+rX "$repo"
+  echo "Published: $(basename "$pkg")"
+  echo "Update with: sudo pacman -Sy solstice-calendar-bin"
+
 # Build, sign, and notarize the app for distribution (requires .env with Apple credentials)
 notarize:
   #!/usr/bin/env bash

@@ -43,9 +43,11 @@ Solstice is a desktop calendar built with Tauri v2 (Rust) and React. Sync runs o
 - **Runs in the background** — closing the window keeps Solstice in the tray so reminders keep firing; optional start-at-login.
 - **Self-updating** — checks GitHub Releases and installs the newer `.deb` in place.
 
-## Install (Debian/Ubuntu/Pop!\_OS)
+## Install
 
-### 1. APT repository (recommended)
+### Debian / Ubuntu / Pop!\_OS
+
+#### 1. APT repository (recommended)
 
 Add the Solstice repository once and get every update through your normal `apt upgrade`:
 
@@ -55,7 +57,7 @@ echo 'deb [signed-by=/usr/share/keyrings/solstice.gpg] https://solstice.davidbou
 sudo apt update && sudo apt install solstice
 ```
 
-### 2. Direct download
+#### 2. Direct download
 
 Download the `.deb` from the [latest release](https://github.com/davidboulay/Solstice-Calendar/releases/latest) and install it:
 
@@ -65,13 +67,48 @@ sudo apt install ./Solstice_*_amd64.deb
 
 An `.AppImage` and `.rpm` are also attached to each release.
 
-### Updating
+#### Updating
 
 Installed from the APT repository, Solstice updates with the rest of your system (`sudo apt update && sudo apt upgrade`). Installed from a direct download, it checks GitHub Releases and can update itself: when a new version is available it offers to download and install the latest `.deb` (you'll be prompted for your password by PolicyKit), then relaunches automatically.
 
+### Arch / Omarchy
+
+Solstice isn't in the AUR yet, so build the package from this repo. With a Rust
+and Node toolchain (`rust`, `pnpm`, `just`, `base-devel`), build from source:
+
+```sh
+just package-arch
+sudo pacman -U src-tauri/target/arch-pkg/source/*.pkg.tar.zst
+```
+
+Without a toolchain, repack a release `.deb` instead — no patching or
+relinking is involved: the Ubuntu build needs the same library sonames Arch
+ships (`webkit2gtk-4.1`, `gtk3`, `libayatana-appindicator`, `libnotify`) and
+targets an older glibc.
+
+```sh
+just package-arch-bin
+sudo pacman -U src-tauri/target/arch-pkg/bin/*.pkg.tar.zst
+```
+
+Both packages lay out the same files as the `.deb` — the same binary path, the
+same reminder daemon and user unit — so Solstice behaves identically on either
+distro, and enables its reminder service itself on first launch.
+
+#### Updating
+
+Solstice notices that pacman owns its binary and does **not** offer to install
+updates itself there: it tells you when a newer release exists and leaves the
+install to your package manager, rather than letting `apt` fight `pacman` over
+`/usr/bin/solstice`. `just publish-arch` maintains a local pacman repo (see the
+recipe for the one-time `/etc/pacman.conf` entry), which makes your own builds
+arrive with a normal `sudo pacman -Syu`.
+
 ## Build from source
 
-Requires Node 22, pnpm, Rust, and the usual Tauri Linux dependencies.
+Requires Node 22, pnpm, Rust, and the usual Tauri Linux dependencies. On Arch
+that is `base-devel`, `rust`, `pnpm`, `just`, `webkit2gtk-4.1`, `gtk3`,
+`libayatana-appindicator` and `libnotify`.
 
 ```sh
 pnpm install

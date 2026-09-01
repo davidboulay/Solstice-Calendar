@@ -1,0 +1,43 @@
+# Maintainer: David Boulay
+#
+# Repacks the release .deb into a pacman package — no Rust/Node toolchain
+# needed. This is what `just package-arch-bin` drives, and the fast way to get
+# a build made on the Debian/Pop side onto an Arch box.
+#
+# The Ubuntu-built binary runs unmodified on Arch: every shared library it
+# needs is in the repos under the same soname (webkit2gtk-4.1, gtk3,
+# libayatana-appindicator, libnotify), and it targets an older glibc than
+# Arch ships. Nothing is patched or relinked.
+#
+# `pkgver` and the .deb checksum are rewritten by `just package-arch-bin`.
+# SOURCE_PLACEHOLDER becomes either a GitHub release URL or a local file name.
+pkgname=solstice-calendar-bin
+pkgver=VERSION_PLACEHOLDER
+pkgrel=1
+pkgdesc="Native calendar for Linux with Google, Outlook and iCloud sync"
+arch=('x86_64')
+url="https://github.com/davidboulay/Solstice-Calendar"
+license=('MIT')
+depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'libnotify')
+optdepends=('xdg-desktop-portal: file dialogs and system dark-mode follow')
+provides=('solstice-calendar' 'solstice')
+conflicts=('solstice-calendar' 'solstice')
+# !strip / !debug: the payload is already-built release binaries. Re-stripping
+# buys nothing and makepkg's debug split would produce an empty debug package.
+options=('!debug' '!strip')
+source=("SOURCE_PLACEHOLDER"
+        'LICENSE')
+sha256sums=('DEB_SHA_PLACEHOLDER'
+            'LICENSE_SHA_PLACEHOLDER')
+
+package() {
+    cd "$srcdir"
+    # makepkg's own extraction step already unpacked the .deb (bsdtar knows the
+    # format), so data.tar.gz is sitting here — but extract defensively in case
+    # a future makepkg stops recognising .deb as an archive.
+    [[ -f data.tar.gz ]] || bsdtar -xf "Solstice_${pkgver}_amd64.deb" data.tar.gz
+    # The .deb payload is already laid out as /usr/... — drop it in whole.
+    bsdtar -xf data.tar.gz -C "$pkgdir/"
+    # The .deb carries no licence file; Arch packaging expects one for MIT.
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

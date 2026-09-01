@@ -86,6 +86,25 @@ Before changing infinite scroll behavior, read:
 - `src/components/main/month-view/Grid.tsx`
 - `src/components/main/week-view/WeekTimeGrid.tsx`
 
+## Packaging rules
+
+Two Linux packaging paths that must stay in step:
+
+- deb/rpm: `bundle.linux.{deb,rpm}` in `src-tauri/tauri.conf.json` — tauri-bundler
+  ships the reminder daemon and its user unit via the `files` map.
+- Arch: `aur/PKGBUILD` (from source) and `aur/PKGBUILD-bin` (repack of the deb),
+  driven by `just package-arch`, `just package-arch-bin`, `just publish-arch`.
+
+Tauri has no pacman bundler target, so the PKGBUILDs install every file by hand.
+If you change what the deb ships (a new resource, another binary, a unit file),
+change the PKGBUILDs too or Arch silently loses it.
+
+The in-app updater only installs updates on dpkg systems. `updater::detect_install_kind`
+gates it: on pacman or AppImage installs `deb_url` comes back null and
+`install_hint` carries the manual route instead. Both update surfaces
+(`src/components/settings/about/AboutPage.tsx`, `src/components/UpdateNotifier.tsx`)
+must keep handling a null `deb_url`.
+
 ## Feature-specific notes
 
 Before modifying these areas, read the relevant source/docs first:

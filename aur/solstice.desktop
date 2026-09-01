@@ -1,0 +1,10 @@
+[Desktop Entry]
+Categories=Office;
+Comment=Native calendar for Linux with Google, Outlook and iCloud sync
+Exec=solstice
+StartupWMClass=solstice
+Icon=solstice
+Name=Solstice
+Terminal=false
+Type=Application
+MimeType=text/calendar

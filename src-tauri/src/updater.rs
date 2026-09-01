@@ -1,7 +1,13 @@
 //! Self-update by checking GitHub Releases for a newer `.deb` and installing it
 //! via PolicyKit (`pkexec apt-get install`). Mirrors the Clippy updater — the
 //! Tauri updater can't replace an apt-installed `.deb`, so we do it ourselves.
-//! Linux/.deb only; on other platforms `check` just reports "up to date".
+//!
+//! Applying an update in-app only works on dpkg systems. Solstice also ships as
+//! an Arch package (see `aur/PKGBUILD`) and an AppImage, where `apt-get` either
+//! isn't installed or would fight the real package manager for ownership of
+//! `/usr/bin/solstice`. So `check` still reports what the latest release is
+//! everywhere, but only offers `deb_url` when this copy came from a `.deb`;
+//! otherwise it fills in `install_hint` with the right way to update instead.
 
 use serde::Serialize;
 
@@ -21,6 +27,9 @@ pub struct UpdateInfo {
     pub deb_url: Option<String>,
     /// Human-readable reason the check failed, if any.
     pub error: Option<String>,
+    /// How to update by hand, when this install format can't be updated in-app.
+    /// None exactly when `deb_url` is offered.
+    pub install_hint: Option<String>,
 }
 
 fn releases_page() -> String {
@@ -43,6 +52,62 @@ fn is_newer(latest: &str, current: &str) -> bool {
     parse_version(latest) > parse_version(current)
 }
 
+/// How this copy of Solstice was installed. Decides whether the in-app
+/// installer can be offered at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstallKind {
+    /// dpkg-managed — `pkexec apt-get install` works.
+    Deb,
+    /// pacman-managed (Arch, Omarchy) — the package manager owns the binary.
+    Pacman,
+    /// Self-contained AppImage — nothing to install over.
+    AppImage,
+    Unknown,
+}
+
+/// Detect the install format.
+///
+/// AppImage is tested first and wins: an AppImage carries its own runtime and
+/// runs on any distro, so the host's package database says nothing about how
+/// *this* binary got here. Pacman is tested before dpkg because a `.deb`
+/// repacked into a pacman package (which is how Solstice is built for Arch)
+/// leaves no dpkg trace, while an Arch box has no dpkg database at all.
+pub fn detect_install_kind() -> InstallKind {
+    if std::env::var_os("APPIMAGE").is_some() {
+        return InstallKind::AppImage;
+    }
+    if std::path::Path::new("/var/lib/pacman/local").is_dir() {
+        return InstallKind::Pacman;
+    }
+    if std::path::Path::new("/var/lib/dpkg/status").is_file() {
+        return InstallKind::Deb;
+    }
+    InstallKind::Unknown
+}
+
+/// The manual-update instruction for formats we can't install over.
+/// None for `.deb`, which the in-app installer handles.
+fn install_hint(kind: InstallKind) -> Option<String> {
+    match kind {
+        InstallKind::Deb => None,
+        InstallKind::Pacman => Some(
+            "Solstice was installed with pacman. Update it through your package manager \
+             (sudo pacman -Syu) rather than from here."
+                .to_string(),
+        ),
+        InstallKind::AppImage => Some(
+            "You're running the AppImage. Download the new one from the release page and \
+             replace the file you launched."
+                .to_string(),
+        ),
+        InstallKind::Unknown => Some(
+            "Solstice can't install its own updates on this system. Download the new \
+             release and install it the way you installed this one."
+                .to_string(),
+        ),
+    }
+}
+
 fn err_result(error: impl Into<String>) -> UpdateInfo {
     UpdateInfo {
         current: CURRENT.to_string(),
@@ -51,6 +116,7 @@ fn err_result(error: impl Into<String>) -> UpdateInfo {
         url: releases_page(),
         deb_url: None,
         error: Some(error.into()),
+        install_hint: None,
     }
 }
 
@@ -109,15 +175,20 @@ async fn latest_tag_via_web() -> Result<String, String> {
 /// our deterministic asset naming (`Solstice_<version>_amd64.deb`).
 fn build_info(tag: &str) -> UpdateInfo {
     let latest = tag.trim_start_matches(['v', 'V']).to_string();
-    let deb_url =
-        format!("https://github.com/{REPO}/releases/download/{tag}/Solstice_{latest}_amd64.deb");
+    let kind = detect_install_kind();
+    // Only a dpkg install can be updated in place; elsewhere withholding the
+    // URL is what hides the Install button in the UI.
+    let deb_url = (kind == InstallKind::Deb).then(|| {
+        format!("https://github.com/{REPO}/releases/download/{tag}/Solstice_{latest}_amd64.deb")
+    });
     UpdateInfo {
         current: CURRENT.to_string(),
         update_available: is_newer(&latest, CURRENT),
         latest: Some(latest),
         url: format!("https://github.com/{REPO}/releases/tag/{tag}"),
-        deb_url: Some(deb_url),
+        deb_url,
         error: None,
+        install_hint: install_hint(kind),
     }
 }
 
@@ -168,6 +239,7 @@ async fn check_via_api() -> UpdateInfo {
         .and_then(|v| v.as_str())
         .map(String::from)
         .unwrap_or_else(releases_page);
+    let kind = detect_install_kind();
     let deb_url = json
         .get("assets")
         .and_then(|a| a.as_array())
@@ -189,8 +261,9 @@ async fn check_via_api() -> UpdateInfo {
         update_available: is_newer(&latest, CURRENT),
         latest: Some(latest),
         url,
-        deb_url,
+        deb_url: deb_url.filter(|_| kind == InstallKind::Deb),
         error: None,
+        install_hint: install_hint(kind),
     }
 }
 
@@ -236,6 +309,14 @@ pub fn relaunch_for_update() {
 /// Download the release `.deb` and install it with apt via PolicyKit. `pkexec`
 /// shows the system password dialog. Returns Ok once apt exits 0.
 pub async fn download_and_install(deb_url: String) -> Result<(), String> {
+    // The UI hides the Install button off dpkg, but the procedure is reachable
+    // from RPC — refuse rather than run apt-get where pacman owns the binary.
+    let kind = detect_install_kind();
+    if kind != InstallKind::Deb {
+        return Err(install_hint(kind)
+            .unwrap_or_else(|| "This install can't be updated in-app".to_string()));
+    }
+
     let bytes = reqwest::Client::new()
         .get(&deb_url)
         .header("User-Agent", format!("Solstice/{CURRENT}"))

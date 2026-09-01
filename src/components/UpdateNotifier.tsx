@@ -23,7 +23,11 @@ export function UpdateNotifier() {
         if (!info.hasUpdate) return
 
         toast(`Solstice ${info.latestVersion} is available`, {
-          description: `You have ${info.currentVersion}.`,
+          // installHint is set only when we can't install it ourselves (Arch
+          // package, AppImage) — surface it so "View" isn't a dead end.
+          description: info.installHint
+            ? `You have ${info.currentVersion}. ${info.installHint}`
+            : `You have ${info.currentVersion}.`,
           duration: Infinity,
           action: info.debUrl
             ? { label: "Install", onClick: () => void runInstall(info.debUrl!, info.latestVersion) }

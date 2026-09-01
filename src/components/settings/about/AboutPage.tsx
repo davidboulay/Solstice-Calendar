@@ -139,9 +139,13 @@ const UpdateAvailable = ({ info }: { info: UpdateInfo }) => {
           View release
         </Button>
       </div>
+      {/* On a .deb install we apply the update ourselves; on the Arch package or
+          the AppImage the backend withholds debUrl and explains the manual route
+          in installHint, so the copy has to follow which case we're in. */}
       <p className="text-xs text-muted-foreground">
-        Installing needs administrator rights — a password prompt will appear. After it finishes,
-        restart Solstice to run the new version.
+        {info.debUrl
+          ? "Installing needs administrator rights — a password prompt will appear. After it finishes, restart Solstice to run the new version."
+          : info.installHint}
       </p>
     </div>
   )

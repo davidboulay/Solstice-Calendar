@@ -1,8 +1,10 @@
 // Update checking is delegated to the backend (src-tauri/src/updater.rs): it
 // resolves the latest GitHub release via the web redirect (no API rate limit)
-// and knows the canonical repo. Solstice is distributed as a .deb; the backend
-// installs a newer release via PolicyKit (`pkexec apt-get install`), so we can
-// both detect and apply updates.
+// and knows the canonical repo. On a .deb install the backend can also apply
+// the update via PolicyKit (`pkexec apt-get install`). On the Arch package or
+// the AppImage it can't, and says so: `debUrl` comes back null and
+// `installHint` carries the manual route. Callers must treat a null `debUrl`
+// as "detect only" and show `installHint` instead of an Install button.
 import { rpc } from "@/rpc"
 
 export type UpdateInfo = {
@@ -12,8 +14,10 @@ export type UpdateInfo = {
   latestVersion: string
   /** True when latestVersion is strictly newer than currentVersion. */
   hasUpdate: boolean
-  /** Direct download URL for the .deb asset, when one exists. */
+  /** Direct download URL for the .deb asset, when this install can use it. */
   debUrl: string | null
+  /** How to update by hand, when we can't do it in-app. Null iff debUrl is set. */
+  installHint: string | null
   /** Human-facing release page, used as a fallback / "view release" link. */
   releaseUrl: string
 }
@@ -29,6 +33,7 @@ export async function checkForUpdate(): Promise<UpdateInfo> {
     latestVersion: info.latest ?? info.current,
     hasUpdate: info.update_available,
     debUrl: info.deb_url,
+    installHint: info.install_hint,
     releaseUrl: info.url,
   }
 }

@@ -1,0 +1,74 @@
+# Maintainer: David Boulay
+#
+# Builds Solstice from source. `pkgver` is rewritten by `just package-arch`
+# from src-tauri/tauri.conf.json, so it never drifts from the app's own version.
+#
+# Layout matches the .deb exactly (see bundle.linux in src-tauri/tauri.conf.json)
+# so the two packages are interchangeable: same binary path, same reminder
+# daemon + user unit, same resource dir. Tauri resolves bundled `resources` at
+# /usr/lib/<productName>/ on Linux, hence /usr/lib/Solstice/icons.
+pkgname=solstice-calendar
+pkgver=VERSION_PLACEHOLDER
+pkgrel=1
+pkgdesc="Native calendar for Linux with Google, Outlook and iCloud sync"
+arch=('x86_64')
+url="https://github.com/davidboulay/Solstice-Calendar"
+license=('MIT')
+depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'libnotify')
+makedepends=('git' 'rust' 'nodejs' 'pnpm' 'pkgconf')
+optdepends=('xdg-desktop-portal: file dialogs and system dark-mode follow')
+provides=('solstice')
+conflicts=('solstice' 'solstice-calendar-bin')
+source=("$pkgname-$pkgver::git+$url.git#tag=v$pkgver"
+        'solstice.desktop')
+sha256sums=('SKIP'
+            '535564aae3e4584d0a096e5218b3503c5a7b26e9baeae32ee28a40993e6ea24b')
+
+prepare() {
+    cd "$srcdir/$pkgname-$pkgver"
+    pnpm install --frozen-lockfile
+}
+
+build() {
+    cd "$srcdir/$pkgname-$pkgver"
+    # The reminder daemon is a second binary the app expects at
+    # /usr/bin/solstice-notifierd; the deb/rpm bundlers pick it up via
+    # bundle.linux.*.files, but we install it by hand here.
+    cargo build --release --manifest-path src-tauri/Cargo.toml -p solstice-notifierd
+    # --no-bundle: we package the binary ourselves, so there is no point paying
+    # for deb/rpm/AppImage bundling. NO_STRIP keeps parity with `just build`.
+    NO_STRIP=true pnpm tauri build --no-bundle
+}
+
+package() {
+    cd "$srcdir/$pkgname-$pkgver"
+
+    install -Dm755 src-tauri/target/release/solstice "$pkgdir/usr/bin/solstice"
+    install -Dm755 src-tauri/target/release/solstice-notifierd \
+        "$pkgdir/usr/bin/solstice-notifierd"
+
+    # Reminder daemon unit. Enabled per-user, not by the package:
+    #   systemctl --user enable --now solstice-notifierd.service
+    install -Dm644 src-tauri/notifierd/solstice-notifierd.service \
+        "$pkgdir/usr/lib/systemd/user/solstice-notifierd.service"
+
+    # Tauri `resources` — the tray/notification icon the app reads at runtime.
+    install -Dm644 src-tauri/icons/128x128.png \
+        "$pkgdir/usr/lib/Solstice/icons/128x128.png"
+
+    install -Dm644 "$srcdir/solstice.desktop" \
+        "$pkgdir/usr/share/applications/Solstice.desktop"
+
+    # Same four sizes the deb ships. Note the source filenames are not the
+    # target sizes: 128x128@2x.png is 256px, icon.png is 512px.
+    install -Dm644 src-tauri/icons/32x32.png \
+        "$pkgdir/usr/share/icons/hicolor/32x32/apps/solstice.png"
+    install -Dm644 src-tauri/icons/128x128.png \
+        "$pkgdir/usr/share/icons/hicolor/128x128/apps/solstice.png"
+    install -Dm644 src-tauri/icons/128x128@2x.png \
+        "$pkgdir/usr/share/icons/hicolor/256x256@2/apps/solstice.png"
+    install -Dm644 src-tauri/icons/icon.png \
+        "$pkgdir/usr/share/icons/hicolor/512x512/apps/solstice.png"
+
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
