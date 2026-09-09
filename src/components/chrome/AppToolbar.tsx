@@ -8,6 +8,7 @@ import {
   startOfWeek,
 } from "date-fns"
 
+import { WindowCloseButton } from "@/components/chrome/WindowCloseButton"
 import { InvitesBadge } from "@/components/toolbar/InvitesBadge"
 import { SettingsButton } from "@/components/toolbar/SettingsButton"
 import { SyncStatus } from "@/components/toolbar/SyncStatus"
@@ -146,6 +147,10 @@ export function AppToolbar({
         <AppearanceToggle />
         <SettingsButton />
         <NewEventButton />
+        {/* Only on desktops that give us no titlebar, so this is the window's
+            single close affordance there. tabIndex -1 like its neighbours: the
+            toolbar stays out of the tab order. */}
+        <WindowCloseButton tabIndex={-1} className="ml-1" />
       </div>
     </div>
   )
