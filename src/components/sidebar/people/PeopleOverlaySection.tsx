@@ -13,7 +13,7 @@ import {
 } from "@/hooks/useContactSuggestions"
 
 import { CloseIcon } from "@/icons/close"
-import { SearchIcon } from "@/icons/search"
+import { UsersIcon } from "@/icons/users"
 
 /**
  * "Alongside": whose week is drawn over your own.
@@ -80,7 +80,7 @@ export function PeopleOverlaySection() {
         {/* The app's own search bar: `ghost={false}` keeps the field delimited
             when it isn't focused, and the icon sits over it the way the toolbar's
             search does. */}
-        <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+        <UsersIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           ghost={false}
           value={query}

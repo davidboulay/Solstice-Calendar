@@ -1,3 +1,5 @@
+#[cfg(all(target_os = "linux", debug_assertions))]
+mod dev_desktop_entry;
 pub mod engine;
 mod google_meet;
 pub mod http;
@@ -87,6 +89,11 @@ pub async fn run() {
             std::env::set_var("GDK_BACKEND", forced);
         }
     }
+
+    // Debug builds have no installed desktop entry, so Wayland desktops would
+    // show a generic icon for the window. See dev_desktop_entry.
+    #[cfg(all(target_os = "linux", debug_assertions))]
+    dev_desktop_entry::ensure();
 
     // Single-instance: on Linux we use a Unix socket because
     // `tauri-plugin-single-instance` panics under our runtime config (zbus

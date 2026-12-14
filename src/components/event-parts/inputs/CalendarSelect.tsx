@@ -6,6 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/u
 import { useCalendars } from "@/contexts/CalendarStateContext"
 
 import type { Calendar } from "@/lib/cal-source"
+import { byCalendarPriority } from "@/lib/calendar-order"
 import { getCalendarColor } from "@/lib/calendar-styles"
 import { cn } from "@/lib/utils"
 
@@ -20,7 +21,7 @@ export const CalendarSelect = ({
 }) => {
   const { calendars } = useCalendars()
 
-  const editableCalendars = calendars.filter((cal) => !cal.read_only)
+  const editableCalendars = byCalendarPriority(calendars.filter((cal) => !cal.read_only))
 
   return (
     <Select value={calendar?.slug} onValueChange={onChange}>

@@ -24,7 +24,15 @@ interface SearchInputProps {
   setFocusedIndex: Dispatch<SetStateAction<number>>
   setActiveEvent: Dispatch<SetStateAction<CalendarEvent | null>>
   onSelectEvent: (event: CalendarEvent) => void
+  /** Turn the query into a new event (the command bar's first row). */
+  onCreate: () => void
   className?: string
+  /** Width classes for the resting input (the exit animation uses its own).
+   * Kept apart from className so a caller's widths never fight the default's
+   * breakpoint variant. */
+  widthClassName?: string
+  /** Classes for the Ctrl K hint, e.g. to hide it where the input collapses. */
+  shortcutClassName?: string
   showShortcut?: boolean
 }
 
@@ -42,9 +50,14 @@ export function SearchInput({
   setFocusedIndex,
   setActiveEvent,
   onSelectEvent,
+  onCreate,
   className,
+  widthClassName = "w-36 xs:w-56",
+  shortcutClassName,
   showShortcut = true,
 }: SearchInputProps) {
+  // Row 0 is "Create"; search results follow from row 1.
+  const rowCount = results.length + 1
   const [isFocused, setIsFocused] = useState(false)
 
   return (
@@ -57,9 +70,10 @@ export function SearchInput({
             {
               "opacity-0": isFocused,
             },
+            shortcutClassName,
           )}
         >
-          /
+          Ctrl K
         </Kbd>
       )}
       <Input
@@ -71,32 +85,31 @@ export function SearchInput({
           setQuery(e.target.value)
           setActiveEvent(null)
         }}
-        placeholder="Search"
+        placeholder="Search or create…"
         autoFocus={isSearching && !isExiting}
         onFocus={() => setIsFocused(true)}
         onBlur={() => setIsFocused(false)}
+        data-filled={query.length > 0 || undefined}
         onKeyDown={(e) => {
           if ((e.key === "ArrowDown" || e.key === "ArrowUp") && hasResults) {
             e.preventDefault()
             setFocusedIndex((i) =>
-              e.key === "ArrowDown"
-                ? i < results.length - 1
-                  ? i + 1
-                  : 0
-                : i > 0
-                  ? i - 1
-                  : results.length - 1,
+              e.key === "ArrowDown" ? (i + 1) % rowCount : (i - 1 + rowCount) % rowCount,
             )
           }
           if (e.key === "Enter" && hasResults) {
             e.preventDefault()
-            const event = results[focusedIndex]
+            if (focusedIndex === 0) {
+              onCreate()
+              return
+            }
+            const event = results[focusedIndex - 1]
             if (event) onSelectEvent(event)
           }
         }}
         className={cn(
           "border-none text-sm bg-secondary shadow-button-border transition-[width] duration-200 ease-out pl-8",
-          isExiting ? "w-10" : "w-36 xs:w-56 starting:w-10",
+          isExiting ? "w-10" : cn(widthClassName, "starting:w-10"),
           className,
         )}
         onTransitionEnd={() => {

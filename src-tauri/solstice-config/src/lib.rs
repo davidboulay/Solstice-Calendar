@@ -8,8 +8,9 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+/// Solstice Day: the app opens bright until the user picks Night or System.
 fn default_appearance() -> String {
-    "system".to_string()
+    "light".to_string()
 }
 
 fn default_time_format() -> String {

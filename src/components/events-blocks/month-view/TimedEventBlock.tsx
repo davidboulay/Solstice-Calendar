@@ -45,7 +45,7 @@ export function MonthTimedEvent({
       ref={ref}
       data-event-clickable={!isDraft || undefined}
       className={cn(
-        "flex items-center gap-1 text-xs truncate cursor-default hover:bg-hover rounded shrink-0",
+        "flex items-center gap-1.5 px-1 text-xs truncate cursor-default hover:bg-hover rounded-[5px] shrink-0",
         highlighted && "bg-accent!",
         // Declined (rejected): semi-transparent + strikethrough.
         isDeclined && "opacity-50 line-through",
@@ -76,14 +76,12 @@ export function MonthTimedEvent({
             }
       }
     >
-      <div className="w-[2px] h-full shrink-0" style={{ backgroundColor: colors.borderColor }} />
+      <span
+        className="size-1.5 rounded-full shrink-0"
+        style={{ backgroundColor: colors.borderColor }}
+      />
       <span className="truncate">
-        <span
-          className="text-[10px] numerical"
-          style={{
-            color: colors.textColor,
-          }}
-        >
+        <span className="text-[11px] numerical text-muted-foreground">
           {formatTime(item.event.start, timeFormat)}
         </span>{" "}
         {item.event.summary || <UntitledEventText />}

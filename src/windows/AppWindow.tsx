@@ -6,8 +6,9 @@ import "@/global.css"
 
 import { UpdateNotifier } from "@/components/UpdateNotifier"
 import { AppToolbar } from "@/components/chrome/AppToolbar"
+import { StatusBar } from "@/components/chrome/StatusBar"
+import { EventInspector } from "@/components/event-parts/EventInspector"
 import { NewEventDialog } from "@/components/event-parts/NewEventDialog"
-import { PopoverEditEvent } from "@/components/event-parts/PopoverEditEvent"
 import { SheetEvent } from "@/components/event-parts/SheetInfo"
 import { Main } from "@/components/main/Main"
 import { GlobalShortcuts } from "@/components/shortcuts/GlobalShortcuts"
@@ -25,6 +26,7 @@ import { SyncProvider } from "@/contexts/SyncContext"
 import { useBreakpoint } from "@/hooks/useBreakpoint"
 import { useCalendarView } from "@/hooks/useCalendarView"
 import { useMeetOverlayScheduler } from "@/hooks/useMeetOverlayScheduler"
+import { useSidebarCollapsed } from "@/hooks/useSidebarCollapsed"
 import { Preload } from "@/lib/preload-data"
 
 export function AppWindow({ preload }: { preload: Preload }) {
@@ -50,10 +52,15 @@ export function AppWindow({ preload }: { preload: Preload }) {
 function App() {
   const { calendarView, setCalendarView } = useCalendarView()
 
-  // The calendar is the app; the sidebar is what gives way when space runs out.
-  // Squeezing used to drop the *grid* and leave a full-width sidebar, so the
-  // window could be narrowed until no calendar was visible at all.
-  const showSidebar = useBreakpoint("sidebar")
+  // The sidebar stays at any window width (only Ctrl B or its button hides
+  // it). When the window narrows, the calendar keeps readable columns and
+  // scrolls sideways instead: days never go under DAY_WIDTH_MIN in the week
+  // views, and the month grid has a minimum width of its own.
+  const [sidebarCollapsed, setSidebarCollapsed] = useSidebarCollapsed()
+  const showSidebar = !sidebarCollapsed
+  // Event details dock beside the grid when there's width for both; below that
+  // the same panel slides over the calendar as a sheet.
+  const dockInspector = useBreakpoint("inspector")
 
   // Pop the full-screen "meeting starting" overlay a few minutes before any
   // video-call event begins.
@@ -70,25 +77,27 @@ function App() {
   }, [])
 
   return (
-    <main className="flex flex-col h-screen overflow-hidden">
+    <main className="flex h-screen overflow-hidden">
       <GlobalShortcuts onChangeCalendarView={setCalendarView} />
       <UpdateNotifier />
 
-      <AppToolbar calendarView={calendarView} onChangeCalendarView={setCalendarView} />
-      <div className="flex grow min-h-0">
-        {showSidebar && <Sidebar />}
-        <Main calendarView={calendarView} />
+      {showSidebar && <Sidebar onCollapse={() => setSidebarCollapsed(true)} />}
+      <div className="flex flex-col grow min-w-0">
+        <AppToolbar
+          calendarView={calendarView}
+          onChangeCalendarView={setCalendarView}
+          onShowSidebar={sidebarCollapsed ? () => setSidebarCollapsed(false) : undefined}
+        />
+        <div className="flex grow min-h-0">
+          <div className="flex flex-col grow min-w-0">
+            <Main calendarView={calendarView} />
+            <StatusBar />
+          </div>
+          {dockInspector && <EventInspector />}
+        </div>
       </div>
-      {/* Below the threshold a popover has nowhere to sit, so the panel slides
-          in from the side instead. */}
-      {showSidebar ? (
-        <>
-          <PopoverEditEvent />
-          <NewEventDialog />
-        </>
-      ) : (
-        <SheetEvent />
-      )}
+      {!dockInspector && <SheetEvent />}
+      <NewEventDialog />
     </main>
   )
 }

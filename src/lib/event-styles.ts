@@ -53,12 +53,20 @@ export function getEventBlockColors({
     }
   }
 
-  const base = `color-mix(in oklab, ${hue} 25%, var(--surface-grid))`
+  // The open or selected event fills solid in its calendar colour, darkened a
+  // touch so white text clears 4.5:1 even for the lighter hues (Wheat, Sage).
+  if (highlighted) {
+    return {
+      borderColor,
+      textColor: "#ffffff",
+      backgroundColor: `color-mix(in oklab, ${bar} 82%, black)`,
+    }
+  }
 
   return {
     borderColor,
     textColor: `color-mix(in oklab, ${hue} 52%, var(--foreground))`,
-    backgroundColor: highlighted ? `color-mix(in srgb, ${base} 80%, var(--foreground))` : base,
+    backgroundColor: `color-mix(in oklab, ${hue} 22%, var(--surface-grid))`,
   }
 }
 
@@ -136,13 +144,14 @@ export function getEventBlockStyle({
   // No reply yet (needs-action): keep the normal fill but lay a zebra/striped
   // pattern over it so it stands out as awaiting a response.
   if (isPending) {
-    // Awaiting a response: neutral gray fill (theme-aware) with muted text. The
-    // calendar-colored accent bar is drawn separately, so the tile still reads
-    // as "this calendar, but unconfirmed" — matching Fantastical. (Distinct
-    // from the multi-calendar zebra.)
+    // Awaiting a response: neutral gray fill (theme-aware) with muted text.
+    // (Distinct from the multi-calendar zebra.)
+    // Tiles have no side bar any more, so the calendar shows as a dashed
+    // outline in its colour instead.
     return {
-      backgroundColor: "color-mix(in srgb, var(--foreground) 8%, var(--background))",
+      backgroundColor: "color-mix(in srgb, var(--foreground) 6%, var(--background))",
       color: "var(--muted-foreground)",
+      border: `1px dashed ${borderColor}`,
     }
   }
 

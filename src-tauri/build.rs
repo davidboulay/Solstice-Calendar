@@ -5,7 +5,13 @@ fn main() {
     // that holds the confidential client_secret server-side. If unset, the
     // compiled-in defaults are used. No client secret is ever baked into the
     // binary — that lives only on the proxy.
-    for key in ["SOLSTICE_GOOGLE_CLIENT_ID", "SOLSTICE_OAUTH_PROXY_URL"] {
+    // SOLSTICE_MS_CLIENT_ID overrides the Microsoft (Outlook) app registration
+    // id the same way (see src/engine/ms/mod.rs); also public, no secret.
+    for key in [
+        "SOLSTICE_GOOGLE_CLIENT_ID",
+        "SOLSTICE_OAUTH_PROXY_URL",
+        "SOLSTICE_MS_CLIENT_ID",
+    ] {
         println!("cargo:rerun-if-env-changed={key}");
         if let Ok(val) = std::env::var(key)
             && !val.is_empty()

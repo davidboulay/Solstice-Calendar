@@ -46,24 +46,28 @@ export function MonthView() {
   )
 
   return (
-    <div className="flex flex-col grow w-full h-full">
-      <WeekDayLabels dimmed={dimmed} />
+    // A narrow window scrolls the month sideways instead of crushing its seven
+    // columns (the weeks scroll vertically inside, in MonthGrid).
+    <div className="grow w-full h-full overflow-x-auto overflow-y-hidden">
+      <div className="flex flex-col h-full min-w-[700px]">
+        <WeekDayLabels dimmed={dimmed} />
 
-      <MonthGrid
-        weeks={weeks}
-        weekLayouts={weekLayouts}
-        activeEventKey={activeEvent ? eventKey(activeEvent) : null}
-        selectedEventKey={selectedEventKey}
-        activeDateKey={formatDateKey(activeDate)}
-        anchorWeekIndex={anchorWeekIndex}
-        scrollRef={scrollRef}
-        isNavigating={isNavigating}
-        onDayClick={navigateToDate}
-        onEventClick={toggleActiveEventKey}
-        onScrollMonthChange={navigateToDate}
-        draftEvent={draftCalEvent}
-        dimmed={dimmed}
-      />
+        <MonthGrid
+          weeks={weeks}
+          weekLayouts={weekLayouts}
+          activeEventKey={activeEvent ? eventKey(activeEvent) : null}
+          selectedEventKey={selectedEventKey}
+          activeDateKey={formatDateKey(activeDate)}
+          anchorWeekIndex={anchorWeekIndex}
+          scrollRef={scrollRef}
+          isNavigating={isNavigating}
+          onDayClick={navigateToDate}
+          onEventClick={toggleActiveEventKey}
+          onScrollMonthChange={navigateToDate}
+          draftEvent={draftCalEvent}
+          dimmed={dimmed}
+        />
+      </div>
     </div>
   )
 }

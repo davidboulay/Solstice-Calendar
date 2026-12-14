@@ -23,9 +23,9 @@ import { VideoIcon } from "@/icons/video"
 // block is too short for title + time at the normal size we first drop to a
 // smaller font, and only when even that doesn't fit do we hide the time and
 // show the title alone (design feedback on cramped tiles).
-const LINE_PX = 13.75 // title line height: 11px × 1.25
-const SMALL_LINE_PX = 12.5 // compact title line height: 10px × 1.25
-const PAD_PX = 4 // vertical padding inside the block
+const LINE_PX = 15 // title line height: 12px × 1.25
+const SMALL_LINE_PX = 13.75 // compact title line height: 11px × 1.25
+const PAD_PX = 6 // vertical padding inside the block
 const MIN_BLOCK_PX = 16
 const TWO_LINE_MIN_PX = 2 * LINE_PX + PAD_PX
 const TWO_LINE_SMALL_MIN_PX = 2 * SMALL_LINE_PX + PAD_PX
@@ -231,7 +231,6 @@ function WeekTimedEventImpl({
   // declined): faded fill + strikethrough. Distinct from an organizer backing
   // out, which is outline-only with a ⚠️ and no strikethrough.
   const struck = isDeclined || declinedByGuest
-  const hasStripe = !isDraft
 
   // A draft with no calendar chosen yet renders as a neutral, theme-aware ghost:
   // semi-transparent white on dark themes, semi-transparent dark on light ones
@@ -262,14 +261,6 @@ function WeekTimedEventImpl({
         backgroundImage: `repeating-linear-gradient(45deg, color-mix(in srgb, ${zebraColor} 45%, var(--background)) 0, color-mix(in srgb, ${zebraColor} 45%, var(--background)) ${Z}px, transparent ${Z}px, transparent ${2 * Z}px)`,
       }
     : {}
-  // Accent bar: calendar-1 fill with calendar-2 bands over it (aligned to the
-  // fill zebra) → a bicolor left border.
-  const stripeStyle: CSSProperties = zebraColor
-    ? {
-        backgroundColor: colors.borderColor,
-        backgroundImage: `repeating-linear-gradient(45deg, ${zebraColor} 0, ${zebraColor} ${Z}px, transparent ${Z}px, transparent ${2 * Z}px)`,
-      }
-    : { backgroundColor: colors.borderColor }
 
   const summary = layout.event.summary || <UntitledEventText />
   // Show the live (dragged) start time as a preview while moving, so the label
@@ -311,8 +302,7 @@ function WeekTimedEventImpl({
       data-event-clickable={!isDraft || draggable || undefined}
       className={cn(
         getEventBlockClasses(highlighted, struck),
-        "absolute overflow-hidden rounded-[4px] px-1",
-        hasStripe && "pl-2",
+        "absolute overflow-hidden rounded-[7px] px-1.5",
         !isDraft && dimmed && "opacity-50",
         isDraft && "font-medium",
         dragDelta && "cursor-grabbing",
@@ -360,14 +350,6 @@ function WeekTimedEventImpl({
             }
       }
     >
-      {hasStripe && (
-        <div
-          title={mergedColors ? "On multiple calendars" : undefined}
-          className="absolute left-0 top-0 bottom-0 w-[3px]"
-          style={stripeStyle}
-        />
-      )}
-
       {draggable && (
         // Bottom-edge grab zone to resize the event's duration.
         <div
@@ -393,7 +375,10 @@ function WeekTimedEventImpl({
       {sizeMode === "titleOnly" ? (
         // No room for a time line even at the small size: title alone — no
         // icons, the title gets every pixel.
-        <div className="flex items-center overflow-hidden text-[10px] leading-[1.25] h-full">
+        <div
+          className="flex items-center overflow-hidden text-[11px] leading-[1.25] h-full"
+          title={mergedColors ? "On multiple calendars" : undefined}
+        >
           <span className={cn("truncate font-semibold", declinedByGuest && "line-through")}>
             {organizerDeclined && "⚠️ "}
             {summary}
@@ -406,8 +391,8 @@ function WeekTimedEventImpl({
         // The "small" mode is the same layout one font step down.
         <div
           className={cn(
-            "py-0.5 overflow-hidden",
-            sizeMode === "normal" ? "text-[11px] leading-[1.25]" : "text-[10px] leading-[1.25]",
+            "py-[3px] overflow-hidden",
+            sizeMode === "normal" ? "text-xs leading-[1.25]" : "text-[11px] leading-[1.25]",
             // The absolute badge reserves its corner so text never runs under it.
             showBadge && "pr-4",
           )}
@@ -427,7 +412,7 @@ function WeekTimedEventImpl({
           <div
             className={cn(
               "flex items-center gap-1 font-normal opacity-75",
-              sizeMode === "normal" ? "text-[10px]" : "text-[9px] leading-[12px]",
+              sizeMode === "normal" ? "text-[11px]" : "text-[10px] leading-[12px]",
             )}
           >
             <span className="numerical">{startTime}</span>

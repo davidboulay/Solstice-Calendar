@@ -1,17 +1,24 @@
 import { cn } from "@/lib/utils"
 
 /**
- * The Solstice mark: a red disc above a horizontal bar — the sun at the
- * solstice, the same two shapes the grid uses for the now-dot and now-line.
- * Geometry per the design handoff (§10) on a 100×100 box; nothing else — no
- * outline, no gradient. The bar takes --foreground so the silhouette reads in
- * both appearances (and in monochrome contexts the disc may too).
+ * The Solstice mark, "Apex": the sun at the highest point of its arc (which is
+ * what a solstice is), white on a red tile. Same drawing as the app icon
+ * (src-tauri/icons/master.svg) on a 100×100 box; flat shapes only, so it stays
+ * sharp down to 16px.
  */
 export function SolsticeMark({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 100 100" className={cn("shrink-0", className)} aria-hidden="true">
-      <circle cx="50" cy="42" r="15" fill="var(--today)" />
-      <rect x="16" y="62" width="68" height="5" fill="var(--foreground)" />
+      <rect width="100" height="100" rx="22" fill="var(--today)" />
+      <path
+        d="M20 74 Q50 6 80 74"
+        fill="none"
+        stroke="#ffffff"
+        strokeWidth="7"
+        strokeLinecap="round"
+        strokeOpacity="0.55"
+      />
+      <circle cx="50" cy="40" r="11" fill="#ffffff" />
     </svg>
   )
 }

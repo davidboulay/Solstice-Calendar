@@ -88,6 +88,10 @@ interface EventDraftContextType {
   setDraftReminders: (reminders: number[]) => void
 
   setDefaultDraftEvent: () => void
+  /** Open the new-event dialog on a fresh draft, filled from a natural-language
+   * phrase ("Lunch with Ana fri 12:30 at Café Lisboa"). An empty phrase opens a
+   * blank draft at the next hour. Used by the command bar and "New event". */
+  openDraftFromText: (text: string) => void
   createDraftEvent: () => Promise<void>
   /** Like {@link createDraftEvent} but mints a Google Meet link via the Calendar
    * REST API. Shows the event optimistically and reconciles via sync. */
@@ -127,10 +131,16 @@ export function EventDraftProvider({ children }: { children: ReactNode }) {
   const [draftPopoverOpen, _setDraftPopoverOpen] = useState(false)
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false)
 
+  // The Settings default if it still exists and takes writes; else the
+  // account's primary calendar; else any writable one. Never a read-only
+  // subscription (holidays, imports), which would refuse the new event.
+  const writable = calendars.filter((c) => !c.read_only)
   const defaultCalendarId =
-    (defaultCalendar && calendars.some((c) => c.slug === defaultCalendar)
-      ? defaultCalendar
-      : calendars[0]?.slug) ?? null
+    (
+      writable.find((c) => c.slug === defaultCalendar) ??
+      writable.find((c) => c.is_primary === true) ??
+      writable[0]
+    )?.slug ?? null
 
   const [text, _setText] = useState("")
   const [draftReminders, setDraftReminders] = useState<number[]>([])
@@ -209,6 +219,31 @@ export function EventDraftProvider({ children }: { children: ReactNode }) {
       else setDefaultDraftEvent()
     },
     [setDefaultDraftEvent, defaultReminders],
+  )
+
+  const openDraftFromText = useCallback(
+    (input: string) => {
+      if (parseTimerRef.current) clearTimeout(parseTimerRef.current)
+      hasParsedTimeRef.current = false
+      setIsDrafting(false)
+      _setText("")
+      const base = generateDefaultDraftEvent()
+      const phrase = input.trim()
+      if (phrase) {
+        const parsed = parseEventText(phrase)
+        base.summary = parsed.summary || phrase
+        base.recurrence = parsed.recurrence
+        base.location = parsed.location
+        if (parsed.start) {
+          base.start = parsed.start
+          base.end = parsed.end ?? addMinutes(parsed.start, DEFAULT_DURATION_MINS)
+        }
+      }
+      setDraftEvent(base)
+      setDraftReminders(defaultReminders)
+      _setDraftPopoverOpen(true)
+    },
+    [generateDefaultDraftEvent, defaultReminders],
   )
 
   const { setCalendarEvents, reloadEvents, addOptimisticEvent, resolveOptimisticEvent } =
@@ -357,6 +392,7 @@ export function EventDraftProvider({ children }: { children: ReactNode }) {
       draftReminders,
       setDraftReminders,
       setDefaultDraftEvent,
+      openDraftFromText,
       createDraftEvent,
     }),
     [
@@ -372,6 +408,7 @@ export function EventDraftProvider({ children }: { children: ReactNode }) {
       draftReminders,
       setDefaultDraftEvent,
       setDraftPopoverOpen,
+      openDraftFromText,
       createDraftEvent,
     ],
   )

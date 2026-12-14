@@ -24,7 +24,8 @@ export function useTheme() {
   const [appearance, setAppearanceLocal] = useLocalStorage(
     "appearance",
     appearanceSchema,
-    "system" as Appearance,
+    // Solstice Day by default; Night and "follow the system" are opt-in.
+    "light" as Appearance,
   )
   const appearanceRef = useRef(appearance)
   appearanceRef.current = appearance

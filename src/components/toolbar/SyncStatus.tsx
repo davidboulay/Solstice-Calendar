@@ -12,7 +12,8 @@ import { CloudOffIcon } from "@/icons/cloud-off"
 import { CloudWarningIcon } from "@/icons/cloud-warning"
 import { SyncIcon as RefreshIcon } from "@/icons/sync"
 
-export const SyncStatus = () => {
+/** `withLabel` adds a short text status beside the icon (the footer strip). */
+export const SyncStatus = ({ withLabel = false }: { withLabel?: boolean } = {}) => {
   const { isSyncing, syncError, syncNow } = useSync()
   const [isForcingSync, setIsForcingSync] = useState(false)
   // Controlled so the status bubble also pops open on click (not just hover).
@@ -32,9 +33,11 @@ export const SyncStatus = () => {
   )
 
   let tooltipContent: ReactNode = active ? <>Refreshing…</> : <>Up to date · Click to refresh</>
+  let label = active ? "Syncing…" : "Up to date"
 
   if (syncError) {
     icon = <CloudWarningIcon className="size-4 text-warning pointer-events-none" />
+    label = "Sync problem"
     tooltipContent = (
       <div className="flex flex-col gap-0.5">
         <span>{syncError}</span>
@@ -45,6 +48,7 @@ export const SyncStatus = () => {
 
   if (!isOnline) {
     icon = <CloudOffIcon className="size-4 text-error pointer-events-none" />
+    label = "Offline"
     tooltipContent = <>No internet connection</>
   }
 
@@ -63,13 +67,18 @@ export const SyncStatus = () => {
   const button = (
     <Button
       variant="ghost"
-      size="icon"
+      size={withLabel ? "sm" : "icon"}
       tabIndex={-1}
-      className="relative focus-visible:ring-0 cursor-pointer"
+      aria-label={`${label}. Sync now`}
+      className={cn(
+        "relative focus-visible:ring-0 cursor-pointer",
+        withLabel && "h-7 gap-1.5 px-2 text-xs font-normal text-muted-foreground",
+      )}
       disabled={active}
       onClick={() => void handleSyncNow()}
     >
       <div style={{ animation: "scale-in 0.15s ease-out" }}>{icon}</div>
+      {withLabel && <span>{label}</span>}
     </Button>
   )
 

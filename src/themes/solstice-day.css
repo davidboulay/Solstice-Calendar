@@ -8,13 +8,13 @@
   --font-button-transform: none;
   --font-numerical-transform: none;
 
-  --radius-base: 6px; /* softly squared — never pills except the invites badge */
+  --radius-base: 8px; /* soft corners — never pills except the invites badge */
   --radius-circle: 50%; /* the invites badge is a true circle */
-  --control-height: 30px;
+  --control-height: 32px;
 
   --background: #f6f4f1;
   --foreground: #2b2318;
-  --muted: #8a8073;
+  --muted: #6e6457; /* AA on every Day surface (was #8a8073, 3.6:1) */
   --primary: #2b2318;
   --primary-foreground: #f6f4f1;
   --today: #b0392a;
@@ -32,9 +32,10 @@
   /* Surfaces (design handoff §1): each major region gets its own tint so 1px
    * dividers + surface changes do the separating — no shadows in-window. */
   --surface-sidebar: #f1ede8;
-  --surface-toolbar: #efebe6;
+  --surface-toolbar: #f6f4f1; /* the header sits on the page, not a band */
   --surface-grid: #fbfaf8;
   --surface-today: #ede7dc; /* today-column tint */
+  --surface-weekend: #f2ede5; /* weekend columns: warm, lighter than today */
   --overlay-1: #f2600c;
   --overlay-2: #d1198a;
   --overlay-3: #0e8f9e;

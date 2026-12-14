@@ -11,7 +11,7 @@
       // Resolve the persisted appearance (light / dark / system) and paint the
       // matching Solstice background before React/CSS load, to avoid a flash.
       // Backgrounds mirror src/themes/manifest.ts THEME_BACKGROUND.
-      let appearance = "system"
+      let appearance = "light"
       try {
         const raw = JSON.parse(localStorage.getItem("appearance"))
         if (raw === "light" || raw === "dark" || raw === "system") appearance = raw

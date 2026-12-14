@@ -19,7 +19,7 @@ export function TopLeftDate({
       className={cn(
         "numerical flex items-center justify-end gap-1 p-1 cursor-default border-r border-divider last:border-r-0",
         day.isWeekend && "bg-weekend",
-        isActive && "bg-accent",
+        isActive && "shadow-[inset_0_2px_0_var(--foreground)]",
       )}
       onClick={onClick}
     >
@@ -28,9 +28,9 @@ export function TopLeftDate({
       )}
       <span
         className={cn(
-          "text-xs w-5 h-5 flex items-center justify-center",
-          day.isToday && "text-today font-semibold",
-          isActive && !day.isToday && "bg-accent rounded-circle",
+          "text-xs min-w-6 h-6 px-1 flex items-center justify-center rounded-[7px]",
+          day.isToday && "bg-today text-white font-semibold",
+          isActive && !day.isToday && "font-bold text-foreground",
           dimmed && "opacity-50",
         )}
       >

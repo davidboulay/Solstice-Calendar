@@ -62,7 +62,7 @@ export function WeekAllDayBar({
         data-event-clickable={!isDraft || undefined}
         className={cn(
           getEventBlockClasses(highlighted, isDeclined),
-          "relative flex items-center pl-2 pr-1 py-px leading-4 rounded-[4px]",
+          "relative flex items-center px-1.5 py-[3px] leading-4 rounded-md",
           !isDraft && dimmed && "opacity-50",
           isDraft && "font-medium",
         )}
@@ -84,18 +84,6 @@ export function WeekAllDayBar({
               }
         }
       >
-        {/* 3px accent bar in the calendar color (design §4 all-day banners). */}
-        {!isDraft && (
-          <span
-            className="absolute left-0 top-0 bottom-0 w-[3px] rounded-l-[4px]"
-            style={{
-              backgroundColor: getEventBlockColors({
-                calendarColor: item.calendarColor,
-                eventColor: item.event.color,
-              }).borderColor,
-            }}
-          />
-        )}
         {/* Sticky so a multi-day banner's title stays visible while panning. */}
         <span
           className={cn(

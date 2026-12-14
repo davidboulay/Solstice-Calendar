@@ -20,6 +20,7 @@ import { useCalendars } from "@/contexts/CalendarStateContext"
 import { useEventDraft } from "@/contexts/EventDraftContext"
 
 import { meetingProviderFor } from "@/lib/cal-source"
+import { byCalendarPriority } from "@/lib/calendar-order"
 import {
   addMinutes,
   DEFAULT_DURATION_MINS,
@@ -131,7 +132,7 @@ export const ComposeEventInner = ({
   // amongst the full editor. Choosing one drops straight into the editor, where
   // the calendar can still be changed via the select field. With exactly one
   // writable calendar there is nothing to ask — use it.
-  const editableCalendars = calendars.filter((cal) => !cal.read_only)
+  const editableCalendars = byCalendarPriority(calendars.filter((cal) => !cal.read_only))
   const onlyCalendar = editableCalendars.length === 1 ? editableCalendars[0] : null
   useEffect(() => {
     if (!calendarId && onlyCalendar) {
@@ -143,26 +144,33 @@ export const ComposeEventInner = ({
   if (!calendarId) {
     if (onlyCalendar) return null // effect above fills it in on the next tick
     return (
-      <div className="flex flex-col gap-1 p-2">
-        <div className="px-2 pb-1 pt-1 text-sm font-medium">Add to calendar</div>
+      <div className="flex flex-col gap-3 p-5">
+        <div className="flex flex-col gap-0.5">
+          <h2 className="text-lg font-semibold">Add to which calendar?</h2>
+          <p className="text-[13px] text-muted-foreground">You can change it later in the event.</p>
+        </div>
         {editableCalendars.length === 0 ? (
-          <div className="px-2 py-2 text-sm text-muted-foreground">No writable calendars.</div>
+          <div className="py-2 text-sm text-muted-foreground">No writable calendars.</div>
         ) : (
-          editableCalendars.map((cal) => (
-            <button
-              key={cal.slug}
-              type="button"
-              onClick={() => setDraftEvent({ ...draftEvent, calendarId: cal.slug })}
-              className="flex items-center rounded-md px-2 py-2 text-left transition-colors hover:bg-hover"
-            >
-              <CalendarItem calendar={cal} />
-            </button>
-          ))
+          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+            {editableCalendars.map((cal) => (
+              <button
+                key={cal.slug}
+                type="button"
+                onClick={() => setDraftEvent({ ...draftEvent, calendarId: cal.slug })}
+                className="flex min-w-0 items-center rounded-lg px-3 py-2.5 text-left shadow-input-border transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-today"
+              >
+                <CalendarItem calendar={cal} />
+              </button>
+            ))}
+          </div>
         )}
         {onCancel && (
-          <Button variant="secondary" className="mt-1 w-full" onClick={requestCancel}>
-            Cancel
-          </Button>
+          <div className="flex justify-end pt-1">
+            <Button variant="ghost" onClick={requestCancel}>
+              Cancel
+            </Button>
+          </div>
         )}
       </div>
     )
@@ -268,7 +276,12 @@ export const ComposeEventInner = ({
         />
       </div>
 
-      <div className="p-4 pt-0 flex flex-col gap-2">
+      <div className="flex items-center justify-end gap-2 border-t border-divider px-4 py-3">
+        {onCancel && (
+          <Button variant="ghost" onClick={requestCancel}>
+            Cancel
+          </Button>
+        )}
         <Button
           onClick={onCreate}
           onKeyDown={(e) => {
@@ -276,15 +289,10 @@ export const ComposeEventInner = ({
             e.preventDefault()
             onTabOut()
           }}
-          className="w-full"
+          className="px-5"
         >
-          Add Event
+          Add event
         </Button>
-        {onCancel && (
-          <Button variant="secondary" className="w-full" onClick={requestCancel}>
-            Cancel
-          </Button>
-        )}
       </div>
 
       <Dialog open={confirmCancelOpen} onOpenChange={setConfirmCancelOpen}>

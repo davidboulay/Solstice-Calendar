@@ -48,8 +48,8 @@ export function MonthAllDayEvent({
         getEventBlockClasses(highlighted, isDeclined),
         "absolute truncate px-1 py-px leading-4",
         !isDraft && dimmed && "opacity-50",
-        item.isStart && "rounded-l",
-        item.isEnd && "rounded-r",
+        item.isStart && "rounded-l-[5px]",
+        item.isEnd && "rounded-r-[5px]",
       )}
       style={{
         top: `${item.lane * LANE_HEIGHT}px`,

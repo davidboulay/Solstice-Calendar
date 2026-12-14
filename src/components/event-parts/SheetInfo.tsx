@@ -7,6 +7,8 @@ import { FastSheet, FastSheetContent } from "@/components/ui/fast-sheet"
 import { useCalEvents } from "@/contexts/CalEventsContext"
 import { useRecurrenceEdit } from "@/contexts/RecurrenceEditContext"
 
+import { eventKey } from "@/lib/cal-events"
+
 export function SheetEvent() {
   const { activeEvent, setActiveEventKey } = useCalEvents()
   const { requestSave } = useRecurrenceEdit()
@@ -35,7 +37,8 @@ export function SheetEvent() {
     <FastSheet open={isOpen} onOpenChange={() => setActiveEventKey(null)}>
       <FastSheetContent open={isOpen}>
         {displayEvent && (
-          <EditEvent event={displayEvent} onRequestSave={requestSave}>
+          // Keyed so switching events unmounts (and saves) the previous one.
+          <EditEvent key={eventKey(displayEvent)} event={displayEvent} onRequestSave={requestSave}>
             <DragRegion className="h-7 grow" />
           </EditEvent>
         )}

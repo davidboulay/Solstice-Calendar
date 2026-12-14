@@ -87,8 +87,9 @@ export const SHORTCUTS = [
   {
     id: "search",
     group: "General",
-    label: "Search",
+    label: "Search or create",
     bindings: [
+      { keys: "mod+k", type: "hotkey" },
       { keys: "mod+f", type: "hotkey" },
       { keys: "mod+p", type: "hotkey", hidden: true },
       { keys: "/", type: "char", allowShift: true },
@@ -105,6 +106,12 @@ export const SHORTCUTS = [
     group: "General",
     label: "Settings",
     bindings: [{ keys: "mod+comma", type: "hotkey" }],
+  },
+  {
+    id: "toggle-sidebar",
+    group: "View",
+    label: "Show or hide sidebar",
+    bindings: [{ keys: "mod+b", type: "hotkey" }],
   },
   {
     id: "toggle-theme",

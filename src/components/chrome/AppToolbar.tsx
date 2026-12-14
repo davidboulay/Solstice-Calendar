@@ -8,18 +8,16 @@ import {
   startOfWeek,
 } from "date-fns"
 
+import { NewEventButton } from "@/components/chrome/NewEventButton"
 import { WindowCloseButton } from "@/components/chrome/WindowCloseButton"
 import { InvitesBadge } from "@/components/toolbar/InvitesBadge"
 import { SettingsButton } from "@/components/toolbar/SettingsButton"
-import { SyncStatus } from "@/components/toolbar/SyncStatus"
 import { SearchBar } from "@/components/toolbar/search/SearchBar"
 import { Button } from "@/components/ui/button"
 import { DragRegion } from "@/components/ui/drag-region"
 import { ShortcutTooltip } from "@/components/ui/shortcut-tooltip"
 
 import { useCalendarNavigation } from "@/contexts/CalendarStateContext"
-import { useCreateEventGate } from "@/contexts/CreateEventGateContext"
-import { useEventDraft } from "@/contexts/EventDraftContext"
 
 import { NOW_PULSE_EVENT } from "@/hooks/useNowPulse"
 import { useTheme } from "@/hooks/useTheme"
@@ -29,11 +27,9 @@ import { cn } from "@/lib/utils"
 import { ChevronLeftIcon } from "@/icons/chevron-left"
 import { ChevronRightIcon } from "@/icons/chevron-right"
 import { MoonIcon } from "@/icons/moon"
-import { PlusIcon } from "@/icons/plus"
+import { SidebarIcon } from "@/icons/sidebar"
 import { SunIcon } from "@/icons/sun"
 import { TargetIcon } from "@/icons/target"
-
-import { SolsticeMark } from "./SolsticeMark"
 
 // Shift `date` by one window of the active view (used by the prev/next arrows).
 function shiftByView(date: Date, view: CalendarView, dir: 1 | -1): Date {
@@ -50,18 +46,20 @@ function shiftByView(date: Date, view: CalendarView, dir: 1 | -1): Date {
 }
 
 /**
- * The 56px toolbar (design handoff §2), split in two by a 1px divider that
- * continues the sidebar divider. Left block — exactly the sidebar width — the
- * mark, the month title, then the invites badge and sync button at its right
- * edge. Right block: navigation, Today, the period label, the view switcher,
- * search, settings, and the filled "New event" button.
+ * The one toolbar, above the grid (the sidebar now runs full height beside it).
+ * Left: show-sidebar (when hidden), Today/Now, the arrows, the month title and
+ * the period. Right: the command bar, the view switcher, invitations, Day/Night,
+ * settings and New event.
  */
 export function AppToolbar({
   calendarView,
   onChangeCalendarView,
+  onShowSidebar,
 }: {
   calendarView: CalendarView
   onChangeCalendarView: (view: CalendarView) => void
+  /** Set when the sidebar is hidden but there's room to bring it back. */
+  onShowSidebar?: () => void
 }) {
   const { activeDate, navigateToDate, scrollToNow, nowLineVisible } = useCalendarNavigation()
 
@@ -78,21 +76,56 @@ export function AppToolbar({
   const focused = calendarView === "month" ? onToday : onToday && nowLineVisible
 
   return (
-    <div className="h-14 shrink-0 flex items-stretch bg-surface-toolbar border-b border-divider">
-      {/* Left block — exactly the sidebar width (300px). */}
-      <div className="w-[300px] shrink-0 flex items-center gap-2 pl-4 pr-3 border-r border-divider">
-        <SolsticeMark className="size-7" />
-        <h1 className="text-[19px] font-semibold tracking-[-0.01em] leading-none whitespace-nowrap heading">
-          {format(activeDate, "MMMM")}{" "}
-          <span className="text-muted-foreground font-medium">{format(activeDate, "yyyy")}</span>
-        </h1>
-        <DragRegion className="grow h-full" />
-        <InvitesBadge persistent />
-        <SyncStatus />
-      </div>
+    // A size container: every control below picks its form from the toolbar's
+    // own width (which depends on whether the sidebar is open), not the
+    // window's. Tiers, widest first (each sized so the month title still fits
+    // whole beside everything the tier keeps):
+    //   ≥1200  everything, with the week/period label
+    //   <1200  no period label, narrower command bar
+    //   <1000  command bar collapses to an icon (it widens while in use) and
+    //          New event becomes an icon
+    //   <820   smaller title, no Day/Night button (it stays in Settings)
+    //   <680   short view names, tighter gaps
+    //   <560   short month name, icon-only Today
+    <div className="@container h-14 shrink-0 flex items-center gap-1.5 @max-[680px]:gap-1 px-3 @max-[680px]:px-2 bg-surface-toolbar border-b border-divider [&>*]:shrink-0">
+      {onShowSidebar && (
+        <Button
+          tabIndex={-1}
+          variant="ghost"
+          size="icon"
+          aria-label="Show sidebar"
+          title="Show sidebar (Ctrl B)"
+          onClick={onShowSidebar}
+        >
+          <SidebarIcon className="size-4 text-muted-foreground" />
+        </Button>
+      )}
 
-      {/* Right block — starts flush with the grid. */}
-      <div className="flex grow min-w-0 items-center gap-2 px-3">
+      <ShortcutTooltip text={calendarView === "month" ? "Go to today" : "Go to now"} shortcut="t">
+        <Button
+          tabIndex={-1}
+          aria-label={calendarView === "month" ? "Go to today" : "Go to now"}
+          onClick={() => {
+            // 3-Day: land with today as the middle column.
+            const target = calendarView === "3day" ? addDays(new Date(), -1) : new Date()
+            void navigateToDate(target)
+            scrollToNow()
+            // …and the now-dot answers with a 2s ripple (see NowDot).
+            window.dispatchEvent(new CustomEvent(NOW_PULSE_EVENT))
+          }}
+          className={cn(
+            "px-3 gap-1.5 text-xs font-semibold @max-[560px]:w-9 @max-[560px]:px-0",
+            focused
+              ? "bg-background text-foreground shadow-button-border hover:bg-secondary"
+              : "bg-today text-white hover:bg-today/90",
+          )}
+        >
+          <TargetIcon className={cn("size-3.5", focused && "hidden @max-[560px]:block")} />
+          <span className="@max-[560px]:hidden">{calendarView === "month" ? "Today" : "Now"}</span>
+        </Button>
+      </ShortcutTooltip>
+
+      <div className="flex">
         <Button
           tabIndex={-1}
           variant="ghost"
@@ -111,47 +144,44 @@ export function AppToolbar({
         >
           <ChevronRightIcon className="size-4" />
         </Button>
-
-        <ShortcutTooltip text={calendarView === "month" ? "Go to today" : "Go to now"} shortcut="t">
-          <Button
-            tabIndex={-1}
-            onClick={() => {
-              // 3-Day: land with today as the middle column.
-              const target = calendarView === "3day" ? addDays(new Date(), -1) : new Date()
-              void navigateToDate(target)
-              scrollToNow()
-              // …and the now-dot answers with a 2s ripple (see NowDot).
-              window.dispatchEvent(new CustomEvent(NOW_PULSE_EVENT))
-            }}
-            className={cn(
-              "px-3 gap-1.5 text-xs font-semibold tracking-[0.04em]",
-              focused
-                ? "bg-background text-muted-foreground shadow-button-border hover:bg-secondary"
-                : "bg-today text-white hover:bg-today/90",
-            )}
-          >
-            <TargetIcon className="size-3.5" />
-            {calendarView === "month" ? "Today" : "Now"}
-          </Button>
-        </ShortcutTooltip>
-
-        <span className="text-xs font-normal text-muted-foreground numerical whitespace-nowrap px-1">
-          {periodLabel(activeDate, calendarView)}
-        </span>
-
-        <DragRegion className="grow h-full min-w-2" />
-
-        <ViewSwitcher value={calendarView} onChange={onChangeCalendarView} />
-
-        <SearchBar className="w-[230px] starting:w-[230px]" eventPopoverSide="left" />
-        <AppearanceToggle />
-        <SettingsButton />
-        <NewEventButton />
-        {/* Only on desktops that give us no titlebar, so this is the window's
-            single close affordance there. tabIndex -1 like its neighbours: the
-            toolbar stays out of the tab order. */}
-        <WindowCloseButton tabIndex={-1} className="ml-1" />
       </div>
+
+      {/* The one item allowed to shrink: when the command bar widens in a
+          narrow toolbar, the title truncates instead of pushing controls off. */}
+      <h1 className="shrink! min-w-0 truncate pl-1 text-[21px] @max-[820px]:text-lg font-semibold tracking-[-0.01em] leading-none whitespace-nowrap heading">
+        <span className="@max-[560px]:hidden">{format(activeDate, "MMMM")}</span>
+        <span className="hidden @max-[560px]:inline">{format(activeDate, "MMM")}</span>{" "}
+        <span className="text-muted-foreground font-medium">{format(activeDate, "yyyy")}</span>
+      </h1>
+      <span className="text-xs text-muted-foreground numerical whitespace-nowrap px-1 hidden @min-[1200px]:inline">
+        {periodLabel(activeDate, calendarView)}
+      </span>
+
+      <DragRegion className="grow shrink! h-full min-w-2" />
+
+      <SearchBar
+        className="h-9 rounded-[10px] @max-[1000px]:not-focus:not-data-filled:placeholder:text-transparent"
+        widthClassName="w-[220px] @min-[1200px]:w-[260px] @max-[1000px]:w-9 @max-[1000px]:focus:w-[240px] @max-[1000px]:data-filled:w-[240px]"
+        shortcutClassName="@max-[1000px]:hidden"
+        eventPopoverSide="left"
+      />
+      <ViewSwitcher value={calendarView} onChange={onChangeCalendarView} />
+      {/* Next to the Solstice name in the sidebar; here only while it is hidden. */}
+      {onShowSidebar && <InvitesBadge persistent />}
+      <AppearanceToggle className="@max-[820px]:hidden" />
+      <SettingsButton />
+      {/* Create lives at the top of the sidebar; while it's hidden, here. */}
+      {onShowSidebar && (
+        <NewEventButton
+          label="New"
+          className="text-xs @max-[1000px]:w-9 @max-[1000px]:px-0"
+          labelClassName="@max-[1000px]:hidden"
+        />
+      )}
+      {/* Only on desktops that give us no titlebar, so this is the window's
+          single close affordance there. tabIndex -1 like its neighbours: the
+          toolbar stays out of the tab order. */}
+      <WindowCloseButton tabIndex={-1} className="ml-1" />
     </div>
   )
 }
@@ -174,10 +204,10 @@ function periodLabel(activeDate: Date, view: CalendarView): string {
   return `Week ${format(activeDate, "I")} · ${span}`
 }
 
-const VIEWS: { view: CalendarView; name: string; shortcut: string }[] = [
-  { view: "3day", name: "3-Day", shortcut: "3" },
-  { view: "week", name: "Week", shortcut: "w" },
-  { view: "month", name: "Month", shortcut: "m" },
+const VIEWS: { view: CalendarView; name: string; short: string; shortcut: string }[] = [
+  { view: "3day", name: "3 days", short: "3D", shortcut: "3" },
+  { view: "week", name: "Week", short: "7D", shortcut: "w" },
+  { view: "month", name: "Month", short: "30D", shortcut: "m" },
 ]
 
 /** Segmented 3-Day / Week / Month control on the --surface-track well. */
@@ -189,22 +219,29 @@ function ViewSwitcher({
   onChange: (view: CalendarView) => void
 }) {
   return (
-    <div className="flex h-[30px] shrink-0 items-stretch rounded-md bg-surface-track p-[2px] gap-tab-gap">
-      {VIEWS.map(({ view, name, shortcut }) => (
+    <div
+      role="group"
+      aria-label="View"
+      className="flex h-9 shrink-0 items-stretch rounded-[10px] bg-surface-track p-[3px] gap-0.5"
+    >
+      {VIEWS.map(({ view, name, short, shortcut }) => (
         <ShortcutTooltip key={view} text={`${name} view`} shortcut={shortcut}>
           <button
             type="button"
             tabIndex={-1}
             onMouseDown={(e) => e.preventDefault()}
+            aria-pressed={value === view}
+            aria-label={name}
             onClick={() => onChange(view)}
             className={cn(
-              "px-3 rounded-[5px] text-xs transition-colors cursor-pointer",
+              "px-3 @max-[680px]:px-2 rounded-[7px] text-xs transition-colors cursor-pointer whitespace-nowrap",
               value === view
-                ? "bg-background text-foreground font-semibold tracking-[0.04em]"
-                : "text-muted-foreground font-normal hover:text-foreground",
+                ? "bg-background text-foreground font-semibold shadow-[0_1px_2px_rgb(0_0_0/0.12)]"
+                : "text-muted-foreground font-medium hover:text-foreground",
             )}
           >
-            {name}
+            <span className="@max-[680px]:hidden">{name}</span>
+            <span className="hidden @max-[680px]:inline">{short}</span>
           </button>
         </ShortcutTooltip>
       ))}
@@ -214,7 +251,7 @@ function ViewSwitcher({
 
 /** Day/Night flip, shown only when the appearance is an explicit choice —
  * in System mode the OS drives it, so there's nothing to toggle. */
-function AppearanceToggle() {
+function AppearanceToggle({ className }: { className?: string }) {
   const { appearance, resolved, toggleTheme } = useTheme()
   if (appearance === "system") return null
   const toNight = resolved === "light"
@@ -225,32 +262,10 @@ function AppearanceToggle() {
       size="icon"
       aria-label={toNight ? "Switch to Solstice Night" : "Switch to Solstice Day"}
       title={toNight ? "Switch to Solstice Night" : "Switch to Solstice Day"}
+      className={className}
       onClick={toggleTheme}
     >
       {toNight ? <MoonIcon className="size-4" /> : <SunIcon className="size-4" />}
-    </Button>
-  )
-}
-
-/** The one filled call-to-action: opens the compose card in the sidebar. */
-function NewEventButton() {
-  const { setIsDrafting } = useEventDraft()
-  const { canCreate, promptToConnect } = useCreateEventGate()
-
-  return (
-    <Button
-      tabIndex={-1}
-      className="gap-1.5 shrink-0 text-xs font-semibold tracking-[0.04em]"
-      onClick={() => {
-        if (!canCreate) {
-          promptToConnect()
-          return
-        }
-        setIsDrafting(true)
-      }}
-    >
-      <PlusIcon className="size-4" />
-      New event
     </Button>
   )
 }

@@ -1,10 +1,9 @@
 import { useState, useEffect } from "react"
 
 const breakpoints = {
-  /** Below this the sidebar is dropped so the calendar keeps its width. Chosen
-   * to fit the narrowest screens still in real use (1366×768 laptops, 1280×800
-   * handhelds) with room to spare: 300px of sidebar plus a week grid. */
-  sidebar: 900,
+  /** At or above this the event panel docks beside the grid (sidebar 272 +
+   * panel 360 + a week that still reads); below it the panel is a sheet. */
+  inspector: 1200,
   sm: 640,
   md: 768,
   lg: 1024,

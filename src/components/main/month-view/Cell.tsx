@@ -32,7 +32,6 @@ type MonthDayCellProps = {
   reservedAllDayHeight: number
   activeEventKey: string | null
   selectedEventKey: string | null
-  isActiveDay: boolean
   onClick: () => void
   onEventClick: (eventKey: string) => void
   draftEvent: CalendarEvent | null
@@ -46,7 +45,6 @@ export function MonthDayCell({
   reservedAllDayHeight,
   activeEventKey,
   selectedEventKey,
-  isActiveDay,
   onClick,
   onEventClick,
   draftEvent,
@@ -54,7 +52,7 @@ export function MonthDayCell({
 }: MonthDayCellProps) {
   const { calendars } = useCalendars()
   const { setActiveEventKey } = useCalEvents()
-  const { setDraftEvent, setDraftPopoverOpen, setIsDrafting } = useEventDraft()
+  const { setDraftEvent, setDraftPopoverOpen, setIsDrafting, defaultCalendarId } = useEventDraft()
   const { canCreate, promptToConnect } = useCreateEventGate()
   const contextTargetRef = useRef<HTMLElement | null>(null)
   // "Today" feedback: tilt this cell with a red tint (twice) when it's today.
@@ -89,8 +87,8 @@ export function MonthDayCell({
       description: null,
       start,
       end,
-      // Unassigned on purpose: gray slot until the user picks a calendar.
-      calendarId: null,
+      // The default calendar; the form lets the user change it.
+      calendarId: defaultCalendarId,
       location: null,
       recurrence: null,
       attendees: [],
@@ -108,7 +106,6 @@ export function MonthDayCell({
           className={cn(
             "flex flex-col gap-1 px-1 pb-1 min-h-0 overflow-hidden cursor-default border-r border-divider last:border-r-0",
             day.isWeekend && "bg-weekend",
-            isActiveDay && "bg-accent",
           )}
           key={nowPulse > 0 ? nowPulse : undefined}
           style={nowPulse > 0 ? { animation: "today-tilt 650ms ease-in-out 2" } : undefined}

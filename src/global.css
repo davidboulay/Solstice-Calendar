@@ -62,13 +62,13 @@
   --font-button-transform: none;
   --font-numerical-transform: none;
 
-  --radius-base: 6px;
+  --radius-base: 8px;
   --radius-circle: 50%;
-  --control-height: 30px;
+  --control-height: 32px;
 
   --background: #f6f4f1;
   --foreground: #2b2318;
-  --muted: #8a8073;
+  --muted: #6e6457;
 
   --primary: #2b2318;
   --primary-foreground: #f6f4f1;
@@ -92,9 +92,10 @@
   --tab-list-shadow: none;
 
   --surface-sidebar: #f1ede8;
-  --surface-toolbar: #efebe6;
+  --surface-toolbar: #f6f4f1;
   --surface-grid: #fbfaf8;
   --surface-today: #ede7dc;
+  --surface-weekend: #f2ede5;
   /* Somebody else's busy time, drawn over your week. Deliberately outside the
      app's warm neutrals and its one red: it marks time that isn't yours, so it
      has to read as foreign at a glance rather than as another Solstice surface. */
@@ -114,7 +115,8 @@ body {
   --secondary-hover: color-mix(in srgb, var(--hover-tint) var(--hover-mix), var(--secondary));
 
   --accent: color-mix(in srgb, var(--hover-tint) var(--hover-mix), var(--secondary-hover));
-  --weekend: var(--hover);
+  /* Saturday and Sunday columns: a warm paper tone, lighter than today. */
+  --weekend: var(--surface-weekend);
 
   /* same as hover, but solid color: */
   --card: color-mix(in srgb, var(--hover-tint) var(--hover-mix), var(--background));
@@ -205,10 +207,10 @@ body {
   }
   html,
   body {
-    /* Transparent so #root's rounded corners show the desktop through the
-       (transparent) window; #root carries the real surface colour. */
-    @apply text-foreground;
-    background: transparent;
+    /* Opaque on purpose: WebKitGTK 2.54 doesn't reliably paint a transparent
+       window (only freshly repainted regions show, the desktop shows through
+       the rest), so the rounded-corner transparency from 1.2.0 is gone. */
+    @apply bg-background text-foreground;
 
     font-family: var(--sans);
     font-size: 16px;
@@ -232,9 +234,6 @@ body {
     height: 100%;
     overflow: hidden;
     background: var(--background);
-    /* Rounded window corners: the native titlebar rounds the top; we round
-       the content's bottom corners to match (window is transparent). */
-    border-radius: 0 0 12px 12px;
   }
 
   /* This is an app, not a document: nothing is text-selectable (or natively
@@ -302,6 +301,17 @@ body {
 /* --color-border: var(--border); */
 /* --color-input: var(--input); */
 /* --color-ring: var(--ring); */
+
+/* The first-sync bar (ImportingNotice): a third-width segment that sweeps
+   across. Reduced motion holds it still at the start. */
+@keyframes import-progress {
+  0% {
+    left: -33%;
+  }
+  100% {
+    left: 100%;
+  }
+}
 
 /* Somebody else's time, over your week. It shimmers slowly so a tile that isn't
    yours can't be mistaken for one that is — and holds still for anyone who asked

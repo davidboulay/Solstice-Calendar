@@ -103,7 +103,6 @@ export const MonthWeekRow = memo(function MonthWeekRow({
               }
               activeEventKey={activeEventKey}
               selectedEventKey={selectedEventKey}
-              isActiveDay={day.dateKey === activeDateKey}
               onClick={() => onDayClick(day.date)}
               onEventClick={onEventClick}
               draftEvent={draftEvent}

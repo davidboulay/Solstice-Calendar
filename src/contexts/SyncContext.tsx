@@ -27,6 +27,10 @@ interface SyncContextType {
    * so this simply runs a full pass. */
   syncCalendars: (slugs: string[]) => Promise<void>
   isSyncing: boolean
+  /** The running sync is the first one for calendars that were just added
+   * (a newly connected account). Its events aren't in the store yet, so the
+   * UI says it is importing instead of showing empty calendars. */
+  isImporting: boolean
   syncError: string | null
   /** Server-side deletions held back by the mass-delete guard, awaiting the
    * user's confirmation. */
@@ -42,10 +46,14 @@ export function useSync() {
 }
 
 export function SyncProvider({ children }: { children: ReactNode }) {
-  const { calendars } = useCalendars()
+  const { calendars, isLoadingCalendars } = useCalendars()
   const { autoSyncEnabled, settingsLoaded, syncIntervalMinutes } = useSettings()
 
   const [isSyncing, setIsSyncing] = useState(false)
+  const [isImporting, setIsImporting] = useState(false)
+  // Calendar slugs seen so far; null until the first calendar load. A slug
+  // missing from this set is a calendar added while the app runs.
+  const knownSlugsRef = useRef<Set<string> | null>(null)
   const [syncError, setSyncError] = useState<string | null>(null)
   const [pendingMassDelete, setPendingMassDelete] = useState<EngineSyncBlocked[] | null>(null)
   // Timestamp of the last sweep, to throttle focus-triggered syncs.
@@ -107,11 +115,23 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
-    if (!settingsLoaded || !calendarKey) return
-    void runSync()
+    // Wait for the first real calendar load: before it the list is empty, and
+    // counting that as "no calendars" would make every launch an import.
+    if (!settingsLoaded || isLoadingCalendars) return
+    const slugs = calendarKey ? calendarKey.split("|") : []
+    const known = knownSlugsRef.current
+    knownSlugsRef.current = new Set(slugs)
+    if (!calendarKey) return
+    const added = known !== null && slugs.some((slug) => !known.has(slug))
+    if (!added) {
+      void runSync()
+      return
+    }
+    setIsImporting(true)
+    void runSync().finally(() => setIsImporting(false))
     // Keyed on the calendar *set*, not the array reference, so a content-only
     // reload (CALENDAR_DATA_CHANGED) doesn't kick off another sync.
-  }, [runSync, settingsLoaded, calendarKey])
+  }, [runSync, settingsLoaded, isLoadingCalendars, calendarKey])
 
   // Refresh when the window regains focus, but throttled — otherwise routine
   // focus changes (closing a dialog, alt-tabbing) would re-run the whole sweep
@@ -149,6 +169,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       syncNow,
       syncCalendars,
       isSyncing,
+      isImporting,
       syncError,
       pendingMassDelete,
       confirmMassDelete,
@@ -159,6 +180,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       syncNow,
       syncCalendars,
       isSyncing,
+      isImporting,
       syncError,
       pendingMassDelete,
       confirmMassDelete,

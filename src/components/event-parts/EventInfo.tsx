@@ -233,10 +233,10 @@ export function EventInfo({
         <div className="mb-1 flex min-h-control-height items-center">
           <Textarea
             ref={summaryRef}
-            placeholder="Event Title"
+            placeholder="Add title"
             value={summary ?? ""}
             className={cn(
-              "text-base font-medium",
+              wide ? "text-xl font-semibold" : "text-base font-medium",
               readonly && "hover:border-transparent! focus:bg-transparent!",
             )}
             readOnly={readonly}
@@ -257,6 +257,45 @@ export function EventInfo({
               same markup rather than a second copy of it. */}
           <div className={cn(wide ? "grid grid-cols-2 items-start gap-x-5" : "contents")}>
             <div className="flex min-w-0 flex-col gap-1">
+              <DateTimeSelect
+                start={start}
+                end={end}
+                showTime={showTime}
+                readOnly={readonly}
+                onChange={onChangeDateTime}
+              />
+              <AllDayCheckbox
+                checked={allDay}
+                onCheckedChange={onAllDayChange}
+                readOnly={readonly}
+              />
+
+              {!allDay && <ExtraTimezoneTimes start={start} end={end} />}
+
+              <RepeatSelect value={recurrence} onChange={onRecurrenceChange} readOnly={readonly} />
+
+              {readonly
+                ? conferenceUrl && <ConferenceLink url={conferenceUrl} />
+                : onConferenceUrlChange && (
+                    <ConferenceInput
+                      value={conferenceUrl}
+                      onChange={onConferenceUrlChange}
+                      onClose={onClose}
+                      readOnly={readonly}
+                      createGoogleMeet={createGoogleMeet}
+                      onCreateGoogleMeetChange={onCreateGoogleMeetChange}
+                      canCreateMeet={canCreateMeet}
+                      // Google and Outlook can't store a link we supply; iCloud and
+                      // local calendars have nothing else.
+                      allowCustomUrl={
+                        calendar?.provider !== "google" && calendar?.provider !== "outlook"
+                      }
+                      meetingKind={
+                        meetingProviderFor(calendar?.provider) === "teams" ? "teams" : "meet"
+                      }
+                    />
+                  )}
+
               {/* A booked room *is* the location, so it replaces the free-text field
             (Google sets `location` to the room name — showing both is
             redundant). Rooms show as rows; a declined room (double-booked) is
@@ -320,48 +359,15 @@ export function EventInfo({
                   )}
                 </>
               )}
-
-              <DateTimeSelect
-                start={start}
-                end={end}
-                showTime={showTime}
-                readOnly={readonly}
-                onChange={onChangeDateTime}
-              />
-              <AllDayCheckbox
-                checked={allDay}
-                onCheckedChange={onAllDayChange}
-                readOnly={readonly}
-              />
-
-              {!allDay && <ExtraTimezoneTimes start={start} end={end} />}
-
-              <RepeatSelect value={recurrence} onChange={onRecurrenceChange} readOnly={readonly} />
-
-              {readonly
-                ? conferenceUrl && <ConferenceLink url={conferenceUrl} />
-                : onConferenceUrlChange && (
-                    <ConferenceInput
-                      value={conferenceUrl}
-                      onChange={onConferenceUrlChange}
-                      onClose={onClose}
-                      readOnly={readonly}
-                      createGoogleMeet={createGoogleMeet}
-                      onCreateGoogleMeetChange={onCreateGoogleMeetChange}
-                      canCreateMeet={canCreateMeet}
-                      // Google and Outlook can't store a link we supply; iCloud and
-                      // local calendars have nothing else.
-                      allowCustomUrl={
-                        calendar?.provider !== "google" && calendar?.provider !== "outlook"
-                      }
-                      meetingKind={
-                        meetingProviderFor(calendar?.provider) === "teams" ? "teams" : "meet"
-                      }
-                    />
-                  )}
             </div>
 
             <div className="flex min-w-0 flex-col gap-1">
+              <CalendarSelect
+                calendar={calendar}
+                onChange={onCalendarChange}
+                readOnly={calendarReadonly ?? readonly}
+              />
+
               {(!!guests.length || !readonly || rights?.canAddGuests) && (
                 <Yours on={stillYours && !!rights?.canAddGuests}>
                   {!!guests.length && <Divider />}
@@ -405,12 +411,6 @@ export function EventInfo({
                 </Yours>
               )}
 
-              <CalendarSelect
-                calendar={calendar}
-                onChange={onCalendarChange}
-                readOnly={calendarReadonly ?? readonly}
-              />
-
               {/* Both of these describe how the event appears to other people, so
               they sit together, after the calendar that owns it. A local
               calendar has no audience: nobody queries it for your availability
@@ -439,14 +439,16 @@ export function EventInfo({
             </div>
           </div>
 
-          <NotesInput
-            value={description}
-            onChange={onDescriptionChange}
-            readOnly={readonly}
-            // Only where the provider stores HTML. iCalendar's DESCRIPTION is
-            // TEXT, so markup sent there shows up as tags in Apple Calendar.
-            rich={calendar?.provider === "google" || calendar?.provider === "outlook"}
-          />
+          <div className={cn(wide && "mt-2 rounded-lg px-1 pb-1 shadow-input-border")}>
+            <NotesInput
+              value={description}
+              onChange={onDescriptionChange}
+              readOnly={readonly}
+              // Only where the provider stores HTML. iCalendar's DESCRIPTION is
+              // TEXT, so markup sent there shows up as tags in Apple Calendar.
+              rich={calendar?.provider === "google" || calendar?.provider === "outlook"}
+            />
+          </div>
         </div>
       </div>
 

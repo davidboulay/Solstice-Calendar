@@ -10,7 +10,6 @@ import {
   isInteractiveElementFocused,
 } from "@/components/sidebar/agenda/useAgendaKeyboardNav"
 import { openSettingsWindow } from "@/components/toolbar/SettingsButton"
-import { SEARCH_BUTTON_EL_ID } from "@/components/toolbar/search/SearchButton"
 import { SEARCH_INPUT_EL_ID } from "@/components/toolbar/search/SearchInput"
 
 import { useAgendaSelection } from "@/contexts/AgendaFocusContext"
@@ -19,6 +18,7 @@ import { useCalendarNavigation } from "@/contexts/CalendarStateContext"
 import { useCreateEventGate } from "@/contexts/CreateEventGateContext"
 import { useEventDraft } from "@/contexts/EventDraftContext"
 
+import { useSidebarCollapsed } from "@/hooks/useSidebarCollapsed"
 import { useTheme } from "@/hooks/useTheme"
 import { CalendarView } from "@/lib/calendar-view"
 import { ShortcutBinding, ShortcutId, SHORTCUTS } from "@/lib/shortcuts"
@@ -76,7 +76,8 @@ function useShortcutHandlers({
   const { activeDate, navigateToDate, scrollToNow } = useCalendarNavigation()
   const { setSelectedEventKey } = useAgendaSelection()
   const { activeEvent } = useCalEvents()
-  const { draftPopoverOpen, setIsDrafting, setDefaultDraftEvent } = useEventDraft()
+  const { draftPopoverOpen, openDraftFromText } = useEventDraft()
+  const [sidebarCollapsed, setSidebarCollapsed] = useSidebarCollapsed()
   const { canCreate, promptToConnect } = useCreateEventGate()
   const { toggleTheme } = useTheme()
 
@@ -103,13 +104,8 @@ function useShortcutHandlers({
 
     const input = document.getElementById(SEARCH_INPUT_EL_ID) as HTMLInputElement | null
 
-    if (input) {
-      input.focus()
-      return
-    }
-
-    const button = document.getElementById(SEARCH_BUTTON_EL_ID) as HTMLButtonElement | null
-    button?.click()
+    input?.focus()
+    input?.select()
   }
 
   const handleNewEvent = (e: KeyboardEvent) => {
@@ -120,8 +116,7 @@ function useShortcutHandlers({
       return
     }
 
-    setDefaultDraftEvent()
-    setIsDrafting(true)
+    openDraftFromText("")
   }
 
   return {
@@ -151,6 +146,10 @@ function useShortcutHandlers({
     settings: (e) => {
       e.preventDefault()
       void openSettingsWindow()
+    },
+    "toggle-sidebar": (e) => {
+      e.preventDefault()
+      setSidebarCollapsed(!sidebarCollapsed)
     },
     "toggle-theme": (e) => {
       e.preventDefault()

@@ -1,4 +1,4 @@
-import { addDays, addMonths, subMonths } from "date-fns"
+import { addDays, addMonths, format, subMonths } from "date-fns"
 import { useCallback } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -11,6 +11,7 @@ import { ChevronLeftIcon } from "@/icons/chevron-left"
 import { ChevronRightIcon } from "@/icons/chevron-right"
 
 import { Calendar, EventDotsProvider } from "./Calendar"
+import { MonthGlyph } from "./MonthGlyph"
 import { useEventDotsByDate } from "./useEventDotsByDate"
 
 const HiddenComponent = () => <></>
@@ -37,8 +38,13 @@ export function Minical() {
 
   return (
     <div data-slot="minical" className="pt-1 px-5 select-none">
-      {/* No month heading here — the toolbar owns it (design handoff §3). */}
-      <div className="flex items-center justify-end">
+      {/* Month and year on the left, arrows on the right, as in Google
+          Calendar's mini month. */}
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-2 pl-1 text-[13px] font-semibold">
+          <MonthGlyph month={activeDate.getMonth()} className="size-4" />
+          {format(activeDate, "MMMM yyyy")}
+        </span>
         <ArrowKeys />
       </div>
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react"
 
+import { ImportingNotice } from "@/components/main/ImportingNotice"
 import { ThreeDayView } from "@/components/main/ThreeDayView"
 import { MonthView } from "@/components/main/month-view/MonthView"
 import { WeekView } from "@/components/main/week-view/WeekView"
@@ -26,11 +27,12 @@ export function Main({ calendarView }: { calendarView: CalendarView }) {
   }, [calendars, isLoadingCalendars])
 
   return (
-    <div className="flex flex-col grow min-w-0 select-none bg-surface-grid">
-      <div className="grow min-h-0">
+    <div className="flex flex-col grow min-w-0 min-h-0 select-none bg-surface-grid">
+      <div className="relative grow min-h-0">
         {calendarView === "week" && <WeekView />}
         {calendarView === "3day" && <ThreeDayView />}
         {calendarView === "month" && <MonthView />}
+        <ImportingNotice />
       </div>
     </div>
   )

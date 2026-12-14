@@ -8,13 +8,13 @@
   --font-button-transform: none;
   --font-numerical-transform: none;
 
-  --radius-base: 6px;
+  --radius-base: 8px;
   --radius-circle: 50%;
-  --control-height: 30px;
+  --control-height: 32px;
 
   --background: #201b14;
   --foreground: #f2eee8;
-  --muted: #968c7f;
+  --muted: #a89e90;
   --primary: #f2eee8;
   --primary-foreground: #201b14;
   --today: #b0392a;
@@ -31,9 +31,10 @@
 
   /* Surfaces (design handoff §1). */
   --surface-sidebar: #1c1712;
-  --surface-toolbar: #262019;
+  --surface-toolbar: #201b14;
   --surface-grid: #221d16;
   --surface-today: #2a2419;
+  --surface-weekend: #252017; /* weekend columns: warm, lighter than today */
   --overlay-1: #ff8a3d;
   --overlay-2: #ff5fb8;
   --overlay-3: #35d0e0;

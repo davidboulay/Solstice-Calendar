@@ -4,6 +4,8 @@ import { Popover, PopoverAnchor } from "@/components/ui/popover"
 
 import { useCalEvents } from "@/contexts/CalEventsContext"
 import { useCalendarNavigation, useCalendars } from "@/contexts/CalendarStateContext"
+import { useCreateEventGate } from "@/contexts/CreateEventGateContext"
+import { useEventDraft } from "@/contexts/EventDraftContext"
 
 import { useCalendarView } from "@/hooks/useCalendarView"
 import { useDebouncedEffect } from "@/hooks/useDebouncedEffect"
@@ -11,6 +13,7 @@ import { useOnClickOutside } from "@/hooks/useOnClickOutside"
 import { eventKey, rpcToCalendarEvent, type CalendarEvent } from "@/lib/cal-events"
 import { searchEventsActiveSource } from "@/lib/cal-source"
 import { getCalendarColor } from "@/lib/calendar-styles"
+import { parseEventText } from "@/lib/magic-parser"
 import { reportFrontendError } from "@/lib/report-error"
 
 import { EventPopover } from "./EventPopover"
@@ -24,6 +27,8 @@ interface SearchBarProps {
   setIsSearching?: (v: boolean) => void
   onClose?: () => void
   className?: string
+  widthClassName?: string
+  shortcutClassName?: string
   eventPopoverSide?: "left" | "right"
   showShortcut?: boolean
 }
@@ -35,6 +40,8 @@ export function SearchBar({
   setIsSearching = () => {},
   onClose,
   className,
+  widthClassName,
+  shortcutClassName,
   eventPopoverSide,
   showShortcut = true,
 }: SearchBarProps = {}) {
@@ -42,6 +49,8 @@ export function SearchBar({
   const { calendarView } = useCalendarView()
   const { navigateToDate } = useCalendarNavigation()
   const { setActiveEventKey } = useCalEvents()
+  const { openDraftFromText } = useEventDraft()
+  const { canCreate, promptToConnect } = useCreateEventGate()
 
   const [query, setQuery] = useState("")
   const [results, setResults] = useState<CalendarEvent[]>([])
@@ -57,11 +66,21 @@ export function SearchBar({
   const itemRefs = useRef<Map<number, HTMLElement>>(new Map())
 
   const calendarSlugs = calendars.map((c) => c.slug)
-  const hasResults = query.length >= 2 && results.length > 0
+  // The command bar's menu opens as soon as there's a phrase: its first row
+  // creates an event from it, so it's useful even with no search hits.
+  const hasResults = query.trim().length >= 2
 
   useEffect(() => {
     itemRefs.current.get(focusedIndex)?.scrollIntoView({ block: "nearest" })
   }, [focusedIndex])
+
+  // Which row Enter acts on by default: a phrase with a date or time reads as
+  // an event to create; anything else is a search, so the first hit wins when
+  // there is one. Arrow keys still reach every row.
+  useEffect(() => {
+    const looksLikeEvent = parseEventText(query.trim()).start !== null
+    setFocusedIndex(results.length > 0 && !looksLikeEvent ? 1 : 0)
+  }, [query, results])
 
   const close = () => {
     setQuery("")
@@ -84,6 +103,16 @@ export function SearchBar({
     void navigateToDate(new Date(event.dateInfo.startMs))
     setActiveEventKey(eventKey(event))
     close()
+  }
+
+  const handleCreate = () => {
+    const phrase = query
+    close()
+    if (!canCreate) {
+      promptToConnect()
+      return
+    }
+    openDraftFromText(phrase)
   }
 
   // Close search on Escape
@@ -169,7 +198,10 @@ export function SearchBar({
             setFocusedIndex={setFocusedIndex}
             setActiveEvent={setActiveEvent}
             onSelectEvent={handleSelectEvent}
+            onCreate={handleCreate}
             className={className}
+            widthClassName={widthClassName}
+            shortcutClassName={shortcutClassName}
             showShortcut={showShortcut}
           />
         </PopoverAnchor>
@@ -181,6 +213,7 @@ export function SearchBar({
           isLoading={isLoading}
           activeEvent={activeEvent}
           onSelectEvent={handleSelectEvent}
+          onCreate={handleCreate}
           focusedIndex={focusedIndex}
           setFocusedIndex={setFocusedIndex}
           itemRefs={itemRefs}

@@ -23,6 +23,7 @@ import { useMiddleClickPan } from "@/hooks/useMiddleClickPan"
 import { useNowPulse } from "@/hooks/useNowPulse"
 import { useWeather } from "@/hooks/useWeather"
 import { eventKey, withDates, type CalendarEvent } from "@/lib/cal-events"
+import { getCalendarColor, solsticeCalendarColor } from "@/lib/calendar-styles"
 import { setDraftAnchor } from "@/lib/draft-anchor"
 import {
   addDays,
@@ -66,7 +67,7 @@ const MIN_HOUR_HEIGHT = 40
 const MAX_HOUR_HEIGHT = 96
 const TARGET_VISIBLE_HOURS = 12
 export const GUTTER_WIDTH = 48
-const DAY_WIDTH_MIN = 100
+const DAY_WIDTH_MIN = 120
 
 function computeHourHeight(viewportHeight: number): number {
   const h = Math.round(viewportHeight / TARGET_VISIBLE_HOURS)
@@ -140,6 +141,7 @@ export function WeekTimeGrid({
     setDraftPopoverOpen,
     setIsDrafting,
     requestCloseDraft,
+    defaultCalendarId,
   } = useEventDraft()
   const { canCreate, promptToConnect } = useCreateEventGate()
   const { requestSave } = useRecurrenceEdit()
@@ -583,9 +585,9 @@ export function WeekTimeGrid({
       description: null,
       start,
       end,
-      // Unassigned on purpose: the slot renders gray and the composer prompts
-      // the user to pick a calendar before it can be created.
-      calendarId: null,
+      // The default calendar (Settings, else the primary): the form opens
+      // straight away and the calendar can still be changed there.
+      calendarId: defaultCalendarId,
       location: null,
       recurrence: null,
       attendees: [],
@@ -754,13 +756,15 @@ export function WeekTimeGrid({
   const dayGridCols = `${leftGutterWidth}px repeat(${N}, ${dayWidth}px) ${rightGutterWidth}px`
 
   return (
-    <div ref={scrollContainerRef} className="h-full w-full min-w-0 overflow-auto">
+    // `isolate`: the grid's own z-ladder (tiles ≤40, now-line 41–42, gutters 45,
+    // header 60) stays inside this box and never rises above sheets or dialogs.
+    <div ref={scrollContainerRef} className="isolate h-full w-full min-w-0 overflow-auto">
       <PanCursor active={panning} />
       <div style={{ width: totalContentWidth, minHeight: "100%" }}>
         {/* Zone 1+2: Day headers + all-day bars share one grid so column tracks
             line up exactly with the time grid below. */}
         <div
-          className="group sticky top-0 z-20 bg-surface-grid grid"
+          className="group sticky top-0 z-[60] bg-surface-grid grid"
           style={{
             gridTemplateColumns: dayGridCols,
             // When expanded, an extra row holds the per-column "Show less".
@@ -826,11 +830,7 @@ export function WeekTimeGrid({
                   <div
                     className={cn(
                       "border-r border-b border-divider",
-                      day.isToday
-                        ? "bg-surface-today"
-                        : day.dateKey === activeDateKey
-                          ? "bg-secondary-hover"
-                          : day.isWeekend && "bg-weekend",
+                      day.isWeekend && "bg-weekend",
                     )}
                     style={{ gridColumn: i + 2, gridRow: "2 / -1" }}
                     onContextMenu={(e) => {
@@ -906,7 +906,7 @@ export function WeekTimeGrid({
           className="grid relative"
           style={{ gridTemplateColumns: dayGridCols, height: gridHeight }}
         >
-          <div className="sticky left-0 z-10 bg-surface-grid border-r border-divider flex">
+          <div className="sticky left-0 z-[45] bg-surface-grid border-r border-divider flex">
             <TimeGutter
               timeFormat={timeFormat}
               tzid={leftZone}
@@ -926,23 +926,13 @@ export function WeekTimeGrid({
               <div
                 className={cn(
                   "relative border-r border-divider cursor-default",
-                  // Today gets a tint of the accent (today) color so it's
-                  // distinct from the neutral weekend / selected-day shading.
-                  day.isToday
-                    ? "bg-surface-today"
-                    : day.dateKey === activeDateKey
-                      ? "bg-secondary-hover"
-                      : day.isWeekend && "bg-weekend",
+                  // No fill for the selected day: its header carries a red top
+                  // line and a red date instead (see the day header).
+                  day.isWeekend && "bg-weekend",
                 )}
                 style={
                   {
-                    "--day-bg": day.isToday
-                      ? "var(--surface-today)"
-                      : day.dateKey === activeDateKey
-                        ? "var(--secondary-hover)"
-                        : day.isWeekend
-                          ? "var(--weekend)"
-                          : "var(--background)",
+                    "--day-bg": day.isWeekend ? "var(--weekend)" : "var(--background)",
                     // Solid hour lines, plus a lighter line at each half hour.
                     backgroundImage: [
                       `repeating-linear-gradient(to bottom, transparent 0, transparent ${hourHeight - 1}px, var(--divider) ${hourHeight - 1}px, var(--divider) ${hourHeight}px)`,
@@ -967,6 +957,10 @@ export function WeekTimeGrid({
                     startMin={dragCreate.startMin}
                     endMin={dragCreate.endMin}
                     timeFormat={timeFormat}
+                    hourHeight={hourHeight}
+                    color={solsticeCalendarColor(
+                      getCalendarColor(calendars.find((c) => c.slug === defaultCalendarId)),
+                    )}
                   />
                 )}
                 {day.isToday && <NowDot hourHeight={hourHeight} />}
@@ -1011,7 +1005,7 @@ export function WeekTimeGrid({
           {/* Right gutter: extra-zone hour labels, sticky to the right edge. */}
           {rightZones.length > 0 && (
             <div
-              className="sticky right-0 z-10 bg-surface-grid border-l border-divider flex"
+              className="sticky right-0 z-[45] bg-surface-grid border-l border-divider flex"
               style={{ gridColumn: N + 2 }}
             >
               {rightZones.map((tz) => (
@@ -1048,29 +1042,47 @@ function DragCreatePreview({
   startMin,
   endMin,
   timeFormat,
+  hourHeight,
+  color,
 }: {
   startMin: number
   endMin: number
   timeFormat: TimeFormat
+  hourHeight: number
+  /** The default calendar's color: the preview looks like the event to be. */
+  color: string
 }) {
   const top = (startMin / DAY_MINUTES) * 100
   const height = ((endMin - startMin) / DAY_MINUTES) * 100
+  const mins = endMin - startMin
   const label =
     `${formatWallclockTime(Math.floor(startMin / 60), startMin % 60, timeFormat)} – ` +
     `${formatWallclockTime(Math.floor(endMin / 60) % 24, endMin % 60, timeFormat)}`
+  const duration =
+    mins < 60
+      ? `${mins} min`
+      : mins % 60 === 0
+        ? `${mins / 60} h`
+        : `${Math.floor(mins / 60)} h ${mins % 60} min`
+  const px = (mins / 60) * hourHeight
   return (
     <div
-      className="absolute left-0.5 right-1 z-30 rounded-[4px] px-1.5 py-1 overflow-hidden pointer-events-none border border-dashed text-foreground"
+      className="absolute left-0.5 right-1 z-30 flex flex-col overflow-hidden rounded-[7px] px-2 py-1 pointer-events-none"
       style={{
         top: `${top}%`,
         height: `${height}%`,
-        borderColor: "color-mix(in srgb, var(--primary) 55%, transparent)",
-        backgroundColor: "color-mix(in srgb, var(--primary) 10%, transparent)",
+        backgroundColor: `color-mix(in srgb, ${color} 22%, var(--background))`,
+        boxShadow: `inset 0 0 0 1.5px ${color}, 0 6px 18px rgb(0 0 0 / 0.12)`,
+        color: `color-mix(in srgb, ${color} 55%, var(--foreground))`,
       }}
     >
-      <span className="text-[11px] font-medium leading-tight numerical">{label}</span>
-      {/* Resize grip at the bottom edge (the drag itself already resizes). */}
-      <span className="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-6 h-[3px] rounded-full bg-primary/50" />
+      {px >= 34 && <span className="text-xs font-semibold leading-4 truncate">New event</span>}
+      <span className="text-[11px] font-medium leading-4 numerical opacity-80 truncate">
+        {label}
+      </span>
+      {px >= 56 && (
+        <span className="text-[11px] leading-4 numerical opacity-60 truncate">{duration}</span>
+      )}
     </div>
   )
 }
@@ -1116,7 +1128,8 @@ function NowLine({
       {/* The 1px rule lives in the same layer/box as the day columns (the
           gutters and rails are excluded via left/right), pixel-positioned in
           the hour-rule coordinate system. z-[41]: above the whole tile cascade (capped at 40), below
-          the sticky gutters so its ends never draw over the rails. The dot is
+          the sticky gutters (z-45) so, when the days scroll sideways, the
+          line passes under the time column instead of crossing it. The dot is
           NOT here — it's a child of today's column (see NowDot). */}
       <div
         className="absolute z-[41] pointer-events-none border-t"
@@ -1130,10 +1143,10 @@ function NowLine({
       />
 
       {/* Live time labels in the gutters (sticky, above the gutter surface at
-          z-10 but below the sticky header band at z-20, so they slide under
+          z-45 but below the sticky header band at z-60, so they slide under
           the all-day section instead of drawing over it). */}
       <div
-        className="absolute inset-x-0 z-[11] flex items-center pointer-events-none"
+        className="absolute inset-x-0 z-[46] flex items-center pointer-events-none"
         style={{ top: lineTop, height: 1 }}
       >
         <span
@@ -1198,7 +1211,7 @@ function NowDot({ hourHeight }: { hourHeight: number }) {
         [0, 650, 1300].map((delay) => (
           <span
             key={`${pulse}-${delay}`}
-            className="absolute z-[41] pointer-events-none"
+            className="absolute z-[47] pointer-events-none"
             style={{
               ...box,
               backgroundColor: NOW_LINE_COLOR,
@@ -1207,11 +1220,12 @@ function NowDot({ hourHeight }: { hourHeight: number }) {
             }}
           />
         ))}
-      {/* One above the 1px rule (41): above every tile, but below the sticky
-          gutters (z-10) and the header/all-day band (z-20) so the dot hides
-          when the current time scrolls under them. */}
+      {/* Above the 1px rule (41) and the sticky gutters (45), so the disc
+          bleeds over the time column's edge while the line stays under it;
+          below the header/all-day band (60), so it hides when the current
+          time scrolls under the header. */}
       <span
-        className="absolute z-[42] pointer-events-none"
+        className="absolute z-[47] pointer-events-none"
         style={{ ...box, backgroundColor: NOW_LINE_COLOR }}
       />
     </>
@@ -1311,23 +1325,37 @@ const DayHeaders = ({
         key={day.dateKey}
         className={cn(
           "flex items-start justify-between border-r border-divider px-2 pt-1.5 pb-1 cursor-default numerical",
-          day.isToday
-            ? "bg-surface-today"
-            : day.dateKey === activeDateKey
-              ? "bg-secondary-hover"
-              : day.isWeekend && "bg-weekend",
+          day.isWeekend && "bg-weekend",
+          // The selected day: a thin ink line across the top of its column (red is
+          // kept for today and the now line).
+          day.dateKey === activeDateKey && "shadow-[inset_0_2px_0_var(--foreground)]",
         )}
         style={{ gridRow: 1 }}
         onClick={() => onDayClick(day.date)}
       >
         <div className="flex flex-col">
-          <span className="text-[10px] tracking-[0.08em] uppercase text-muted-foreground leading-4">
-            {format(day.date, "EEE")}
-          </span>
           <span
             className={cn(
-              "text-[22px] leading-6 tracking-[-0.02em]",
-              day.isToday ? "text-today font-semibold" : "font-medium",
+              "text-[11px] font-semibold tracking-[0.06em] uppercase leading-4",
+              day.isToday
+                ? "text-today"
+                : day.dateKey === activeDateKey
+                  ? "text-foreground"
+                  : "text-muted-foreground",
+            )}
+          >
+            {format(day.date, "EEE")}
+          </span>
+          {/* Today's number sits in a filled clay square (same 24px line, so
+              the header keeps its height). */}
+          <span
+            className={cn(
+              "leading-6 tracking-[-0.02em] self-start",
+              day.isToday
+                ? "text-[19px] font-semibold bg-today text-white rounded-[7px] min-w-[30px] px-1 text-center -ml-px"
+                : day.dateKey === activeDateKey
+                  ? "text-[22px] font-bold text-foreground"
+                  : "text-[22px] font-medium",
               dimmed && "opacity-50",
             )}
           >
