@@ -23,11 +23,23 @@ export function InvitesBadge({ persistent = false }: { persistent?: boolean }) {
 
   useEffect(() => {
     const slugs = calendars.filter((c) => c.provider !== null).map((c) => c.slug)
-    if (slugs.length === 0) return
+    // No provider calendars left (account removed): nothing can be pending, so
+    // clear the list and with it the tray dot.
+    if (slugs.length === 0) {
+      setInvites([])
+      return
+    }
 
+    // A newer calendar list supersedes this request: ignore its late reply.
+    let stale = false
     listInvitesActiveSource(slugs)
-      .then((events) => setInvites(events.map(rpcToCalendarEvent)))
+      .then((events) => {
+        if (!stale) setInvites(events.map(rpcToCalendarEvent))
+      })
       .catch(console.error)
+    return () => {
+      stale = true
+    }
   }, [calendars])
 
   // Mirror pending invitations onto the system-tray icon (shows a dot).

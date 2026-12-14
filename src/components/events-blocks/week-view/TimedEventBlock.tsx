@@ -1,4 +1,4 @@
-import { type CSSProperties, memo, useRef, useState } from "react"
+import { type CSSProperties, memo, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 
 import { EventContextMenu } from "@/components/EventContextMenu"
@@ -88,6 +88,16 @@ function WeekTimedEventImpl({
   )
   const dragRef = useRef<{ start: number; end: number; days: number; moved: boolean } | null>(null)
   const justDraggedRef = useRef(false)
+  // Detaches the window listeners of an in-flight drag. A reload can unmount
+  // the block mid-drag; without this the listeners (and the body's
+  // user-select: none) would outlive it.
+  const dragCleanupRef = useRef<(() => void) | null>(null)
+  useEffect(
+    () => () => {
+      dragCleanupRef.current?.()
+    },
+    [],
+  )
 
   const baseStartMin = Math.round((layout.top / 100) * DAY_MIN)
   const baseEndMin = baseStartMin + layout.durationMinutes
@@ -128,10 +138,15 @@ function WeekTimedEventImpl({
       setDragDelta({ start: st.start, end: st.end, days: st.days })
     }
 
-    const onUp = () => {
+    const detach = () => {
       window.removeEventListener("mousemove", onMove)
       window.removeEventListener("mouseup", onUp)
       document.body.style.userSelect = ""
+      dragCleanupRef.current = null
+    }
+
+    const onUp = () => {
+      detach()
       const st = dragRef.current
       dragRef.current = null
       setDragDelta(null)
@@ -141,6 +156,8 @@ function WeekTimedEventImpl({
       }
     }
 
+    dragCleanupRef.current?.()
+    dragCleanupRef.current = detach
     document.body.style.userSelect = "none"
     window.addEventListener("mousemove", onMove)
     window.addEventListener("mouseup", onUp)
@@ -164,7 +181,10 @@ function WeekTimedEventImpl({
     const onUp = () => {
       window.removeEventListener("mousemove", onMove)
       window.removeEventListener("mouseup", onUp)
+      dragCleanupRef.current = null
     }
+    dragCleanupRef.current?.()
+    dragCleanupRef.current = onUp
     window.addEventListener("mousemove", onMove)
     window.addEventListener("mouseup", onUp)
   }

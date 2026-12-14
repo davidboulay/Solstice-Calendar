@@ -8,8 +8,10 @@ import { ConferenceInput } from "@/components/event-parts/inputs/ConferenceInput
 import { ConferenceLink } from "@/components/event-parts/inputs/ConferenceLink"
 import { DateTimeSelect, type DateTimeRange } from "@/components/event-parts/inputs/DateTimeSelect"
 import { LocationInput } from "@/components/event-parts/inputs/LocationInput"
+import { NotesInput } from "@/components/event-parts/inputs/NotesInput"
 import { ReminderSelect } from "@/components/event-parts/inputs/ReminderSelect"
 import { RepeatSelect } from "@/components/event-parts/inputs/RepeatSelect"
+import { RsvpFooter } from "@/components/event-parts/inputs/RsvpFooter"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 
@@ -27,9 +29,6 @@ import { ClockIcon } from "@/icons/clock"
 import { CloseIcon } from "@/icons/close"
 import { RoomIcon } from "@/icons/room"
 import { UserQuestionIcon } from "@/icons/user-question"
-
-import { NotesInput } from "./inputs/NotesInput"
-import { RsvpFooter } from "./inputs/RsvpFooter"
 
 // Full-bleed, subtle section separator (matches the clean sectioning in the
 // Fantastical reference — a hairline rather than a heavy rule).

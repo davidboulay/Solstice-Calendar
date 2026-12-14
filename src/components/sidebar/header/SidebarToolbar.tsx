@@ -1,3 +1,4 @@
+import { ComposeEventButton } from "@/components/sidebar/header/compose-event/ComposeEventButton"
 import { InvitesBadge } from "@/components/toolbar/InvitesBadge"
 import { SettingsButton } from "@/components/toolbar/SettingsButton"
 import { SyncStatus } from "@/components/toolbar/SyncStatus"
@@ -9,8 +10,6 @@ import { useEventDraft } from "@/contexts/EventDraftContext"
 import { useBreakpoint } from "@/hooks/useBreakpoint"
 import { useFullscreen } from "@/hooks/useFullscreen"
 import { cn, isMacOS } from "@/lib/utils"
-
-import { ComposeEventButton } from "./compose-event/ComposeEventButton"
 
 export function SidebarToolbar() {
   const isMd = useBreakpoint("md")

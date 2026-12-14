@@ -2,6 +2,7 @@ import { format } from "date-fns"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
 
+import { RsvpFooter } from "@/components/event-parts/inputs/RsvpFooter"
 import { Button } from "@/components/ui/button"
 
 import { rpc } from "@/rpc"
@@ -39,7 +40,6 @@ import { UserIcon } from "@/icons/user"
 import { VideoIcon } from "@/icons/video"
 
 import { EventDescription } from "./EventDescription"
-import { RsvpFooter } from "./inputs/RsvpFooter"
 
 /**
  * The composed read view of an event (design handoff §5): an action row, an

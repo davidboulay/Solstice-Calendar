@@ -1,6 +1,8 @@
 import { Temporal } from "@js-temporal/polyfill"
 import { describe, expect, it } from "vitest"
 
+import { fromRpcEventTime, toRpcEventTime } from "@/lib/event-time/rpc"
+
 import {
   addDays,
   addMinutes,
@@ -21,7 +23,6 @@ import {
   withWallclockTime,
   type EventTime,
 } from "./event-time"
-import { fromRpcEventTime, toRpcEventTime } from "./event-time/rpc"
 
 const date = (s: string): EventTime => fromRpcEventTime({ kind: "date", date: s })
 const utc = (s: string): EventTime => fromRpcEventTime({ kind: "datetime_utc", instant: s })

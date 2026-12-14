@@ -66,14 +66,24 @@ export function PopoverEditEvent() {
           } else {
             // Swallow the click so it doesn't reach underlying elements
             // (e.g. day cells in the month view that would trigger navigation).
-            window.addEventListener(
-              "click",
-              (ev) => {
-                ev.stopPropagation()
-                ev.preventDefault()
-              },
-              { capture: true, once: true },
-            )
+            // Scoped to this one gesture: a right-click or drag produces no
+            // click, and the swallower must not linger to eat a later one.
+            // The click (if any) follows pointerup in the same gesture, so drop
+            // the swallower a tick after the pointer is released.
+            const swallow = (ev: MouseEvent) => {
+              ev.stopPropagation()
+              ev.preventDefault()
+              cleanup()
+            }
+            const release = () => setTimeout(cleanup, 0)
+            const cleanup = () => {
+              window.removeEventListener("click", swallow, { capture: true })
+              window.removeEventListener("pointerup", release, { capture: true })
+              window.removeEventListener("pointercancel", release, { capture: true })
+            }
+            window.addEventListener("click", swallow, { capture: true })
+            window.addEventListener("pointerup", release, { capture: true })
+            window.addEventListener("pointercancel", release, { capture: true })
           }
         }}
         onFocusOutside={(e) => {

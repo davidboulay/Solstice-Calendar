@@ -18,6 +18,7 @@ import { useCalendars } from "@/contexts/CalendarStateContext"
 import { useSettings } from "@/contexts/SettingsContext"
 
 import { syncActiveSource } from "@/lib/cal-source"
+import { createSerialRunner } from "@/lib/serial-runner"
 
 interface SyncContextType {
   requestSync: () => Promise<void>
@@ -47,7 +48,6 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const [isSyncing, setIsSyncing] = useState(false)
   const [syncError, setSyncError] = useState<string | null>(null)
   const [pendingMassDelete, setPendingMassDelete] = useState<EngineSyncBlocked[] | null>(null)
-  const isSyncingRef = useRef(false)
   // Timestamp of the last sweep, to throttle focus-triggered syncs.
   const lastFullSyncRef = useRef(0)
   const autoSyncEnabledRef = useRef(autoSyncEnabled)
@@ -67,23 +67,25 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     [calendars],
   )
 
-  const runSync = useCallback(async (allowMassDelete: string[] = []) => {
-    if (isSyncingRef.current) return
-    isSyncingRef.current = true
-    lastFullSyncRef.current = Date.now()
-    setIsSyncing(true)
-    setSyncError(null)
-    try {
-      const blocked = await syncActiveSource(allowMassDelete)
-      setPendingMassDelete(blocked.length > 0 ? blocked : null)
-      await emit(CALENDAR_DATA_CHANGED, null)
-    } catch (e) {
-      setSyncError(e instanceof Error ? e.message : String(e))
-    } finally {
-      isSyncingRef.current = false
-      setIsSyncing(false)
-    }
-  }, [])
+  // One sync at a time. A request made mid-sync (a confirmed mass delete, a
+  // post-edit refresh) is queued and run right after, rather than dropped;
+  // its promise resolves once that queued sync has actually run.
+  const [runSync] = useState(() =>
+    createSerialRunner(async (allowMassDelete) => {
+      lastFullSyncRef.current = Date.now()
+      setIsSyncing(true)
+      setSyncError(null)
+      try {
+        const blocked = await syncActiveSource(allowMassDelete)
+        setPendingMassDelete(blocked.length > 0 ? blocked : null)
+        await emit(CALENDAR_DATA_CHANGED, null)
+      } catch (e) {
+        setSyncError(e instanceof Error ? e.message : String(e))
+      } finally {
+        setIsSyncing(false)
+      }
+    }),
+  )
 
   const requestSync = useCallback(() => runSync(), [runSync])
   const syncNow = useCallback(() => runSync(), [runSync])

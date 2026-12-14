@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from "react"
 
+import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 import { useSync } from "@/contexts/SyncContext"
@@ -10,8 +11,6 @@ import { cn } from "@/lib/utils"
 import { CloudOffIcon } from "@/icons/cloud-off"
 import { CloudWarningIcon } from "@/icons/cloud-warning"
 import { SyncIcon as RefreshIcon } from "@/icons/sync"
-
-import { Button } from "../ui/button"
 
 export const SyncStatus = () => {
   const { isSyncing, syncError, syncNow } = useSync()

@@ -1,8 +1,8 @@
-import { CalendarList } from "./calendars/CalendarList"
-import { SidebarHeader } from "./header/SidebarHeader"
-import { Minical } from "./minical/Minical"
-import { PeopleOverlaySection } from "./people/PeopleOverlaySection"
-import { TimezoneClock } from "./timezones/TimezoneClock"
+import { CalendarList } from "@/components/sidebar/calendars/CalendarList"
+import { SidebarHeader } from "@/components/sidebar/header/SidebarHeader"
+import { Minical } from "@/components/sidebar/minical/Minical"
+import { PeopleOverlaySection } from "@/components/sidebar/people/PeopleOverlaySection"
+import { TimezoneClock } from "@/components/sidebar/timezones/TimezoneClock"
 
 export function Sidebar() {
   return (

@@ -11,6 +11,7 @@ import { useOnClickOutside } from "@/hooks/useOnClickOutside"
 import { eventKey, rpcToCalendarEvent, type CalendarEvent } from "@/lib/cal-events"
 import { searchEventsActiveSource } from "@/lib/cal-source"
 import { getCalendarColor } from "@/lib/calendar-styles"
+import { reportFrontendError } from "@/lib/report-error"
 
 import { EventPopover } from "./EventPopover"
 import { SearchInput } from "./SearchInput"
@@ -110,21 +111,35 @@ export function SearchBar({
     return () => document.removeEventListener("keydown", handleKeyDown)
   }, [query, activeEvent, onClose])
 
-  // Debounced search (min 2 chars)
+  // Debounced search (min 2 chars). Each search takes a request id so a slow
+  // reply for an older query can't overwrite the results of a newer one.
+  const searchRequestRef = useRef(0)
+  const calendarSlugKey = calendarSlugs.join("|")
   useDebouncedEffect(
     () => {
+      const requestId = ++searchRequestRef.current
       if (query.length < 2) {
         setResults([])
+        setIsLoading(false)
         return
       }
 
       setIsLoading(true)
-      void searchEventsActiveSource(calendarSlugs, query).then((found) => {
-        setResults(found.map(rpcToCalendarEvent))
-        setIsLoading(false)
-      })
+      searchEventsActiveSource(calendarSlugs, query)
+        .then((found) => {
+          if (requestId !== searchRequestRef.current) return
+          setResults(found.map(rpcToCalendarEvent))
+        })
+        .catch((e: unknown) => {
+          if (requestId !== searchRequestRef.current) return
+          reportFrontendError("searching events", e)
+          setResults([])
+        })
+        .finally(() => {
+          if (requestId === searchRequestRef.current) setIsLoading(false)
+        })
     },
-    [query],
+    [query, calendarSlugKey],
     300,
   )
 

@@ -30,8 +30,14 @@ export function useWeather(): WeatherData {
 
     let cancelled = false
     const load = async () => {
-      const { days, location } = await getForecast(effectiveLocation, weatherUnit)
-      if (!cancelled) setData({ forecast: new Map(days.map((d) => [d.dateKey, d])), location })
+      try {
+        const { days, location } = await getForecast(effectiveLocation, weatherUnit)
+        if (!cancelled) setData({ forecast: new Map(days.map((d) => [d.dateKey, d])), location })
+      } catch (e) {
+        // Offline or the weather service is down: keep whatever forecast we
+        // have and try again on the next hourly tick. Not worth an error report.
+        console.debug("weather fetch failed:", e)
+      }
     }
 
     // Reload hourly: re-detects the location in auto mode, so the forecast

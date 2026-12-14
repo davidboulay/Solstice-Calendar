@@ -25,6 +25,7 @@ import { useLocalStorage } from "@/hooks/useLocalStorage"
 import type { Calendar } from "@/lib/cal-source"
 import { loadCalendars } from "@/lib/cal-source"
 import { logger } from "@/lib/logger"
+import { reportFrontendError } from "@/lib/report-error"
 
 // --- Calendars context (changes rarely) ---
 
@@ -426,17 +427,23 @@ export function CalendarStateProvider({
   const scrollToDateRef = useRef<((date: Date, behavior?: ScrollBehavior) => void) | null>(null)
   const scrollToNowRef = useRef<(() => void) | null>(null)
   const [nowLineVisible, setNowLineVisible] = useState(false)
-  const loadEventsForDateRef = useRef<((date: Date) => Promise<void>) | null>(null)
   const isNavigatingRef = useRef(true)
   const navigationTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
+  // Loads can overlap (CALENDAR_DATA_CHANGED often fires several times in a
+  // row) and resolve out of order: only the latest request may apply its list.
+  const calendarLoadIdRef = useRef(0)
   const loadCalendarsFromStore = async () => {
+    const loadId = ++calendarLoadIdRef.current
     try {
       const result = await loadCalendars()
+      if (loadId !== calendarLoadIdRef.current) return
       logger.debug("Calendars loaded from store:", result.length)
       setBaseCalendars(result)
+    } catch (e) {
+      if (loadId === calendarLoadIdRef.current) reportFrontendError("loading calendars", e)
     } finally {
-      setIsLoadingCalendars(false)
+      if (loadId === calendarLoadIdRef.current) setIsLoadingCalendars(false)
     }
   }
 
@@ -511,11 +518,6 @@ export function CalendarStateProvider({
     const behavior: ScrollBehavior = isRapid ? "instant" : "smooth"
 
     isNavigatingRef.current = true
-
-    // Load events for the target date first (this handles distant date navigation)
-    if (loadEventsForDateRef.current) {
-      await loadEventsForDateRef.current(date)
-    }
 
     // Use requestAnimationFrame to ensure DOM has updated before scrolling
     requestAnimationFrame(() => {

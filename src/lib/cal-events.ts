@@ -12,17 +12,19 @@
 import type { CalendarEvent as RpcCalendarEvent, RpcRecurrence } from "@/rpc/bindings"
 
 import { DEMO_MODE, demoEventTitle } from "@/lib/demo"
+import { fromRpcEventTime, toRpcEventTime } from "@/lib/event-time/rpc"
 
 import { computeEventDateInfo, type EventDateInfo, type EventTime } from "./event-time"
-import { fromRpcEventTime, toRpcEventTime } from "./event-time/rpc"
 
 export interface Recurrence {
   rrule: string
   exdates: EventTime[]
 }
 
-export interface CalendarEvent
-  extends Omit<RpcCalendarEvent, "start" | "end" | "recurrence" | "master_recurrence"> {
+export interface CalendarEvent extends Omit<
+  RpcCalendarEvent,
+  "start" | "end" | "recurrence" | "master_recurrence"
+> {
   start: EventTime
   end: EventTime
   dateInfo: EventDateInfo

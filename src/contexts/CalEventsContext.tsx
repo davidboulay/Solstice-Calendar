@@ -8,7 +8,7 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -20,6 +20,7 @@ import { useCalendarNavigation, useCalendars } from "@/contexts/CalendarStateCon
 
 import { eventKey, type CalendarEvent } from "@/lib/cal-events"
 import { getCalendarEventsForRange, getStartRangeForDate } from "@/lib/cal-events-range"
+import { reportFrontendError } from "@/lib/report-error"
 import { DateRange } from "@/lib/types"
 
 // Cheap identity check used to skip no-op state updates after a reload. The
@@ -127,10 +128,20 @@ export function CalEventsProvider({
     setCalendarEvents((prev) => prev.filter((e) => e.id !== id))
   }, [])
 
+  // The reload loop reads these on every pass, so a calendar hidden (or the
+  // date moved) mid-reload is honoured by the next iteration instead of being
+  // refetched with the values captured when the reload started.
+  const visibleCalendarIdsRef = useRef(visibleCalendarIds)
+  const activeDateRef = useRef(activeDate)
+  useLayoutEffect(() => {
+    visibleCalendarIdsRef.current = visibleCalendarIds
+    activeDateRef.current = activeDate
+  })
+
   const isReloadingRef = useRef(false)
   const reloadPendingRef = useRef(false)
-  const reloadEvents = useEffectEvent(async () => {
-    if (!visibleCalendarIds.length || !activeDate) return
+  const reloadEvents = useCallback(async () => {
+    if (!visibleCalendarIdsRef.current.length || !activeDateRef.current) return
 
     if (isReloadingRef.current) {
       reloadPendingRef.current = true
@@ -141,10 +152,17 @@ export function CalEventsProvider({
     try {
       while (true) {
         reloadPendingRef.current = false
-        const range = currentDateRangeRef.current ?? getStartRangeForDate(activeDate)
+        const calendarIds = visibleCalendarIdsRef.current
+        const date = activeDateRef.current
+        if (!calendarIds.length || !date) break
+        const range = currentDateRangeRef.current ?? getStartRangeForDate(date)
         currentDateRangeRef.current = range
 
-        const events = await getCalendarEventsForRange(visibleCalendarIds, range.start, range.end)
+        const events = await getCalendarEventsForRange(calendarIds, range.start, range.end)
+
+        // The visible set changed during the await (a calendar was hidden or
+        // shown): these events are for the old set, so fetch again.
+        if (visibleCalendarIdsRef.current.join("|") !== calendarIds.join("|")) continue
 
         // If the range was extended during the await, our fetched events are a stale subset.
         // Don't apply them — refetch with the latest range instead.
@@ -177,7 +195,7 @@ export function CalEventsProvider({
     } finally {
       isReloadingRef.current = false
     }
-  })
+  }, [])
 
   const visibleCalendarKey = visibleCalendarIds.join("|")
   useEffect(() => {
@@ -186,23 +204,23 @@ export function CalEventsProvider({
       return
     }
     if (visibleCalendarKey) {
-      reloadEvents().then(() => setIsInitialLoading(false))
+      reloadEvents()
+        .catch((e: unknown) => reportFrontendError("loading events", e))
+        .finally(() => setIsInitialLoading(false))
     } else if (!isLoadingCalendars) {
       setCalendarEvents([])
       setIsInitialLoading(false)
     }
-  }, [visibleCalendarKey, isLoadingCalendars])
+  }, [visibleCalendarKey, isLoadingCalendars, reloadEvents])
 
   useEffect(() => {
     const unlisten = listen(CALENDAR_DATA_CHANGED, () => {
-      void reloadEvents()
+      reloadEvents().catch((e: unknown) => reportFrontendError("reloading events", e))
     })
     return () => {
       unlisten.then((fn) => fn())
     }
-  }, [])
-
-  const reloadEventsStable = useCallback(() => reloadEvents(), [])
+  }, [reloadEvents])
 
   const value = useMemo<CalEventsContextType>(
     () => ({
@@ -213,7 +231,7 @@ export function CalEventsProvider({
       setActiveEventKey,
       toggleActiveEventKey,
       isInitialLoading,
-      reloadEvents: reloadEventsStable,
+      reloadEvents,
       addOptimisticEvent,
       resolveOptimisticEvent,
     }),
@@ -222,7 +240,7 @@ export function CalEventsProvider({
       activeEvent,
       toggleActiveEventKey,
       isInitialLoading,
-      reloadEventsStable,
+      reloadEvents,
       addOptimisticEvent,
       resolveOptimisticEvent,
     ],
