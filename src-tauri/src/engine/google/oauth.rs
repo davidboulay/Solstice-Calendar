@@ -94,7 +94,7 @@ where
 }
 
 async fn fetch_email(access_token: &str) -> Result<String> {
-    let res = reqwest::Client::new()
+    let res = crate::http::client()
         .get(USERINFO_URL)
         .bearer_auth(access_token)
         .send()

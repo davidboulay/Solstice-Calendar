@@ -30,7 +30,7 @@ impl GraphClient {
     pub fn new(access_token: impl Into<String>) -> Self {
         Self {
             token: access_token.into(),
-            http: reqwest::Client::new(),
+            http: crate::http::client(),
         }
     }
 
@@ -120,7 +120,7 @@ impl GraphClient {
         // 404 = already gone; that's the state we wanted.
         if !status.is_success() && status.as_u16() != 404 {
             let b: Value = res.json().await.unwrap_or(Value::Null);
-            return Err(anyhow!("events.delete {status}: {b}"));
+            return Err(crate::engine::http_error(status, format!("events.delete {status}: {b}")));
         }
         Ok(())
     }
@@ -144,7 +144,7 @@ impl GraphClient {
         let status = res.status();
         if !status.is_success() {
             let b: Value = res.json().await.unwrap_or(Value::Null);
-            return Err(anyhow!("events.{action} {status}: {b}"));
+            return Err(crate::engine::http_error(status, format!("events.{action} {status}: {b}")));
         }
         Ok(())
     }
@@ -182,7 +182,7 @@ impl GraphClient {
         let status = res.status();
         let body: Value = res.json().await.unwrap_or(Value::Null);
         if !status.is_success() {
-            return Err(anyhow!("Graph GET {url} {status}: {body}"));
+            return Err(crate::engine::http_error(status, format!("Graph GET {url} {status}: {body}")));
         }
         Ok(body)
     }
@@ -196,7 +196,7 @@ impl GraphClient {
         let status = res.status();
         let body: Value = res.json().await.unwrap_or(Value::Null);
         if !status.is_success() {
-            return Err(anyhow!("Graph {what} {status}: {body}"));
+            return Err(crate::engine::http_error(status, format!("Graph {what} {status}: {body}")));
         }
         Ok(body)
     }

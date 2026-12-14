@@ -177,7 +177,7 @@ fn rounded_rect(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tiny_skia::Pat
 /// Convert tiny-skia's premultiplied RGBA to the straight RGBA Tauri expects.
 fn unpremultiply(premul: &[u8]) -> Vec<u8> {
     let mut out = vec![0u8; premul.len()];
-    for (i, px) in premul.chunks_exact(4).enumerate() {
+    for (i, px) in premul.as_chunks::<4>().0.iter().enumerate() {
         let a = px[3];
         let o = i * 4;
         if a == 0 {

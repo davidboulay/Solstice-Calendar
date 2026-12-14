@@ -139,7 +139,7 @@ pub async fn check() -> UpdateInfo {
 
 /// Resolve the latest release tag from the web redirect, no API call.
 async fn latest_tag_via_web() -> Result<String, String> {
-    let client = reqwest::Client::builder()
+    let client = crate::http::builder()
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| e.to_string())?;
@@ -195,7 +195,7 @@ fn build_info(tag: &str) -> UpdateInfo {
 /// Fallback: query the GitHub API (rate-limited to 60/hr/IP unauthenticated).
 async fn check_via_api() -> UpdateInfo {
     let api = format!("https://api.github.com/repos/{REPO}/releases/latest");
-    let res = reqwest::Client::new()
+    let res = crate::http::client()
         .get(&api)
         .header("Accept", "application/vnd.github+json")
         .header("User-Agent", format!("Solstice/{CURRENT}"))
@@ -306,6 +306,80 @@ pub fn relaunch_for_update() {
     }
 }
 
+/// Accept only an https `.deb` asset of our own GitHub release
+/// (`https://github.com/<REPO>/releases/download/<tag>/<name>.deb`). The URL
+/// arrives over RPC, so it is never trusted to point anywhere else before it
+/// is handed to `apt-get` as root.
+fn validate_deb_url(raw: &str) -> Result<url::Url, String> {
+    let bad = || "Refusing update: unexpected download URL".to_string();
+    let url = url::Url::parse(raw).map_err(|_| bad())?;
+    if url.scheme() != "https"
+        || url.host_str() != Some("github.com")
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(bad());
+    }
+    let segments: Vec<&str> = url.path_segments().map(|s| s.collect()).unwrap_or_default();
+    let (owner, repo) = REPO.split_once('/').ok_or_else(bad)?;
+    match segments.as_slice() {
+        [o, r, "releases", "download", tag, name]
+            if o.eq_ignore_ascii_case(owner)
+                && r.eq_ignore_ascii_case(repo)
+                && !tag.is_empty()
+                && *tag != ".."
+                && name.ends_with(".deb")
+                && name.len() > ".deb".len() =>
+        {
+            Ok(url)
+        }
+        _ => Err(bad()),
+    }
+}
+
+/// Create a uniquely named, owner-only directory under the temp dir.
+fn create_private_dir() -> std::io::Result<std::path::PathBuf> {
+    let base = std::env::temp_dir();
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let mut last_err = None;
+    for attempt in 0..16u32 {
+        let dir = base.join(format!(
+            "solstice-update-{}-{nanos:x}-{attempt}",
+            std::process::id()
+        ));
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        // `create` (not `create_all`) fails if the path exists, so a
+        // pre-planted directory or symlink is never reused.
+        match builder.create(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => last_err = Some(e),
+            Err(e) => return Err(e),
+        }
+    }
+    Err(last_err.unwrap_or_else(|| std::io::Error::other("no unique temp dir")))
+}
+
+fn write_new_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    f.write_all(bytes)?;
+    f.sync_all()
+}
+
 /// Download the release `.deb` and install it with apt via PolicyKit. `pkexec`
 /// shows the system password dialog. Returns Ok once apt exits 0.
 pub async fn download_and_install(deb_url: String) -> Result<(), String> {
@@ -317,8 +391,10 @@ pub async fn download_and_install(deb_url: String) -> Result<(), String> {
             .unwrap_or_else(|| "This install can't be updated in-app".to_string()));
     }
 
-    let bytes = reqwest::Client::new()
-        .get(&deb_url)
+    let deb_url = validate_deb_url(&deb_url)?;
+    let bytes = crate::http::download_client()
+        .map_err(|e| e.to_string())?
+        .get(deb_url.as_str())
         .header("User-Agent", format!("Solstice/{CURRENT}"))
         .send()
         .await
@@ -329,8 +405,15 @@ pub async fn download_and_install(deb_url: String) -> Result<(), String> {
         .await
         .map_err(|e| e.to_string())?;
 
-    let path = std::env::temp_dir().join("solstice-update.deb");
-    std::fs::write(&path, &bytes).map_err(|e| format!("Could not save update: {e}"))?;
+    // A fresh private directory (0700, created exclusively) rather than a
+    // predictable /tmp path another local user could pre-create or swap
+    // between the download and apt reading it as root.
+    let dir = create_private_dir().map_err(|e| format!("Could not save update: {e}"))?;
+    let path = dir.join("solstice-update.deb");
+    if let Err(e) = write_new_file(&path, &bytes) {
+        let _ = std::fs::remove_dir_all(&dir);
+        return Err(format!("Could not save update: {e}"));
+    }
     log::info!("update: downloaded {} bytes to {}", bytes.len(), path.display());
 
     let output = tokio::process::Command::new("pkexec")
@@ -340,16 +423,15 @@ pub async fn download_and_install(deb_url: String) -> Result<(), String> {
         .arg("--allow-downgrades")
         .arg(&path)
         .output()
-        .await
-        .map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                "pkexec (PolicyKit) is not available".to_string()
-            } else {
-                e.to_string()
-            }
-        })?;
-
-    let _ = std::fs::remove_file(&path);
+        .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    let output = output.map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            "pkexec (PolicyKit) is not available".to_string()
+        } else {
+            e.to_string()
+        }
+    })?;
 
     if output.status.success() {
         log::info!("update: installed successfully");
@@ -366,4 +448,55 @@ pub async fn download_and_install(deb_url: String) -> Result<(), String> {
         .last()
         .map(str::to_string)
         .unwrap_or_else(|| format!("apt-get exited with {:?}", output.status.code())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deb_url_accepts_our_release_assets() {
+        let ok = format!("https://github.com/{REPO}/releases/download/v1.5.2/Solstice_1.5.2_amd64.deb");
+        assert!(validate_deb_url(&ok).is_ok());
+        // The API may return the repo in another case.
+        let lower = format!(
+            "https://github.com/{}/releases/download/v1.5.2/Solstice_1.5.2_amd64.deb",
+            REPO.to_ascii_lowercase()
+        );
+        assert!(validate_deb_url(&lower).is_ok());
+    }
+
+    #[test]
+    fn deb_url_rejects_everything_else() {
+        for bad in [
+            format!("http://github.com/{REPO}/releases/download/v1/Solstice.deb"),
+            format!("https://evil.example/{REPO}/releases/download/v1/Solstice.deb"),
+            format!("https://github.com.evil.example/{REPO}/releases/download/v1/Solstice.deb"),
+            format!("https://user@github.com/{REPO}/releases/download/v1/Solstice.deb"),
+            "https://github.com/someone/else/releases/download/v1/Solstice.deb".to_string(),
+            format!("https://github.com/{REPO}/releases/download/v1/Solstice.sh"),
+            format!("https://github.com/{REPO}/releases/download/v1/x/Solstice.deb"),
+            format!("https://github.com/{REPO}/releases/download/v1/Solstice.deb?x=1"),
+            "file:///tmp/Solstice.deb".to_string(),
+            "not a url".to_string(),
+        ] {
+            assert!(validate_deb_url(&bad).is_err(), "accepted {bad}");
+        }
+    }
+
+    #[test]
+    fn private_dir_is_owner_only() {
+        let dir = create_private_dir().unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700);
+        }
+        let file = dir.join("x.deb");
+        write_new_file(&file, b"abc").unwrap();
+        // Never overwrites an existing file.
+        assert!(write_new_file(&file, b"def").is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

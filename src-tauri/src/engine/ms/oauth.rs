@@ -109,7 +109,7 @@ pub async fn refresh_tokens(refresh_token: &str) -> Result<Tokens> {
 }
 
 async fn token_request(form: &[(&str, &str)]) -> Result<Tokens> {
-    let res = reqwest::Client::new().post(TOKEN_URL).form(form).send().await?;
+    let res = crate::http::client().post(TOKEN_URL).form(form).send().await?;
     let status = res.status();
     let body: Value = res.json().await.unwrap_or(Value::Null);
     if !status.is_success() {
@@ -126,7 +126,7 @@ async fn token_request(form: &[(&str, &str)]) -> Result<Tokens> {
 }
 
 async fn fetch_identity(access_token: &str) -> Result<String> {
-    let res = reqwest::Client::new()
+    let res = crate::http::client()
         .get(format!("{GRAPH}/me"))
         .bearer_auth(access_token)
         .send()

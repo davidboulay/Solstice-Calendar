@@ -1,9 +1,9 @@
-//! Engine facade: the object the RPC layer will call once we cut over.
+//! Engine facade: the object the taurpc handlers (`routes/engine.rs`) call.
 //!
-//! Owns the local store and credential store, drives per-account Google sync
-//! (incremental with 410 full-resync fallback), and exposes the operations the
-//! UI needs. iCloud/CalDAV lands in Phase 2; the outbox drain and richer
-//! read/query surface fill in as cutover approaches.
+//! Owns the local SQLite store and the credential store, drives per-account
+//! sync (Google incremental with a 410 full-resync fallback and a periodic full
+//! walk; iCloud CalDAV by CTag; Outlook via MS Graph; local calendars in the
+//! store only), and exposes the read and write operations the UI needs.
 
 use std::path::Path;
 
@@ -35,7 +35,8 @@ const WINDOW_DAYS: i64 = 365;
 /// Pull-side mass-delete guard. A sync pass that would remove at least this
 /// many stored events AND more than half of the calendar's window is blocked
 /// until the user allows it — a transient empty/partial provider response must
-/// never silently wipe a calendar. Mirrors the legacy caldir threshold.
+/// never silently wipe a calendar. Held-back deletions are returned from
+/// `sync` so the UI can confirm and re-sync with an allow list.
 const MASS_DELETE_THRESHOLD: usize = 10;
 
 /// Re-run a FULL windowed Google walk this often. Incremental passes never
@@ -269,10 +270,10 @@ impl Engine {
     async fn access_token(&self, id: &AccountId) -> Result<String> {
         const MARGIN_MS: i64 = 60_000;
         let now = Utc::now().timestamp_millis();
-        if let Some((token, good_until)) = self.tokens.lock().ok().and_then(|c| c.get(id).cloned()) {
-            if good_until > now {
-                return Ok(token);
-            }
+        if let Some((token, good_until)) = self.tokens.lock().ok().and_then(|c| c.get(id).cloned())
+            && good_until > now
+        {
+            return Ok(token);
         }
 
         let refresh = self
@@ -534,7 +535,16 @@ impl Engine {
             if account.provider != Provider::Outlook {
                 continue;
             }
-            let client = GraphClient::new(self.ms_access_token(&account.id).await?);
+            // One account's expired/revoked token must not hide the others'
+            // results: skip it, like a failed search.
+            let token = match self.ms_access_token(&account.id).await {
+                Ok(t) => t,
+                Err(e) => {
+                    log::warn!("outlook people search skipped for {}: {e}", account.email);
+                    continue;
+                }
+            };
+            let client = GraphClient::new(token);
             match client.search_people(query).await {
                 Ok(mut people) => out.append(&mut people),
                 Err(e) => log::warn!("outlook people search failed for {}: {e}", account.email),
@@ -691,7 +701,7 @@ impl Engine {
             Ok(b) => Ok(b),
             // A 410 means the stored syncToken expired — clear it and do one
             // full windowed pass to re-baseline.
-            Err(e) if token.is_some() && e.to_string().contains("410") => {
+            Err(e) if token.is_some() && super::http_status(&e) == Some(410) => {
                 log::info!("engine: syncToken expired for {}, full resync", cal.name);
                 clear_cursor_for_full_resync(&self.store, &cal.id)?;
                 self.sync_pass(client, cal, None, allow_mass_delete).await
@@ -1048,8 +1058,14 @@ impl Engine {
 
                 // A recurring series needs a structural edit of the existing
                 // resource, never a whole-document replace (which would erase
-                // the RRULE and the other occurrences).
-                let existing = client.get_ics(&cal.remote_id, uid).await.ok();
+                // the RRULE and the other occurrences). Only a genuine 404/410
+                // means "no existing resource": any other GET failure (timeout,
+                // 5xx) must abort, or a series would be replaced by one event.
+                let existing = match client.get_ics(&cal.remote_id, uid).await {
+                    Ok(found) => Some(found),
+                    Err(e) if super::is_not_found(&e) => None,
+                    Err(e) => return Err(e),
+                };
                 let is_series = existing
                     .as_ref()
                     .map(|(raw, _)| ical::parse_vevents(raw).iter().any(|v| v.rrule.is_some()))
@@ -1084,10 +1100,14 @@ impl Engine {
                     return Ok(());
                 }
 
-                // Non-recurring: whole-resource PUT, as before. input.id is the
-                // UID for iCloud events.
+                // Non-recurring: whole-resource PUT. input.id is the UID for
+                // iCloud events. If-Match the fetched ETag (when there was one)
+                // so a concurrent server-side change is detected, not clobbered.
+                let known_etag = existing.as_ref().and_then(|(_, etag)| etag.as_deref());
                 let ics = write::build_ics(uid, &create_like, &dtstamp, Some(&account.email));
-                let etag = client.put_ics(&cal.remote_id, uid, &ics).await?;
+                let etag = client
+                    .put_ics_if_match(&cal.remote_id, uid, &ics, known_etag)
+                    .await?;
                 let mut rec = super::caldav::ical::parse_vevents(&ics)
                     .first()
                     .and_then(|v| super::caldav::ical::to_record(v, &cal.id))
@@ -1158,11 +1178,10 @@ impl Engine {
         // dropped. Genuine failures (network / 5xx) propagate so the delete can
         // be retried instead of silently diverging from the provider.
         if let Err(e) = deleted {
-            let s = e.to_string();
-            if !(s.contains("404") || s.contains("410") || s.contains("403")) {
+            if !matches!(super::http_status(&e), Some(403 | 404 | 410)) {
                 return Err(e);
             }
-            log::info!("delete_event: provider delete not applicable ({s}); removing local copy");
+            log::info!("delete_event: provider delete not applicable ({e}); removing local copy");
         }
         // Remove the event everywhere it's mirrored — the organizer's copy and
         // any room (resource-calendar) copies share the same id.
@@ -1870,14 +1889,14 @@ fn ical_stamp_of(t: &RpcEventTime) -> String {
     }
 }
 
-/// Extract the RRULE from a Google event's `recurrence` array (the frontend
-/// stores rrule without the "RRULE:" prefix, matching caldir).
+/// Extract the RRULE from a Google event's `recurrence` array, without the
+/// "RRULE:" prefix (the form the frontend's recurrence editor uses).
 fn google_recurrence(v: &serde_json::Value) -> Option<RpcRecurrence> {
     let arr = v["recurrence"].as_array()?;
     let rrule = arr
         .iter()
         .filter_map(|x| x.as_str())
-        .find(|s| s.len() >= 6 && s[..6].eq_ignore_ascii_case("RRULE:"))?;
+        .find(|s| s.get(..6).is_some_and(|p| p.eq_ignore_ascii_case("RRULE:")))?;
     Some(RpcRecurrence {
         rrule: rrule[6..].to_string(),
         exdates: google_exdates(v),

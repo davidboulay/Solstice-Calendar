@@ -1,8 +1,11 @@
 # Notifications
 
-The reminder loop scans caldir for events with VALARMs whose trigger time (event start minus
-reminder minutes) falls in the catch-up window, records delivered reminder keys, and fires desktop
-notifications. The platform-agnostic logic lives in `src-tauri/reminder-core/`. There are two
+The reminder loop reads the sync engine's SQLite store (`<data>/Solstice/engine/engine.db`, opened
+read-only by `reminder-core/src/engine_source.rs`) for event occurrences with reminders whose
+trigger time (occurrence start minus reminder minutes) falls in the catch-up window, records
+delivered reminder keys, and fires desktop notifications. Cancelled events, events in hidden
+calendars (`calendars.selected = 0`), events of paused accounts (`accounts.enabled = 0`) and
+events the user declined are skipped. The platform-agnostic logic lives in `src-tauri/reminder-core/`. There are two
 hosts:
 
 - **macOS / Windows**: in-process tokio task spawned from `src-tauri/src/lib.rs::setup()`, using
@@ -56,11 +59,12 @@ manager (system install).
 
 Each tick scans triggers in `(now - 4h, now]` and fires any not yet recorded in
 `~/.cache/solstice/delivered-reminders.json`. The cache key is
-`(event.unique_id(), trigger_time_utc)` — fine-grained enough that:
+`(event key, trigger_time_utc)`, where the event key is the occurrence's UID (plus
+`::<recurrence-id>` for an instance of a series) — fine-grained enough that:
 
 - Repeated ticks within the catch-up window don't refire the same reminder (steady state).
-- An event that lands in caldir _after_ a tick has already passed its trigger time still fires
-  once — sync, manual create, or the file watcher picking up an external write. The earlier
+- An event that lands in the store _after_ a tick has already passed its trigger time still
+  fires once — a sync or a manual create. The earlier
   global-checkpoint model would have advanced past the trigger and silently dropped the
   notification; the cache is the only thing that can mark a reminder delivered.
 - Moving an event produces a new trigger instant → new key → fires once at the new time.
@@ -96,26 +100,23 @@ debug log — they wouldn't fire reliably anyway because the scan wouldn't cover
 their event's start time.
 
 The "after" side covers iCal `TRIGGER:PT...` alarms (e.g. Google's
-`TRIGGER:PT8H` default for all-day events, which caldir parses as a negative
+`TRIGGER:PT8H` default for all-day events, which the engine stores as a negative
 `minutes`); 24h is enough for "fire at HH:MM on the day of the event"
 patterns. The "before" side matches Google Calendar's UI cap.
 
 ## Trigger times
 
-Reminders resolve event start times to a UTC instant via
-`EventTime::resolve_instant_in_zone(&Local)`, not `EventTime::to_utc` —
-caldir-core documents `to_utc` as an ordering projection, and it gets two
-cases wrong for our purposes:
+The loop does no date/time parsing of its own. Each stored occurrence carries
+`start_ms`, the UTC instant the engine computed when it wrote the occurrence
+(Google `start.dateTime`/`start.date`, iCloud and local occurrences expanded by
+the engine, Outlook via Graph), and the trigger is simply
+`start_ms - minutes`. The reminder minutes come from the `reminders` array in
+the occurrence's normalized JSON payload.
 
-- **All-day `Date`** resolves to local midnight on the host. A "1h before"
-  reminder on a "today" all-day event fires at 23:00 yesterday _local_, not
-  23:00 UTC.
-- **`DateTimeFloating`** is interpreted in the host's local zone (RFC 5545
-  floating semantics: "9am wherever you are"). A 09:00 floating event fires
-  at 09:00 local on whichever host runs the reminder loop.
-
-`DateTimeUtc` and `DateTimeZoned` already have an unambiguous instant and
-pass through to caldir-core's `to_utc`.
+So a reminder is exactly as right as the stored instant. Timed events
+(UTC or zoned) are unambiguous. All-day events are currently stored at
+midnight UTC of their date, so their reminders shift by the host's UTC offset;
+that is an engine storage issue, not something the loop corrects.
 
 ## Per-event collapse
 

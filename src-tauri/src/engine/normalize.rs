@@ -1,5 +1,5 @@
 //! Map an engine `EventRecord` to the exact `CalendarEvent` the taurpc layer
-//! already serves, so the React UI needs zero changes at cutover.
+//! serves to the React UI.
 //!
 //! Both providers store a *normalized payload* (see `normalized_payload`): a
 //! small JSON with stable keys (id, summary, attendees, …). This reads that

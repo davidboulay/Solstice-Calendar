@@ -46,15 +46,32 @@ impl GoogleClient {
     pub fn new(access_token: impl Into<String>) -> Self {
         Self {
             token: access_token.into(),
-            http: reqwest::Client::new(),
+            http: crate::http::client(),
         }
     }
 
     /// All calendars visible to the account.
     pub async fn list_calendars(&self) -> Result<Vec<RemoteCalendar>> {
-        let url = format!("{CAL_V3}/users/me/calendarList");
-        let body = self.get_json(&url).await?;
-        let items = body["items"].as_array().cloned().unwrap_or_default();
+        // Follow nextPageToken: the caller prunes calendars missing from this
+        // list, so stopping at page 1 would delete every calendar past it.
+        let base = format!("{CAL_V3}/users/me/calendarList");
+        let mut items: Vec<Value> = Vec::new();
+        let mut page_token: Option<String> = None;
+        loop {
+            let mut q: Vec<(&str, &str)> = vec![("maxResults", "250")];
+            if let Some(pt) = page_token.as_deref() {
+                q.push(("pageToken", pt));
+            }
+            let url = url::Url::parse_with_params(&base, &q)?;
+            let body = self.get_json(url.as_str()).await?;
+            items.extend(body["items"].as_array().cloned().unwrap_or_default());
+            match body["nextPageToken"].as_str() {
+                Some(next) if !next.is_empty() && Some(next) != page_token.as_deref() => {
+                    page_token = Some(next.to_string());
+                }
+                _ => break,
+            }
+        }
         Ok(items
             .iter()
             .map(|c| RemoteCalendar {
@@ -99,8 +116,9 @@ impl GoogleClient {
         // arrives as its own instance (keyed by uid + originalStartTime) and
         // lands in the right date window — no client-side RRULE engine needed.
         // showDeleted=true so incremental syncs also learn about cancellations.
-        // NOTE: with singleEvents=true the incremental window is fixed at the
-        // initial timeMin/timeMax; a periodic re-baseline slides it (TODO).
+        // With singleEvents=true the incremental window is fixed at the
+        // initial timeMin/timeMax; the periodic full walk (the engine's
+        // FULL_RESYNC_INTERVAL_MS) re-slides it.
         let mut q: Vec<(&str, String)> = vec![
             ("showDeleted", "true".into()),
             ("singleEvents", "true".into()),
@@ -154,7 +172,7 @@ impl GoogleClient {
         let status = res.status();
         let b: Value = res.json().await.unwrap_or(Value::Null);
         if !status.is_success() {
-            return Err(anyhow!("events.insert {status}: {b}"));
+            return Err(crate::engine::http_error(status, format!("events.insert {status}: {b}")));
         }
         Ok(b)
     }
@@ -179,7 +197,7 @@ impl GoogleClient {
             // Include the request body: Google answers a malformed field with a
             // bare 400 "Required" that names nothing, so without the body a
             // failure is undiagnosable after the fact.
-            return Err(anyhow!("events.patch {status}: {b} — request body: {body}"));
+            return Err(crate::engine::http_error(status, format!("events.patch {status}: {b} — request body: {body}")));
         }
         Ok(b)
     }
@@ -196,7 +214,7 @@ impl GoogleClient {
         // 410 Gone = already deleted; treat as success.
         if !status.is_success() && status.as_u16() != 410 {
             let b: Value = res.json().await.unwrap_or(Value::Null);
-            return Err(anyhow!("events.delete {status}: {b}"));
+            return Err(crate::engine::http_error(status, format!("events.delete {status}: {b}")));
         }
         Ok(())
     }
@@ -235,7 +253,7 @@ impl GoogleClient {
         let status = res.status();
         if !status.is_success() {
             let b: Value = res.json().await.unwrap_or(Value::Null);
-            return Err(anyhow!("events.patch {status}: {b}"));
+            return Err(crate::engine::http_error(status, format!("events.patch {status}: {b}")));
         }
         Ok(())
     }
@@ -250,7 +268,7 @@ impl GoogleClient {
         let status = res.status();
         let body: Value = res.json().await.unwrap_or(Value::Null);
         if !status.is_success() {
-            return Err(anyhow!("Google GET {url} {status}: {body}"));
+            return Err(crate::engine::http_error(status, format!("Google GET {url} {status}: {body}")));
         }
         Ok(body)
     }
@@ -569,7 +587,7 @@ pub fn meet_code_from_url(url: &str) -> Option<String> {
 /// this account — plenty of meetings are somebody else's, and that is ordinary
 /// rather than an error worth surfacing.
 pub async fn fetch_meet_artifacts(access_token: &str, code: &str) -> Result<Option<MeetArtifacts>> {
-    let res = reqwest::Client::new()
+    let res = crate::http::client()
         .get(format!("{MEET_SPACES_URL}/{code}"))
         .bearer_auth(access_token)
         .send()
@@ -667,7 +685,7 @@ pub async fn fetch_freebusy(
         "timeMax": rfc3339(to_ms),
         "items": emails.iter().map(|e| json!({ "id": e })).collect::<Vec<_>>(),
     });
-    let res = reqwest::Client::new()
+    let res = crate::http::client()
         .post(FREEBUSY_URL)
         .bearer_auth(access_token)
         .json(&body)
@@ -676,7 +694,7 @@ pub async fn fetch_freebusy(
     if !res.status().is_success() {
         let status = res.status();
         let text = res.text().await.unwrap_or_default();
-        return Err(anyhow!("freeBusy {status}: {text}"));
+        return Err(crate::engine::http_error(status, format!("freeBusy {status}: {text}")));
     }
     let v: Value = res.json().await?;
     Ok(parse_freebusy(&v, emails))
@@ -806,7 +824,7 @@ pub async fn fetch_titled_busy(
         ],
     )?;
 
-    let res = reqwest::Client::new()
+    let res = crate::http::client()
         .get(url.as_str())
         .bearer_auth(access_token)
         .send()

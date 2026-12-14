@@ -1,4 +1,11 @@
-# Solstice sync-engine modernization
+# Solstice sync-engine modernization (historical)
+
+> **Done.** This was the plan for replacing `caldir-core` with the native engine
+> in `src-tauri/src/engine/`. The cutover shipped: `routes/caldir` and the
+> `caldir-core` dependency are gone, and Microsoft Outlook (Graph) was added
+> beside Google and iCloud. Kept for the reasoning behind the design. The
+> outbox table described below exists in the store but is not drained yet,
+> and Phase 4 (push via Google `watch`) has not started.
 
 Replacing the `caldir-core` subprocess/pull engine with a native, incremental,
 per-account engine for **Google** (Calendar API) and **Apple iCloud** (CalDAV).
@@ -83,7 +90,7 @@ src-tauri/src/engine/
 ## Phases
 
 1. **Foundation + Google** — engine skeleton, SQLite store, per-account OAuth,
-   Google API client (incremental list + CRUD + RSVP), poll loop. _(in progress)_
+   Google API client (incremental list + CRUD + RSVP), poll loop. _(done)_
 2. **iCloud CalDAV** — discovery, sync-collection/CTag, PUT/DELETE, iTIP RSVP.
 3. **Cutover** — wire the taurpc routes to the engine behind a switch, migrate
    connected accounts (re-auth), verify, then remove `routes/caldir` + the

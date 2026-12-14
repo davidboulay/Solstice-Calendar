@@ -1,4 +1,4 @@
-//! Domain model for the native sync engine (see MODERNIZATION.md).
+//! Domain model for the native sync engine.
 //!
 //! Provider-agnostic types shared by the Google and iCloud backends and the
 //! local store. Kept deliberately small and serde-friendly; provider-specific
@@ -126,7 +126,7 @@ pub enum EventStatus {
 
 /// A pending local mutation. Each is applied and retried independently, so one
 /// un-pushable change (a rejected RSVP, a transient network error) is
-/// quarantined instead of wedging the whole calendar the way `caldir` does.
+/// quarantined instead of wedging the whole calendar.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OutboxJob {
     pub id: i64,

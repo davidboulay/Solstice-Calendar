@@ -1,6 +1,6 @@
 //! Turnkey Google Meet link creation via the Google Calendar REST API.
 //!
-//! CalDAV (what caldir speaks) can't mint Meet links — Google only creates one
+//! CalDAV can't mint Meet links — Google only creates one
 //! when an event is inserted through the REST API with
 //! `conferenceData.createRequest` + `conferenceDataVersion=1`. So for events
 //! that need a Meet link we call that endpoint directly, authorized by a Google
@@ -82,7 +82,7 @@ pub fn build_auth_url(redirect_uri: &str, state: &str, challenge: &str) -> Resul
 /// POST an OAuth grant to the proxy webhook and return the parsed token JSON.
 /// The proxy adds the client_id/secret and forwards to Google's token endpoint.
 async fn post_proxy(body: &Value) -> Result<Value> {
-    let res = reqwest::Client::new()
+    let res = crate::http::client()
         .post(PROXY_URL)
         .json(body)
         .send()
@@ -163,7 +163,7 @@ pub struct Contact {
 /// query) before `searchContacts`/`otherContacts:search` return results; we do
 /// this once right after connecting. Best-effort.
 pub async fn warmup_contacts(access_token: &str) {
-    let client = reqwest::Client::new();
+    let client = crate::http::client();
     for base in [PEOPLE_SEARCH_URL, OTHER_CONTACTS_SEARCH_URL] {
         let Ok(url) = url::Url::parse_with_params(
             base,
@@ -180,8 +180,12 @@ pub async fn warmup_contacts(access_token: &str) {
 /// encoded contact ids or scheme-prefixed values in `emailAddresses[].value`).
 fn normalize_email(raw: &str) -> Option<String> {
     let mut e = raw.trim();
-    if e.len() >= 7 && e[..7].eq_ignore_ascii_case("mailto:") {
-        e = e[7..].trim();
+    if let Some(rest) = e
+        .get(..7)
+        .filter(|p| p.eq_ignore_ascii_case("mailto:"))
+        .map(|_| &e[7..])
+    {
+        e = rest.trim();
     }
     if e.chars().any(char::is_whitespace) {
         return None;
@@ -222,7 +226,7 @@ fn parse_people(body: &Value) -> Vec<Contact> {
 
 /// Search the user's saved + auto-saved Google contacts by name or email.
 pub async fn search_contacts(access_token: &str, query: &str) -> Result<Vec<Contact>> {
-    let client = reqwest::Client::new();
+    let client = crate::http::client();
     let mut out: Vec<Contact> = Vec::new();
     for base in [PEOPLE_SEARCH_URL, OTHER_CONTACTS_SEARCH_URL] {
         let url = url::Url::parse_with_params(
@@ -258,4 +262,18 @@ pub async fn search_contacts(access_token: &str, query: &str) -> Result<Vec<Cont
         }
     }
     Ok(deduped)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_email;
+
+    #[test]
+    fn normalize_email_handles_multibyte_prefixes() {
+        assert_eq!(normalize_email("MAILTO:a@b.com").as_deref(), Some("a@b.com"));
+        // Byte 7 falls inside a multibyte char: must not panic.
+        assert_eq!(normalize_email("abcdefé@x.org").as_deref(), Some("abcdefé@x.org"));
+        assert_eq!(normalize_email("日本@例え.jp").as_deref(), Some("日本@例え.jp"));
+        assert_eq!(normalize_email("ééééé"), None);
+    }
 }

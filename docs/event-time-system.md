@@ -27,7 +27,7 @@ Most scheduled events should be treated as wall-clock time. A recurring 09:00 me
 
 The same model crosses the stack:
 
-1. Rust/caldir event times on disk.
+1. Rust engine event times: providers' times are mapped into the SQLite store (`src-tauri/src/engine/`), which keeps each expanded occurrence's UTC `start_ms`/`end_ms` plus its normalized payload, and `engine/normalize.rs` turns a stored record back into `RpcEventTime`.
 2. `RpcEventTime` over taurpc.
 3. Frontend `EventTime` in app code.
 

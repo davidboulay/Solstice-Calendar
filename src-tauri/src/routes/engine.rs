@@ -614,17 +614,17 @@ impl EngineApi for EngineApiImpl {
         // Google People results first, then Microsoft Graph people from any
         // connected Outlook account, deduped by address.
         let mut results = crate::routes::google::search_contacts(query.clone()).await?;
-        if let Ok(eng) = crate::engine::engine() {
-            if let Ok(people) = eng.search_outlook_contacts(&query).await {
-                let seen: std::collections::HashSet<String> =
-                    results.iter().map(|c| c.email.to_ascii_lowercase()).collect();
-                results.extend(
-                    people
-                        .into_iter()
-                        .filter(|(_, email)| !seen.contains(&email.to_ascii_lowercase()))
-                        .map(|(name, email)| GoogleContact { name, email }),
-                );
-            }
+        if let Ok(eng) = crate::engine::engine()
+            && let Ok(people) = eng.search_outlook_contacts(&query).await
+        {
+            let seen: std::collections::HashSet<String> =
+                results.iter().map(|c| c.email.to_ascii_lowercase()).collect();
+            results.extend(
+                people
+                    .into_iter()
+                    .filter(|(_, email)| !seen.contains(&email.to_ascii_lowercase()))
+                    .map(|(name, email)| GoogleContact { name, email }),
+            );
         }
         Ok(results)
     }

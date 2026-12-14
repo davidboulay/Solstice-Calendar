@@ -1,7 +1,8 @@
 //! Local SQLite store for the sync engine.
 //!
 //! Holds every connected account, its calendars, their events, per-calendar
-//! incremental-sync cursors, and the write outbox. It's the offline source of
+//! incremental-sync cursors, and an outbox table (not drained today: writes go
+//! straight to the provider). It's the offline source of
 //! truth the UI reads from; provider clients reconcile it in the background.
 //!
 //! rusqlite is synchronous; calls are cheap and local, so we guard a single

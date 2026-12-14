@@ -38,7 +38,8 @@ pub fn google_event_body(input: &CreateEventInput) -> Value {
         body["recurrence"] = json!(lines);
     }
     if let Some(url) = &input.conference_url {
-        // Persist a bring-your-own link the way the caldir path does.
+        // Persist a bring-your-own link in a private extended property; the
+        // Google mapper reads it back as the event's conference URL.
         body["extendedProperties"] = json!({ "private": { "conference": url } });
     }
     if !input.reminders.is_empty() {

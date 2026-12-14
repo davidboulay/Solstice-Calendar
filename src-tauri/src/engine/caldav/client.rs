@@ -35,7 +35,7 @@ impl CalDavClient {
             root: ICLOUD_ROOT.to_string(),
             user: user.into(),
             password: app_password.into(),
-            http: reqwest::Client::new(),
+            http: crate::http::client(),
         }
     }
 
@@ -102,7 +102,7 @@ impl CalDavClient {
         let status = res.status();
         let text = res.text().await.unwrap_or_default();
         if !status.is_success() {
-            return Err(anyhow!("schedule POST {status}: {}", truncate(&text, 400)));
+            return Err(crate::engine::http_error(status, format!("schedule POST {status}: {}", truncate(&text, 400))));
         }
         Ok(text)
     }
@@ -184,7 +184,7 @@ impl CalDavClient {
             .map(String::from);
         let body = res.text().await.unwrap_or_default();
         if !status.is_success() {
-            return Err(anyhow!("CalDAV GET {url} {status}: {}", truncate(&body, 200)));
+            return Err(crate::engine::http_error(status, format!("CalDAV GET {url} {status}: {}", truncate(&body, 200))));
         }
         Ok((body, etag))
     }
@@ -211,7 +211,7 @@ impl CalDavClient {
         let status = res.status();
         if !status.is_success() {
             let t = res.text().await.unwrap_or_default();
-            return Err(anyhow!("CalDAV PUT {url} {status}: {}", truncate(&t, 300)));
+            return Err(crate::engine::http_error(status, format!("CalDAV PUT {url} {status}: {}", truncate(&t, 300))));
         }
         Ok(res
             .headers()
@@ -235,7 +235,7 @@ impl CalDavClient {
         let status = res.status();
         if !status.is_success() {
             let t = res.text().await.unwrap_or_default();
-            return Err(anyhow!("CalDAV PUT {url} {status}: {}", truncate(&t, 300)));
+            return Err(crate::engine::http_error(status, format!("CalDAV PUT {url} {status}: {}", truncate(&t, 300))));
         }
         Ok(res
             .headers()
@@ -257,7 +257,7 @@ impl CalDavClient {
         // 404 = already gone; treat as success.
         if !status.is_success() && status.as_u16() != 404 {
             let t = res.text().await.unwrap_or_default();
-            return Err(anyhow!("CalDAV DELETE {url} {status}: {}", truncate(&t, 300)));
+            return Err(crate::engine::http_error(status, format!("CalDAV DELETE {url} {status}: {}", truncate(&t, 300))));
         }
         Ok(())
     }
@@ -288,7 +288,7 @@ impl CalDavClient {
         let text = res.text().await.unwrap_or_default();
         // 207 Multi-Status is the success case; 2xx also fine.
         if !(status.is_success() || status.as_u16() == 207) {
-            return Err(anyhow!("CalDAV {url} {status}: {}", truncate(&text, 300)));
+            return Err(crate::engine::http_error(status, format!("CalDAV {url} {status}: {}", truncate(&text, 300))));
         }
         Ok(text)
     }
@@ -304,10 +304,32 @@ fn xml_escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
+/// Cut `s` to at most `n` bytes for an error message, backing off to a char
+/// boundary so a multibyte character in a server's error body can't panic.
 fn truncate(s: &str, n: usize) -> String {
     if s.len() <= n {
-        s.to_string()
-    } else {
-        format!("{}…", &s[..n])
+        return s.to_string();
+    }
+    let mut end = n;
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}…", &s[..end])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::truncate;
+
+    #[test]
+    fn truncate_is_char_boundary_safe() {
+        assert_eq!(truncate("short", 300), "short");
+        // "é" is two bytes; byte 3 falls inside the second one.
+        assert_eq!(truncate("aéé", 4), "aé…");
+        let body = "Fehler: Kalender nicht gefunden — ".repeat(20) + "日本語のエラー";
+        for n in 0..body.len() {
+            let t = truncate(&body, n);
+            assert!(t.len() <= n + "…".len());
+        }
     }
 }

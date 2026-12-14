@@ -1,6 +1,5 @@
 //! iCloud CalDAV backend: discovery, incremental sync (sync-collection/CTag),
-//! event CRUD, and iTIP scheduling for invitations. Phase 2 — see
-//! MODERNIZATION.md. Built brick by brick; discovery lands first.
+//! event CRUD, and iTIP scheduling for invitations.
 
 pub mod client;
 pub mod discovery;

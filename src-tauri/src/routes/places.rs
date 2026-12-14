@@ -26,7 +26,7 @@ pub(crate) async fn search(query: String) -> TauResult<Vec<String>> {
         return Ok(Vec::new());
     };
 
-    let res = reqwest::Client::new()
+    let res = crate::http::client()
         .get(url)
         .header(
             "User-Agent",

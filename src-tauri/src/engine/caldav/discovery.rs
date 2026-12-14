@@ -171,7 +171,7 @@ fn first_href(n: &roxmltree::Node) -> Option<String> {
 
 /// iCloud returns colors like `#RRGGBBAA`; trim the alpha to `#RRGGBB`.
 fn normalize_color(c: &str) -> String {
-    if c.starts_with('#') && c.len() == 9 {
+    if c.starts_with('#') && c.len() == 9 && c.is_ascii() {
         c[..7].to_string()
     } else {
         c.to_string()
@@ -181,6 +181,13 @@ fn normalize_color(c: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn normalize_color_ignores_multibyte() {
+        assert_eq!(normalize_color("#FF2968FF"), "#FF2968");
+        // 9 bytes, byte 7 inside "é": must not panic.
+        assert_eq!(normalize_color("#abcdeé1"), "#abcdeé1");
+    }
 
     #[test]
     fn parses_principal_and_home() {
