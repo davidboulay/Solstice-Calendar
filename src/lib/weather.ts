@@ -1,6 +1,6 @@
 // Weather via Open-Meteo (https://open-meteo.com) — free, no API key required,
 // CORS-enabled. Location is auto-detected from the user's IP (ipwho.is, with
-// geojs.io and ipapi.co as fallbacks) unless they set a manual location (city
+// geojs.io and ipapi.co as fallbacks, then the system time zone's city) unless they set a manual location (city
 // name or "lat,lon") in settings.
 
 export type DailyWeather = {
@@ -37,24 +37,7 @@ export async function resolveWeatherLocation(manual: string): Promise<Located | 
     if (coords) {
       return { lat: Number(coords[1]), lon: Number(coords[2]), label: q, source: "manual" }
     }
-    try {
-      const r = await fetch(
-        `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=1`,
-      )
-      const j = await r.json()
-      const hit = j?.results?.[0]
-      if (hit) {
-        return {
-          lat: hit.latitude,
-          lon: hit.longitude,
-          label: joinParts(hit.name, hit.admin1, hit.country),
-          source: "manual",
-        }
-      }
-    } catch {
-      // fall through
-    }
-    return null
+    return geocodeCity(q, "manual")
   }
 
   // No manual location — geolocate from IP. All providers are keyless and
@@ -67,6 +50,35 @@ export async function resolveWeatherLocation(manual: string): Promise<Located | 
     } catch {
       // try the next provider
     }
+  }
+
+  // Every IP service failed. They are on most ad/tracker blocklists (Pi-hole,
+  // AdGuard and the like answer 0.0.0.0 for them), so fall back to the city of
+  // the system time zone, e.g. Europe/Paris → Paris: close enough for a
+  // forecast, and the geocoder is Open-Meteo's own, which blocklists leave alone.
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone ?? ""
+  const city = tz.includes("/") ? tz.split("/").pop()?.replaceAll("_", " ") : undefined
+  return city ? geocodeCity(city, "auto") : null
+}
+
+/** A city name to coordinates via Open-Meteo's geocoder. */
+async function geocodeCity(name: string, source: Located["source"]): Promise<Located | null> {
+  try {
+    const r = await fetch(
+      `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=1`,
+    )
+    const j = await r.json()
+    const hit = j?.results?.[0]
+    if (hit) {
+      return {
+        lat: hit.latitude,
+        lon: hit.longitude,
+        label: joinParts(hit.name, hit.admin1, hit.country),
+        source,
+      }
+    }
+  } catch {
+    // no match, or offline
   }
   return null
 }
