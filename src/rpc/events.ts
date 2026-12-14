@@ -5,6 +5,7 @@ export const DEFAULT_CALENDAR_CHANGED = "default-calendar-changed"
 // Calendar/event data changed (sync completed, account added…) — reload views.
 export const CALENDAR_DATA_CHANGED = "calendar-data-changed"
 export const APPEARANCE_CHANGED = "appearance-changed"
+export const PALETTE_CHANGED = "palette-changed"
 export const NOTIFICATIONS_ENABLED_CHANGED = "notifications-enabled-changed"
 export const AUTO_SYNC_ENABLED_CHANGED = "auto-sync-enabled-changed"
 export const START_AT_LOGIN_CHANGED = "start-at-login-changed"

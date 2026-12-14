@@ -26,6 +26,30 @@ pub struct RpcRecurrence {
     pub exdates: Vec<RpcEventTime>,
 }
 
+/// The system-tray icon style (see `tray.rs`).
+#[derive(Clone, Copy, Serialize, Deserialize, Type)]
+pub enum TrayIconStyle {
+    #[serde(rename = "date")]
+    Date,
+    #[serde(rename = "calendar")]
+    Calendar,
+    #[serde(rename = "logo")]
+    Logo,
+    #[serde(rename = "mono")]
+    Mono,
+}
+
+impl TrayIconStyle {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Date => "date",
+            Self::Calendar => "calendar",
+            Self::Logo => "logo",
+            Self::Mono => "mono",
+        }
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize, Type)]
 pub enum TimeFormat {
     #[serde(rename = "24h")]

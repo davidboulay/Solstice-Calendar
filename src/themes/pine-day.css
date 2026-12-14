@@ -1,0 +1,42 @@
+/* Pine Day: soft green-gray neutrals with a pine-green accent.
+ * Same tokens as solstice-day.css; see README.md. */
+[data-theme="pine-day"] {
+  --font-heading: var(--sans);
+  --font-button: var(--sans);
+  --font-numerical: var(--sans);
+  --font-heading-transform: none;
+  --font-button-transform: none;
+  --font-numerical-transform: none;
+
+  --radius-base: 8px;
+  --radius-circle: 50%;
+  --control-height: 32px;
+
+  --background: #f3f6f3;
+  --foreground: #1a2b22;
+  --muted: #56685d;
+  --primary: #1a2b22;
+  --primary-foreground: #f3f6f3;
+  --today: #2e6b4f;
+  --highlight: #9db3a5;
+  --success: #3f8160;
+  --warning: #9a7b2e;
+  --error: #b0392a;
+  --hover-tint: #1a2b22;
+  --hover-mix: 5%;
+  --divider: #dfe7e1;
+  --border-button: #d0dbd3;
+  --tab-gap: 2px;
+  --tab-list-shadow: none;
+
+  --surface-sidebar: #ecf1ed;
+  --surface-toolbar: #f3f6f3;
+  --surface-grid: #f9fbf9;
+  --surface-today: #e1ebe4;
+  --surface-weekend: #ebf1ec;
+  --overlay-1: #f2600c;
+  --overlay-2: #d1198a;
+  --overlay-3: #0e8f9e;
+  --surface-track: #dce5de;
+  --text-faint: #a3b3a8;
+}

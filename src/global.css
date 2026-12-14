@@ -3,9 +3,14 @@
 
 @import "./animations.css";
 
-/* The two Solstice appearances (Settings → Appearance picks light/dark/system). */
+/* The palettes (Solstice, Slate, Pine), each with a Day and a Night file.
+   Settings → Appearance picks the palette and light/dark/system. */
 @import "./themes/solstice-day.css";
 @import "./themes/solstice-night.css";
+@import "./themes/slate-day.css";
+@import "./themes/slate-night.css";
+@import "./themes/pine-day.css";
+@import "./themes/pine-night.css";
 
 @font-face {
   font-family: "Geist Mono";

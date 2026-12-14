@@ -49,7 +49,7 @@ export function SettingsWindow() {
 
   const activeItem = NAV_ITEMS.find((item) => item.tab === activeTab)
   if (!activeItem) return null
-  const { label, page: ActivePage } = activeItem
+  const { label, description, page: ActivePage } = activeItem
 
   return (
     <div className={cn("flex h-screen", { "pt-8": isMacOS })}>
@@ -61,10 +61,18 @@ export function SettingsWindow() {
 
       <SettingsSidebar activeTab={activeTab} onTabChange={setActiveTab} />
 
-      <div className="flex-1 flex flex-col gap-6 px-4 overflow-y-auto pb-8 pt-6">
-        <h1 className="text-lg font-semibold heading">{label}</h1>
-
-        <ActivePage />
+      {/* The page on a card over a soft tint, capped in width so lines stay
+          readable in a wide window. */}
+      <div className="flex-1 overflow-y-auto bg-surface-grid">
+        <div className="mx-auto flex w-full max-w-[720px] flex-col gap-5 px-8 pt-10 pb-10">
+          <header className="flex flex-col gap-1">
+            <h1 className="text-2xl font-semibold heading">{label}</h1>
+            <p className="text-sm text-muted-foreground">{description}</p>
+          </header>
+          <div className="rounded-xl bg-background p-6 shadow-input-border">
+            <ActivePage />
+          </div>
+        </div>
       </div>
     </div>
   )

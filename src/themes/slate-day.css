@@ -1,0 +1,42 @@
+/* Slate Day: cool gray-blue neutrals with a steel-blue accent.
+ * Same tokens as solstice-day.css; see README.md. */
+[data-theme="slate-day"] {
+  --font-heading: var(--sans);
+  --font-button: var(--sans);
+  --font-numerical: var(--sans);
+  --font-heading-transform: none;
+  --font-button-transform: none;
+  --font-numerical-transform: none;
+
+  --radius-base: 8px;
+  --radius-circle: 50%;
+  --control-height: 32px;
+
+  --background: #f4f6f9;
+  --foreground: #1c2530;
+  --muted: #5a6577;
+  --primary: #1c2530;
+  --primary-foreground: #f4f6f9;
+  --today: #3a6ea5;
+  --highlight: #9aa8bb;
+  --success: #3f8160;
+  --warning: #9a7b2e;
+  --error: #b0392a;
+  --hover-tint: #1c2530;
+  --hover-mix: 5%;
+  --divider: #e1e6ed;
+  --border-button: #d3dae4;
+  --tab-gap: 2px;
+  --tab-list-shadow: none;
+
+  --surface-sidebar: #edf0f5;
+  --surface-toolbar: #f4f6f9;
+  --surface-grid: #f9fafc;
+  --surface-today: #e3e9f2;
+  --surface-weekend: #eef1f6;
+  --overlay-1: #f2600c;
+  --overlay-2: #d1198a;
+  --overlay-3: #0e8f9e;
+  --surface-track: #dfe4ec;
+  --text-faint: #a6b0bf;
+}

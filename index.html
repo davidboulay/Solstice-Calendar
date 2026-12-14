@@ -8,19 +8,30 @@
 
   <body>
     <script>
-      // Resolve the persisted appearance (light / dark / system) and paint the
-      // matching Solstice background before React/CSS load, to avoid a flash.
-      // Backgrounds mirror src/themes/manifest.ts THEME_BACKGROUND.
+      // Resolve the persisted palette and appearance (light / dark / system)
+      // and paint the matching background before React/CSS load, to avoid a
+      // flash. Backgrounds mirror src/themes/manifest.ts THEME_BACKGROUND.
       let appearance = "light"
+      let palette = "solstice"
       try {
         const raw = JSON.parse(localStorage.getItem("appearance"))
         if (raw === "light" || raw === "dark" || raw === "system") appearance = raw
+        const pal = JSON.parse(localStorage.getItem("palette"))
+        if (pal === "solstice" || pal === "slate" || pal === "pine") palette = pal
       } catch {}
       const dark =
         appearance === "dark" ||
         (appearance === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches)
-      document.body.dataset.theme = dark ? "solstice-night" : "solstice-day"
-      const bg = dark ? "#201b14" : "#f6f4f1"
+      const theme = palette + (dark ? "-night" : "-day")
+      document.body.dataset.theme = theme
+      const bg = {
+        "solstice-day": "#f6f4f1",
+        "solstice-night": "#25211d",
+        "slate-day": "#f4f6f9",
+        "slate-night": "#161b22",
+        "pine-day": "#f3f6f3",
+        "pine-night": "#141c18",
+      }[theme]
       document.body.style.backgroundColor = bg
       document.documentElement.style.backgroundColor = bg
     </script>

@@ -12,6 +12,7 @@ import { NewEventButton } from "@/components/chrome/NewEventButton"
 import { WindowCloseButton } from "@/components/chrome/WindowCloseButton"
 import { InvitesBadge } from "@/components/toolbar/InvitesBadge"
 import { SettingsButton } from "@/components/toolbar/SettingsButton"
+import { SyncStatus } from "@/components/toolbar/SyncStatus"
 import { SearchBar } from "@/components/toolbar/search/SearchBar"
 import { Button } from "@/components/ui/button"
 import { DragRegion } from "@/components/ui/drag-region"
@@ -166,8 +167,9 @@ export function AppToolbar({
         eventPopoverSide="left"
       />
       <ViewSwitcher value={calendarView} onChange={onChangeCalendarView} />
-      {/* Next to the Solstice name in the sidebar; here only while it is hidden. */}
+      {/* In the sidebar (top row and footer); here only while it is hidden. */}
       {onShowSidebar && <InvitesBadge persistent />}
+      {onShowSidebar && <SyncStatus />}
       <AppearanceToggle className="@max-[820px]:hidden" />
       <SettingsButton />
       {/* Create lives at the top of the sidebar; while it's hidden, here. */}
@@ -260,8 +262,8 @@ function AppearanceToggle({ className }: { className?: string }) {
       tabIndex={-1}
       variant="ghost"
       size="icon"
-      aria-label={toNight ? "Switch to Solstice Night" : "Switch to Solstice Day"}
-      title={toNight ? "Switch to Solstice Night" : "Switch to Solstice Day"}
+      aria-label={toNight ? "Switch to Night" : "Switch to Day"}
+      title={toNight ? "Switch to Night" : "Switch to Day"}
       className={className}
       onClick={toggleTheme}
     >

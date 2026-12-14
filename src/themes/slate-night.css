@@ -1,0 +1,42 @@
+/* Slate Night: blue-black surfaces, the same steel blue a step lighter.
+ * Same tokens as solstice-night.css; see README.md. */
+[data-theme="slate-night"] {
+  --font-heading: var(--sans);
+  --font-button: var(--sans);
+  --font-numerical: var(--sans);
+  --font-heading-transform: none;
+  --font-button-transform: none;
+  --font-numerical-transform: none;
+
+  --radius-base: 8px;
+  --radius-circle: 50%;
+  --control-height: 32px;
+
+  --background: #161b22;
+  --foreground: #e8edf3;
+  --muted: #96a1b2;
+  --primary: #e8edf3;
+  --primary-foreground: #161b22;
+  --today: #5b8fd0;
+  --highlight: #6c7a8e;
+  --success: #4f9a74;
+  --warning: #b0923f;
+  --error: #d0503e;
+  --hover-tint: #f4f6f9;
+  --hover-mix: 5%;
+  --divider: #252c36;
+  --border-button: #2d3540;
+  --tab-gap: 2px;
+  --tab-list-shadow: none;
+
+  --surface-sidebar: #12161c;
+  --surface-toolbar: #161b22;
+  --surface-grid: #181d25;
+  --surface-today: #1f2733;
+  --surface-weekend: #1b212a;
+  --overlay-1: #ff8a3d;
+  --overlay-2: #ff5fb8;
+  --overlay-3: #35d0e0;
+  --surface-track: #0e1217;
+  --text-faint: #4b5563;
+}

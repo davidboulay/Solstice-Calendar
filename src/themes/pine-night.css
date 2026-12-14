@@ -1,0 +1,42 @@
+/* Pine Night: forest-dark surfaces, the pine accent a step lighter.
+ * Same tokens as solstice-night.css; see README.md. */
+[data-theme="pine-night"] {
+  --font-heading: var(--sans);
+  --font-button: var(--sans);
+  --font-numerical: var(--sans);
+  --font-heading-transform: none;
+  --font-button-transform: none;
+  --font-numerical-transform: none;
+
+  --radius-base: 8px;
+  --radius-circle: 50%;
+  --control-height: 32px;
+
+  --background: #141c18;
+  --foreground: #e6eee9;
+  --muted: #93a69a;
+  --primary: #e6eee9;
+  --primary-foreground: #141c18;
+  --today: #4f9a74;
+  --highlight: #5f7568;
+  --success: #4f9a74;
+  --warning: #b0923f;
+  --error: #d0503e;
+  --hover-tint: #f3f6f3;
+  --hover-mix: 5%;
+  --divider: #223029;
+  --border-button: #2a3a31;
+  --tab-gap: 2px;
+  --tab-list-shadow: none;
+
+  --surface-sidebar: #111814;
+  --surface-toolbar: #141c18;
+  --surface-grid: #16201b;
+  --surface-today: #1d2a23;
+  --surface-weekend: #19241e;
+  --overlay-1: #ff8a3d;
+  --overlay-2: #ff5fb8;
+  --overlay-3: #35d0e0;
+  --surface-track: #0c120f;
+  --text-faint: #46574d;
+}

@@ -17,8 +17,8 @@ export async function openSettingsWindow(tab?: string) {
     return
   }
 
-  const width = 780
-  const height = 560
+  const width = 880
+  const height = 640
   const needsNative = await rpc.platform.needs_native_decorations()
 
   // Centre on the app window; fall back to centring on the monitor when the

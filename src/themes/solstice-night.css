@@ -1,5 +1,5 @@
-/* Solstice Night — the dark appearance. Same warm hue family as Day, same
- * --today red (it reads on both). */
+/* Solstice Night — the dark appearance. Muted dark brown (low saturation, so
+ * it doesn't read as red), same hue family and --today red as Day. */
 [data-theme="solstice-night"] {
   --font-heading: var(--sans);
   --font-button: var(--sans);
@@ -12,11 +12,11 @@
   --radius-circle: 50%;
   --control-height: 32px;
 
-  --background: #201b14;
-  --foreground: #f2eee8;
-  --muted: #a89e90;
-  --primary: #f2eee8;
-  --primary-foreground: #201b14;
+  --background: #25211d;
+  --foreground: #eeeae5;
+  --muted: #a39b91;
+  --primary: #eeeae5;
+  --primary-foreground: #25211d;
   --today: #b0392a;
   --highlight: #bbaa95;
   --success: #4c8055;
@@ -24,20 +24,20 @@
   --error: #b0392a;
   --hover-tint: #f6f4f1;
   --hover-mix: 5%;
-  --divider: #302921;
-  --border-button: #372f25;
+  --divider: #36312b;
+  --border-button: #3d3730;
   --tab-gap: 2px;
   --tab-list-shadow: none;
 
   /* Surfaces (design handoff §1). */
-  --surface-sidebar: #1c1712;
-  --surface-toolbar: #201b14;
-  --surface-grid: #221d16;
-  --surface-today: #2a2419;
-  --surface-weekend: #252017; /* weekend columns: warm, lighter than today */
+  --surface-sidebar: #201d19;
+  --surface-toolbar: #25211d;
+  --surface-grid: #27231f;
+  --surface-today: #302b25;
+  --surface-weekend: #2b2722; /* weekend columns: warm, lighter than today */
   --overlay-1: #ff8a3d;
   --overlay-2: #ff5fb8;
   --overlay-3: #35d0e0;
-  --surface-track: #171309;
-  --text-faint: #5e564b;
+  --surface-track: #1a1815;
+  --text-faint: #615a51;
 }

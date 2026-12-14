@@ -2,7 +2,7 @@ use solstice_config::SolsticeConfig;
 use tauri::{AppHandle, Runtime};
 use tauri_plugin_autostart::ManagerExt;
 
-use crate::routes::types::TimeFormat;
+use crate::routes::types::{TimeFormat, TrayIconStyle};
 use crate::routes::TauResult;
 
 #[taurpc::procedures(path = "config", export_to = "../src/rpc/bindings.ts")]
@@ -10,6 +10,13 @@ pub trait ConfigApi {
     // "light" | "dark" | "system" — the Solstice appearance.
     async fn get_appearance() -> TauResult<String>;
     async fn set_appearance(appearance: String) -> TauResult<()>;
+    // "solstice" | "slate" | "pine" — the color palette.
+    async fn get_palette() -> TauResult<String>;
+    async fn set_palette(palette: String) -> TauResult<()>;
+    async fn get_tray_style() -> TauResult<TrayIconStyle>;
+    async fn set_tray_style(style: TrayIconStyle) -> TauResult<()>;
+    // PNG data URL of a tray style with today's date.
+    async fn tray_preview(style: TrayIconStyle, dark_panel: bool) -> TauResult<String>;
     async fn get_time_format() -> TauResult<TimeFormat>;
     async fn set_time_format(format: TimeFormat) -> TauResult<()>;
     async fn get_default_reminders() -> TauResult<Vec<i32>>;
@@ -45,6 +52,44 @@ impl ConfigApi for ConfigApiImpl {
         let mut config = SolsticeConfig::load();
         config.appearance = appearance;
         config.save()
+    }
+
+    async fn get_palette(self) -> TauResult<String> {
+        Ok(SolsticeConfig::load().palette)
+    }
+
+    async fn set_palette(self, palette: String) -> TauResult<()> {
+        if !matches!(palette.as_str(), "solstice" | "slate" | "pine") {
+            return Err(format!("invalid palette: {palette}"));
+        }
+        let mut config = SolsticeConfig::load();
+        config.palette = palette;
+        config.save()
+    }
+
+    async fn get_tray_style(self) -> TauResult<TrayIconStyle> {
+        Ok(match SolsticeConfig::load().tray_style.as_str() {
+            "calendar" => TrayIconStyle::Calendar,
+            "logo" => TrayIconStyle::Logo,
+            "mono" => TrayIconStyle::Mono,
+            _ => TrayIconStyle::Date,
+        })
+    }
+
+    async fn set_tray_style(self, style: TrayIconStyle) -> TauResult<()> {
+        let mut config = SolsticeConfig::load();
+        config.tray_style = style.as_str().to_string();
+        config.save()?;
+        crate::tray::refresh();
+        Ok(())
+    }
+
+    async fn tray_preview(self, style: TrayIconStyle, dark_panel: bool) -> TauResult<String> {
+        Ok(crate::tray::preview_data_url(
+            crate::tray::TrayStyle::parse(style.as_str()),
+            false,
+            dark_panel,
+        ))
     }
 
     async fn get_time_format(self) -> TauResult<TimeFormat> {

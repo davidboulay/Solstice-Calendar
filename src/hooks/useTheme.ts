@@ -4,13 +4,20 @@ import { useEffect, useRef, useState } from "react"
 import { z } from "zod"
 
 import { rpc } from "@/rpc"
-import { APPEARANCE_CHANGED } from "@/rpc/events"
+import { APPEARANCE_CHANGED, PALETTE_CHANGED } from "@/rpc/events"
 
 import { useLocalStorage } from "@/hooks/useLocalStorage"
 
-import { APPEARANCE_THEME, type Appearance, type ResolvedAppearance } from "@/themes/manifest"
+import {
+  type Appearance,
+  PALETTES,
+  type Palette,
+  type ResolvedAppearance,
+  themeId,
+} from "@/themes/manifest"
 
 const appearanceSchema = z.enum(["light", "dark", "system"])
+const paletteSchema = z.enum(PALETTES)
 
 function systemPrefersDark(): boolean {
   return window.matchMedia("(prefers-color-scheme: dark)").matches
@@ -29,6 +36,13 @@ export function useTheme() {
   )
   const appearanceRef = useRef(appearance)
   appearanceRef.current = appearance
+  const [palette, setPaletteLocal] = useLocalStorage(
+    "palette",
+    paletteSchema,
+    "solstice" as Palette,
+  )
+  const paletteRef = useRef(palette)
+  paletteRef.current = palette
 
   // Live OS dark-mode state, tracked both via the webview's media query and
   // Tauri's window theme events (whichever the platform actually delivers).
@@ -50,11 +64,11 @@ export function useTheme() {
     appearance === "system" ? (systemDark ? "dark" : "light") : appearance
 
   useEffect(() => {
-    document.body.dataset.theme = APPEARANCE_THEME[resolved]
+    document.body.dataset.theme = themeId(palette, resolved)
     // Window chrome (titlebar / DWM / GTK CSD) follows the OS light/dark
     // setting, independent of the in-app choice.
     void getCurrentWindow().setTheme(null)
-  }, [resolved])
+  }, [palette, resolved])
 
   // Reconcile with TOML on mount (TOML wins on conflict).
   useEffect(() => {
@@ -64,6 +78,13 @@ export function useTheme() {
       const parsed = appearanceSchema.safeParse(toml)
       if (parsed.success && parsed.data !== appearanceRef.current) {
         setAppearanceLocal(parsed.data)
+      }
+    })
+    void rpc.config.get_palette().then((toml) => {
+      if (cancelled) return
+      const parsed = paletteSchema.safeParse(toml)
+      if (parsed.success && parsed.data !== paletteRef.current) {
+        setPaletteLocal(parsed.data)
       }
     })
     return () => {
@@ -79,8 +100,15 @@ export function useTheme() {
         setAppearanceLocal(parsed.data)
       }
     })
+    const unlistenPalette = listen<Palette>(PALETTE_CHANGED, (event) => {
+      const parsed = paletteSchema.safeParse(event.payload)
+      if (parsed.success && parsed.data !== paletteRef.current) {
+        setPaletteLocal(parsed.data)
+      }
+    })
     return () => {
       void unlistenPromise.then((fn) => fn())
+      void unlistenPalette.then((fn) => fn())
     }
   }, [])
 
@@ -96,11 +124,23 @@ export function useTheme() {
       })
   }
 
+  const setPalette = (p: Palette) => {
+    setPaletteLocal(p)
+    void rpc.config
+      .set_palette(p)
+      .then(() => {
+        void emit(PALETTE_CHANGED, p)
+      })
+      .catch((err) => {
+        console.error("Failed to persist palette:", err)
+      })
+  }
+
   // The mod+shift+t shortcut: flip between light and dark (an explicit choice,
   // leaving "system" mode).
   const toggleTheme = () => {
     setAppearance(resolved === "dark" ? "light" : "dark")
   }
 
-  return { appearance, resolved, setAppearance, toggleTheme }
+  return { appearance, resolved, setAppearance, toggleTheme, palette, setPalette }
 }

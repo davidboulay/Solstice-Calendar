@@ -6,7 +6,6 @@ import "@/global.css"
 
 import { UpdateNotifier } from "@/components/UpdateNotifier"
 import { AppToolbar } from "@/components/chrome/AppToolbar"
-import { StatusBar } from "@/components/chrome/StatusBar"
 import { EventInspector } from "@/components/event-parts/EventInspector"
 import { NewEventDialog } from "@/components/event-parts/NewEventDialog"
 import { SheetEvent } from "@/components/event-parts/SheetInfo"
@@ -91,7 +90,6 @@ function App() {
         <div className="flex grow min-h-0">
           <div className="flex flex-col grow min-w-0">
             <Main calendarView={calendarView} />
-            <StatusBar />
           </div>
           {dockInspector && <EventInspector />}
         </div>

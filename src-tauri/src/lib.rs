@@ -232,7 +232,13 @@ pub async fn run() {
                 let quit_item = MenuItem::with_id(app, "tray_quit", "Quit", true, None::<&str>)?;
                 let menu = Menu::with_items(app, &[&open_item, &settings_item, &quit_item])?;
 
-                let initial = tray::render_day_icon(chrono::Local::now().day(), false, true);
+                let config = solstice_config::SolsticeConfig::load();
+                let initial = tray::render(
+                    tray::TrayStyle::parse(&config.tray_style),
+                    chrono::Local::now().day(),
+                    false,
+                    true,
+                );
                 match tauri::tray::TrayIconBuilder::with_id(tray::TRAY_ID)
                     .icon(initial)
                     .tooltip("Solstice")

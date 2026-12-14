@@ -6,6 +6,7 @@ import { PeopleOverlaySection } from "@/components/sidebar/people/PeopleOverlayS
 import { SidebarClocks } from "@/components/sidebar/timezones/SidebarClocks"
 import { UpNext } from "@/components/sidebar/upnext/UpNext"
 import { InvitesBadge } from "@/components/toolbar/InvitesBadge"
+import { SyncStatus } from "@/components/toolbar/SyncStatus"
 import { Button } from "@/components/ui/button"
 import { DragRegion } from "@/components/ui/drag-region"
 
@@ -33,10 +34,21 @@ export function Sidebar({ onCollapse }: { onCollapse: () => void }) {
         <DragRegion className="absolute inset-0 h-full" />
         <div className="relative flex items-center justify-between gap-2">
           <NewEventButton label="Create" elevated />
-          {/* Pending invitations, opposite Create. Exactly one badge is
+          {/* Pending invitations and the hide button, opposite Create. Exactly one badge is
               mounted at a time (it also drives the tray dot): here, or in the
               toolbar while the sidebar is hidden. */}
+          <span className="grow" />
           <InvitesBadge persistent />
+          <Button
+            tabIndex={-1}
+            variant="ghost"
+            size="icon"
+            aria-label="Hide sidebar"
+            title="Hide sidebar (Ctrl B)"
+            onClick={onCollapse}
+          >
+            <SidebarIcon className="size-4 text-muted-foreground" />
+          </Button>
         </div>
       </div>
 
@@ -50,22 +62,15 @@ export function Sidebar({ onCollapse }: { onCollapse: () => void }) {
         <CalendarList />
       </div>
 
-      {/* The brand and the hide button, pinned. The toolbar's tint and a soft
+      {/* The brand and the sync state, pinned. The toolbar's tint and a soft
           upward shadow set it apart, so the list reads as scrolling under it. */}
       <div className="relative z-10 h-12 shrink-0 flex items-center gap-2 pl-5 pr-2 border-t border-divider bg-surface-toolbar shadow-[0_-8px_16px_-10px_rgb(0_0_0/0.18)]">
         <SolsticeMark className="size-6" />
         <span className="text-[15px] font-semibold heading">Solstice</span>
         <span className="grow" />
-        <Button
-          tabIndex={-1}
-          variant="ghost"
-          size="icon"
-          aria-label="Hide sidebar"
-          title="Hide sidebar (Ctrl B)"
-          onClick={onCollapse}
-        >
-          <SidebarIcon className="size-4 text-muted-foreground" />
-        </Button>
+        {/* Sync state and "sync now". It lived in a status bar under the grid,
+            which then held nothing else. */}
+        <SyncStatus />
       </div>
     </aside>
   )

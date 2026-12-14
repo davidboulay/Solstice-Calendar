@@ -1,6 +1,13 @@
-//! System-tray icon: the date-aware Solstice panel mark (design option 6b) —
-//! today's day-of-month above the logo bar, one colour, no background — plus
-//! a red dot when a notification (a pending invitation) is waiting.
+//! System-tray icon, in the style picked in Settings → Appearance
+//! (`tray_style` in config.toml), always in the Solstice red, plus a
+//! dot when a notification (a pending invitation) is waiting:
+//!
+//! - `date`: today's day above the logo bar, on an accent tile (the original).
+//! - `calendar`: a small calendar page, accent header with two rings and the
+//!   day in large ink numerals on paper.
+//! - `logo`: the Solstice mark (the Apex sun), no date.
+//! - `mono`: the day and bar alone, in the panel's text colour, no tile, to sit
+//!   with monochrome tray icons.
 //!
 //! The design spec ships this as 31 symbolic SVGs behind a daily-relinked
 //! theme icon, but Tauri trays take a rendered image, not an icon name, so we
@@ -14,7 +21,8 @@ use std::sync::OnceLock;
 use chrono::{Datelike, Local};
 use tauri::image::Image;
 use tauri::{AppHandle, Manager};
-use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Rect, Transform};
+use solstice_config::SolsticeConfig;
+use tiny_skia::{FillRule, LineCap, Paint, PathBuilder, Pixmap, Rect, Stroke, Transform};
 
 pub const TRAY_ID: &str = "solstice-tray";
 const SIZE: u32 = 64;
@@ -43,6 +51,8 @@ pub fn refresh() {
     let app = app.clone();
     let day = Local::now().day();
     let pending = PENDING.load(Ordering::Relaxed);
+    let config = SolsticeConfig::load();
+    let style = TrayStyle::parse(&config.tray_style);
     let for_closure = app.clone();
     let _ = app.run_on_main_thread(move || {
         // Panels follow the OS scheme: light foreground on a dark panel and
@@ -53,7 +63,7 @@ pub fn refresh() {
             .map(|t| t == tauri::Theme::Dark)
             .unwrap_or(true);
         if let Some(tray) = for_closure.tray_by_id(TRAY_ID) {
-            let _ = tray.set_icon(Some(render_day_icon(day, pending, dark_panel)));
+            let _ = tray.set_icon(Some(render(style, day, pending, dark_panel)));
         }
     });
 }
@@ -97,66 +107,175 @@ fn digit_rects(d: u32) -> &'static [(f32, f32, f32, f32)] {
 }
 
 /// Render the panel mark like the mini calendar's today tile: a solid
-/// Solstice-red rounded square carrying the day's digits (skeleton paths, in
-/// the paper colour). A white dot (top-right) marks a pending invitation.
-/// The tile owns its background, so it reads on any panel — `dark_panel` is
-/// unused but kept so a theme-aware variant stays a one-line change.
-pub fn render_day_icon(day: u32, pending: bool, _dark_panel: bool) -> Image<'static> {
-    let mut pm = Pixmap::new(SIZE, SIZE).expect("pixmap");
+/// The tray icon styles; the config stores the lower-case name.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TrayStyle {
+    Date,
+    Calendar,
+    Logo,
+    Mono,
+}
 
-    fn fill_rect(pm: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, p: &Paint) {
-        if let Some(rect) = Rect::from_xywh(x * UNIT, y * UNIT, w * UNIT, h * UNIT) {
-            let path = PathBuilder::from_rect(rect);
-            pm.fill_path(&path, p, FillRule::Winding, Transform::identity(), None);
+impl TrayStyle {
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "calendar" => Self::Calendar,
+            "logo" => Self::Logo,
+            "mono" => Self::Mono,
+            _ => Self::Date,
         }
     }
+}
 
-    // The tile: full-bleed rounded square in the today red (reference:
-    // "CosmiCal Modernized" panel icon — digits above the logo bar, on red).
-    let mut red = Paint::default();
-    red.set_color_rgba8(0xB0, 0x39, 0x2A, 0xff);
-    red.anti_alias = true;
-    if let Some(tile) = rounded_rect(0.0, 0.0, 16.0 * UNIT, 16.0 * UNIT, 4.0 * UNIT) {
-        pm.fill_path(&tile, &red, FillRule::Winding, Transform::identity(), None);
+type Rgb = (u8, u8, u8);
+const PAPER: Rgb = (0xF6, 0xF4, 0xF1);
+const INK: Rgb = (0x2B, 0x23, 0x18);
+
+/// The Solstice red: the tray keeps it whatever the app's theme.
+const ACCENT: Rgb = (0xB0, 0x39, 0x2A);
+
+fn paint((r, g, b): Rgb, alpha: u8) -> Paint<'static> {
+    let mut p = Paint::default();
+    p.set_color_rgba8(r, g, b, alpha);
+    p.anti_alias = true;
+    p
+}
+
+/// Fill a rect given in grid units.
+fn fill_rect(pm: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, p: &Paint) {
+    if let Some(rect) = Rect::from_xywh(x * UNIT, y * UNIT, w * UNIT, h * UNIT) {
+        let path = PathBuilder::from_rect(rect);
+        pm.fill_path(&path, p, FillRule::Winding, Transform::identity(), None);
     }
+}
 
-    // Digits + the logo bar beneath them, in the Day paper colour. The
-    // skeleton glyphs (4.6×6.7) are scaled to the reference's proportions:
-    // digits span ~5.2u tall over a 9.2u bar.
-    let mut paper = Paint::default();
-    paper.set_color_rgba8(0xF6, 0xF4, 0xF1, 0xff);
-    paper.anti_alias = true;
-    const S: f32 = 5.2 / 6.7; // glyph scale
-    const GW: f32 = 4.6 * S;
-    const GAP: f32 = 1.0;
+fn fill_path(pm: &mut Pixmap, path: Option<tiny_skia::Path>, p: &Paint) {
+    if let Some(path) = path {
+        pm.fill_path(&path, p, FillRule::Winding, Transform::identity(), None);
+    }
+}
+
+/// The full-bleed rounded tile, in grid units.
+fn tile(pm: &mut Pixmap, p: &Paint) {
+    fill_path(pm, rounded_rect(0.0, 0.0, 16.0 * UNIT, 16.0 * UNIT, 3.5 * UNIT), p);
+}
+
+/// The day's digits, `height` units tall, centred on `cx`, top at `y0`.
+fn draw_day(pm: &mut Pixmap, day: u32, cx: f32, y0: f32, height: f32, gap: f32, p: &Paint) {
+    let s = height / 6.7; // glyph scale
+    let gw = 4.6 * s;
     let digits: Vec<u32> = if day >= 10 {
         vec![day / 10, day % 10]
     } else {
         vec![day]
     };
-    let run_w = GW * digits.len() as f32 + GAP * (digits.len() as f32 - 1.0);
-    let mut x0 = 8.0 - run_w / 2.0;
-    let y0 = 3.2;
+    let run_w = gw * digits.len() as f32 + gap * (digits.len() as f32 - 1.0);
+    let mut x0 = cx - run_w / 2.0;
     for d in digits {
         for &(rx, ry, rw, rh) in digit_rects(d) {
-            fill_rect(&mut pm, x0 + rx * S, y0 + ry * S, rw * S, rh * S, &paper);
+            fill_rect(pm, x0 + rx * s, y0 + ry * s, rw * s, rh * s, p);
         }
-        x0 += GW + GAP;
+        x0 += gw + gap;
     }
-    // The bar — the constant of the mark.
-    fill_rect(&mut pm, 3.4, 10.6, 9.2, 1.6, &paper);
+}
 
-    // Pending dot: top-right, paper on red with a red ring so it stands out.
-    if pending {
-        if let Some(dot) = PathBuilder::from_circle(12.5 * UNIT, 3.5 * UNIT, 2.2 * UNIT) {
-            pm.fill_path(&dot, &red, FillRule::Winding, Transform::identity(), None);
+/// The pending dot, top-right: `fill` with a ring of `ring`.
+fn pending_dot(pm: &mut Pixmap, fill: &Paint, ring: &Paint) {
+    fill_path(pm, PathBuilder::from_circle(12.5 * UNIT, 3.5 * UNIT, 2.4 * UNIT), ring);
+    fill_path(pm, PathBuilder::from_circle(12.5 * UNIT, 3.5 * UNIT, 1.7 * UNIT), fill);
+}
+
+/// Render the tray icon. `dark_panel` only matters for `mono`, whose mark
+/// takes the panel's text colour; the other styles own their background.
+pub fn render(style: TrayStyle, day: u32, pending: bool, dark_panel: bool) -> Image<'static> {
+    let mut pm = Pixmap::new(SIZE, SIZE).expect("pixmap");
+    let accent_p = paint(ACCENT, 0xff);
+    let paper_p = paint(PAPER, 0xff);
+    let ink_p = paint(INK, 0xff);
+
+    match style {
+        TrayStyle::Date => {
+            tile(&mut pm, &accent_p);
+            draw_day(&mut pm, day, 8.0, 3.2, 5.2, 1.0, &paper_p);
+            fill_rect(&mut pm, 3.4, 10.6, 9.2, 1.6, &paper_p); // the logo bar
+            if pending {
+                pending_dot(&mut pm, &paper_p, &accent_p);
+            }
         }
-        if let Some(dot) = PathBuilder::from_circle(12.5 * UNIT, 3.5 * UNIT, 1.6 * UNIT) {
-            pm.fill_path(&dot, &paper, FillRule::Winding, Transform::identity(), None);
+        TrayStyle::Calendar => {
+            // Paper page, accent header across its rounded top.
+            tile(&mut pm, &paper_p);
+            let (r, h) = (3.5 * UNIT, 4.8 * UNIT);
+            let w = 16.0 * UNIT;
+            let mut pb = PathBuilder::new();
+            pb.move_to(0.0, h);
+            pb.line_to(0.0, r);
+            pb.quad_to(0.0, 0.0, r, 0.0);
+            pb.line_to(w - r, 0.0);
+            pb.quad_to(w, 0.0, w, r);
+            pb.line_to(w, h);
+            pb.close();
+            fill_path(&mut pm, pb.finish(), &accent_p);
+            // Two binder rings punched through the header.
+            for x in [4.6, 11.4] {
+                fill_path(&mut pm, PathBuilder::from_circle(x * UNIT, 2.4 * UNIT, 0.9 * UNIT), &paper_p);
+            }
+            // The day, large, in ink on the page.
+            draw_day(&mut pm, day, 8.0, 6.4, 7.6, 0.9, &ink_p);
+            if pending {
+                pending_dot(&mut pm, &accent_p, &paper_p);
+            }
+        }
+        TrayStyle::Logo => {
+            // The Apex mark (src-tauri/icons/master.svg on a 100 grid, × 0.16),
+            // with a heavier arc and sun so it reads at panel size.
+            tile(&mut pm, &accent_p);
+            let k = 0.16 * UNIT;
+            let mut pb = PathBuilder::new();
+            pb.move_to(20.0 * k, 74.0 * k);
+            pb.quad_to(50.0 * k, 6.0 * k, 80.0 * k, 74.0 * k);
+            if let Some(arc) = pb.finish() {
+                let stroke = Stroke {
+                    width: 9.0 * k,
+                    line_cap: LineCap::Round,
+                    ..Stroke::default()
+                };
+                pm.stroke_path(&arc, &paint(PAPER, 0x99), &stroke, Transform::identity(), None);
+            }
+            fill_path(&mut pm, PathBuilder::from_circle(50.0 * k, 40.0 * k, 14.0 * k), &paper_p);
+            if pending {
+                pending_dot(&mut pm, &paper_p, &accent_p);
+            }
+        }
+        TrayStyle::Mono => {
+            let fg = paint(if dark_panel { PAPER } else { INK }, 0xff);
+            draw_day(&mut pm, day, 8.0, 1.6, 9.0, 1.1, &fg);
+            fill_rect(&mut pm, 2.6, 12.6, 10.8, 1.8, &fg);
+            if pending {
+                // The accent dot cuts into the digits, ringed in transparency.
+                let mut clear = Paint::default();
+                clear.set_color_rgba8(0, 0, 0, 0);
+                clear.blend_mode = tiny_skia::BlendMode::Clear;
+                fill_path(&mut pm, PathBuilder::from_circle(13.4 * UNIT, 2.6 * UNIT, 2.6 * UNIT), &clear);
+                fill_path(&mut pm, PathBuilder::from_circle(13.4 * UNIT, 2.6 * UNIT, 1.9 * UNIT), &accent_p);
+            }
         }
     }
 
     Image::new_owned(unpremultiply(pm.data()), SIZE, SIZE)
+}
+
+/// A preview of a style as a PNG data URL, for the Settings picker.
+pub fn preview_data_url(style: TrayStyle, pending: bool, dark_panel: bool) -> String {
+    use base64::Engine;
+    let img = render(style, Local::now().day(), pending, dark_panel);
+    let mut pm = Pixmap::new(SIZE, SIZE).expect("pixmap");
+    // `render` hands back straight alpha; tiny-skia stores premultiplied.
+    for (dst, src) in pm.pixels_mut().iter_mut().zip(img.rgba().as_chunks::<4>().0) {
+        *dst = tiny_skia::ColorU8::from_rgba(src[0], src[1], src[2], src[3]).premultiply();
+    }
+    let png = pm.encode_png().unwrap_or_default();
+    format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png))
 }
 
 fn rounded_rect(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tiny_skia::Path> {
@@ -195,17 +314,23 @@ fn unpremultiply(premul: &[u8]) -> Vec<u8> {
 mod tests {
     use super::*;
 
-    /// Renders the panel icon to a PNG for visual review:
+    /// Renders every style to PNGs for visual review:
     /// `cargo test -p solstice render_icon_preview -- --ignored`
     #[test]
     #[ignore]
     fn render_icon_preview() {
-        let img = render_day_icon(26, false, true);
-        let mut pm = Pixmap::new(SIZE, SIZE).unwrap();
-        let data = pm.data_mut();
-        data.copy_from_slice(img.rgba());
-        let out = std::env::temp_dir().join("solstice-tray-preview.png");
-        pm.save_png(&out).unwrap();
-        eprintln!("wrote {}", out.display());
+        for style in [TrayStyle::Date, TrayStyle::Calendar, TrayStyle::Logo, TrayStyle::Mono] {
+            for (pending, dark) in [(false, true), (true, true), (false, false)] {
+                let img = render(style, 26, pending, dark);
+                let mut pm = Pixmap::new(SIZE, SIZE).unwrap();
+                for (dst, src) in pm.pixels_mut().iter_mut().zip(img.rgba().as_chunks::<4>().0) {
+                    *dst = tiny_skia::ColorU8::from_rgba(src[0], src[1], src[2], src[3]).premultiply();
+                }
+                let name = format!("solstice-tray-{style:?}-{pending}-{dark}.png").to_lowercase();
+                let out = std::env::temp_dir().join(name);
+                pm.save_png(&out).unwrap();
+                eprintln!("wrote {}", out.display());
+            }
+        }
     }
 }

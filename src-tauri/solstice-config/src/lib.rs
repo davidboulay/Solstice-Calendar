@@ -13,6 +13,16 @@ fn default_appearance() -> String {
     "light".to_string()
 }
 
+/// The warm Solstice palette; "slate" and "pine" are the alternatives.
+fn default_palette() -> String {
+    "solstice".to_string()
+}
+
+/// The tray icon: today's date on an accent tile.
+fn default_tray_style() -> String {
+    "date".to_string()
+}
+
 fn default_time_format() -> String {
     "24h".to_string()
 }
@@ -39,6 +49,12 @@ pub struct SolsticeConfig {
     /// "system" follows the OS dark-mode setting live.
     #[serde(default = "default_appearance")]
     pub appearance: String,
+    /// "solstice" | "slate" | "pine" — the color palette, in both Day and Night.
+    #[serde(default = "default_palette")]
+    pub palette: String,
+    /// "date" | "calendar" | "logo" | "mono" — the system-tray icon style.
+    #[serde(default = "default_tray_style")]
+    pub tray_style: String,
     /// "24h" | "12h" — how times render throughout the app and notifications.
     #[serde(default = "default_time_format")]
     pub time_format: String,
@@ -79,6 +95,8 @@ impl Default for SolsticeConfig {
     fn default() -> Self {
         Self {
             appearance: default_appearance(),
+            palette: default_palette(),
+            tray_style: default_tray_style(),
             time_format: default_time_format(),
             default_reminders: default_reminders_default(),
             default_calendar_slug: None,

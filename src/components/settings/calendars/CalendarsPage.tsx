@@ -25,6 +25,7 @@ import { useSettings } from "@/contexts/SettingsContext"
 
 import { useCalendarReorder } from "@/hooks/useCalendarReorder"
 import type { Calendar } from "@/lib/cal-source"
+import { byCalendarPriority } from "@/lib/calendar-order"
 import { getProviderDisplayName } from "@/lib/providers"
 import { cn } from "@/lib/utils"
 
@@ -39,7 +40,8 @@ export function CalendarsPage() {
   const reorder = useCalendarReorder(calendars, reorderCalendars)
   const [showAdd, setShowAdd] = useState(false)
 
-  const remoteCalendars = calendars.filter((c) => c.provider !== null)
+  // The sidebar's order: own, shared, rooms, then subscriptions.
+  const remoteCalendars = byCalendarPriority(calendars.filter((c) => c.provider !== null))
   const localCalendars = calendars.filter((c) => c.provider === null)
   const calendarsByProvider = Object.groupBy(remoteCalendars, (c) => c.provider as string)
 
