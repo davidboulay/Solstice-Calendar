@@ -3,7 +3,7 @@ members = ["reminder-core", "notifierd", "solstice-config"]
 
 [package]
 name = "solstice"
-version = "1.6.0"
+version = "1.6.1"
 description = "Native calendar for Linux with Google, Outlook and iCloud sync"
 authors = ["David Boulay"]
 edition = "2024"
@@ -61,3 +61,5 @@ rrule = "0.12"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
+# Same major as tao's gtk, so no second copy: sets the program name (below).
+glib = "0.22"

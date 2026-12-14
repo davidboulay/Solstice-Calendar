@@ -90,6 +90,24 @@ pub async fn run() {
         }
     }
 
+    // On Wayland the window's app id is GLib's program name, and desktops look
+    // the icon up by matching it to a desktop entry's file name, case and all.
+    // The packages install Solstice.desktop (tauri-bundler names it after
+    // productName), while the program name defaults to the binary's,
+    // "solstice": no match, so KDE drew its generic Wayland icon. Name the
+    // program after the entry, before GTK starts. Wayland only: on X11 the
+    // program name is also WM_CLASS's instance name, which the entry's
+    // StartupWMClass=solstice already matches.
+    #[cfg(target_os = "linux")]
+    {
+        let backend = std::env::var("GDK_BACKEND").unwrap_or_default();
+        let on_wayland = std::env::var_os("WAYLAND_DISPLAY").is_some()
+            && (backend.is_empty() || backend.starts_with("wayland"));
+        if on_wayland {
+            glib::set_prgname(Some("Solstice"));
+        }
+    }
+
     // Debug builds have no installed desktop entry, so Wayland desktops would
     // show a generic icon for the window. See dev_desktop_entry.
     #[cfg(all(target_os = "linux", debug_assertions))]

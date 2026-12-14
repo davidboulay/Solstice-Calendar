@@ -4099,7 +4099,7 @@ dependencies = [
 
 [[package]]
 name = "solstice"
-version = "1.6.0"
+version = "1.6.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -4107,6 +4107,7 @@ dependencies = [
  "chrono-tz 0.10.4",
  "dirs 5.0.1",
  "futures",
+ "glib",
  "libc",
  "log",
  "rand 0.8.8",
