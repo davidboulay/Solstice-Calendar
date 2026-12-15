@@ -53,7 +53,7 @@ export const NAV_ITEMS = [
   {
     tab: "accounts" as const,
     label: "Accounts",
-    description: "Google, iCloud, Outlook and local calendars.",
+    description: "Google, iCloud and local calendars.",
     icon: UserIcon,
     tint: "#2f9e6e",
     page: AccountsPage,

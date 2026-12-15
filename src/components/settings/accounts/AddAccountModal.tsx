@@ -18,6 +18,7 @@ import { CALENDAR_DATA_CHANGED } from "@/rpc/events"
 import { useCalendars } from "@/contexts/CalendarStateContext"
 
 import { getProviderDisplayName, getProviderIcon } from "@/lib/providers"
+import { cn } from "@/lib/utils"
 
 import { CalendarIcon } from "@/icons/calendar"
 import { ChevronLeftIcon } from "@/icons/chevron-left"
@@ -135,8 +136,8 @@ export function AddAccountModal({
               <ProviderRow
                 icon={<MicrosoftIcon className="size-5" />}
                 label="Microsoft Outlook"
-                description="Microsoft 365 or Outlook.com — sign in with your browser"
-                onClick={() => pick("outlook")}
+                description="Microsoft 365 and Outlook.com"
+                comingSoon
               />
               <ProviderRow
                 icon={<AppleIcon className="size-5" />}
@@ -294,17 +295,24 @@ function ProviderRow({
   label,
   description,
   onClick,
+  comingSoon = false,
 }: {
   icon: React.ReactNode
   label: string
   description: string
-  onClick: () => void
+  onClick?: () => void
+  /** Shown but not offered yet: greyed out, with a "Coming soon" badge. */
+  comingSoon?: boolean
 }) {
   return (
     <button
       type="button"
-      onClick={onClick}
-      className="flex w-full min-w-0 items-center gap-3 rounded-md border border-divider px-3 py-2.5 text-left hover:bg-hover cursor-pointer"
+      onClick={comingSoon ? undefined : onClick}
+      disabled={comingSoon}
+      className={cn(
+        "flex w-full min-w-0 items-center gap-3 rounded-md border border-divider px-3 py-2.5 text-left",
+        comingSoon ? "cursor-default opacity-60" : "hover:bg-hover cursor-pointer",
+      )}
     >
       <div className="size-9 rounded-lg bg-secondary flex items-center justify-center shrink-0">
         {icon}
@@ -313,6 +321,11 @@ function ProviderRow({
         <span className="text-sm font-medium">{label}</span>
         <span className="text-xs text-muted-foreground truncate">{description}</span>
       </div>
+      {comingSoon && (
+        <span className="ml-auto shrink-0 rounded-full bg-secondary px-2 py-0.5 text-[11px] font-medium text-muted-foreground shadow-button-border">
+          Coming soon
+        </span>
+      )}
     </button>
   )
 }

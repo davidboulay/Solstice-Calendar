@@ -29,7 +29,7 @@ changes arrive incrementally into a local SQLite store, and the app opens
 instantly and keeps working when you're offline. Reminders come from a small
 background service, so they fire even when the window is closed.
 
-<img src="docs/media/week-day.jpg" width="49%" alt="Solstice Day: the week view with a sidebar showing Up next, a mini calendar and the calendar list, a red pill marking 10:40 in the time column, and the Quarterly planning event open in the panel on the right with its guests, notes and a Join with Google Meet button"> <img src="docs/media/week-night.jpg" width="49%" alt="The same week in Solstice Night: dark brown surfaces, muted event tiles and the same open event panel">
+<a href="docs/media/week-day.jpg?raw=true"><img src="docs/media/week-day.jpg" width="49%" alt="Solstice Day: the week view with a sidebar showing Up next, a mini calendar and the calendar list, a red pill marking 10:40 in the time column, and the Quarterly planning event open in the panel on the right with its guests, notes and a Join with Google Meet button"></a> <a href="docs/media/week-night.jpg?raw=true"><img src="docs/media/week-night.jpg" width="49%" alt="The same week in Solstice Night: dark brown surfaces, muted event tiles and the same open event panel"></a>
 
 <sub>**Solstice Day and Night**: the same week in both appearances. Every name, event and address in these pictures is made up ([how](#screenshots)).</sub>
 
@@ -52,7 +52,7 @@ background service, so they fire even when the window is closed.
 
 ### Search or create, from the keyboard
 
-<img src="docs/media/search.jpg" width="100%" alt="The search window in the middle of the screen over the week view: the typed sentence Lunch with Ana Fri 12:30 at Café Lisboa, a Create row with chips for Fri 18 Dec, 12:30 to 13:30 and Café Lisboa, and two matching events below">
+<a href="docs/media/search.jpg?raw=true"><img src="docs/media/search.jpg" width="100%" alt="The search window in the middle of the screen over the week view: the typed sentence Lunch with Ana Fri 12:30 at Café Lisboa, a Create row with chips for Fri 18 Dec, 12:30 to 13:30 and Café Lisboa, and two matching events below"></a>
 
 <kbd>Ctrl</kbd>+<kbd>K</kbd> opens a search window in the middle of the screen. Type
 to search every calendar; type a sentence with a date or a time and the first row
@@ -62,13 +62,13 @@ creates it, with chips that show what Solstice understood before you press
 ### Sync, done properly
 
 - **Google, iCloud and local calendars**, each account signed in on its own and
-  named the way you want (_Work_, _Personal_). Microsoft Outlook works too when
-  the build includes a Microsoft app ID ([details](#microsoft-outlook)).
+  named the way you want (_Work_, _Personal_). Microsoft 365 and Outlook.com
+  are [coming soon](#microsoft-outlook-coming-soon).
 - **Recurring events in full**: change or delete one occurrence, the whole
   series, or _this and following events_, on every provider.
 - **Invitations**: a badge counts the ones waiting; answer _Yes_, _No_ or
   _Maybe_ from the list or the event panel, on the account that was invited.
-- **Meeting links**: add a real Google Meet or Microsoft Teams link when you
+- **Meeting links**: add a real Google Meet link when you
   create an event, then join it or copy it from the panel.
 - **A guard against mass deletions**: if a sync would remove ten or more events,
   and more than half of a calendar, Solstice holds the deletions back and asks first.
@@ -91,7 +91,7 @@ creates it, with chips that show what Solstice understood before you press
 
 ### Three palettes, light and dark
 
-<img src="docs/media/slate-night.jpg" width="49%" alt="The week view in the Slate palette, dark: blue-grey surfaces with a blue accent for today and the current time"> <img src="docs/media/pine-day.jpg" width="49%" alt="The week view in the Pine palette, light: pale green-grey surfaces with a deep green accent">
+<a href="docs/media/slate-night.jpg?raw=true"><img src="docs/media/slate-night.jpg" width="49%" alt="The week view in the Slate palette, dark: blue-grey surfaces with a blue accent for today and the current time"></a> <a href="docs/media/pine-day.jpg?raw=true"><img src="docs/media/pine-day.jpg" width="49%" alt="The week view in the Pine palette, light: pale green-grey surfaces with a deep green accent"></a>
 
 <sub>**Slate** (night) and **Pine** (day), next to the original **Solstice**. Each has a Day and a Night version, or follows the system's dark mode.</sub>
 
@@ -101,7 +101,7 @@ identity while the whole screen reads as one family. Event tiles keep the same
 colors in every palette. The typeface is **Inter Tight**, with tabular figures
 for every time, date and count.
 
-<img src="docs/media/month.jpg" width="100%" alt="The month view: five weeks of days with colored dots, times and titles, an all-day band for Q3 planning week, a striped tile for an invitation not yet answered, and +1 more links on busy days">
+<a href="docs/media/month.jpg?raw=true"><img src="docs/media/month.jpg" width="100%" alt="The month view: five weeks of days with colored dots, times and titles, an all-day band for Q3 planning week, a striped tile for an invitation not yet answered, and +1 more links on busy days"></a>
 
 <sub>**Month view**. The striped tile is an invitation you haven't answered yet.</sub>
 
@@ -172,17 +172,17 @@ version and how to get it.
 
 ## How sync works
 
-<img src="docs/media/settings.jpg" width="600" alt="The Settings window, Calendars page: a sidebar with General, Date and Time, Accounts, Calendars, Reminders, Weather, Appearance and About, and on the right the calendars grouped under Google, iCloud and Local, with Work marked as the default">
+<a href="docs/media/settings.jpg?raw=true"><img src="docs/media/settings.jpg" width="600" alt="The Settings window, Calendars page: a sidebar with General, Date and Time, Accounts, Calendars, Reminders, Weather, Appearance and About, and on the right the calendars grouped under Google, iCloud and Local, with Work marked as the default"></a>
 
 <sub>**Settings → Calendars**: one window, a page per topic.</sub>
 
-|                                 | Google                                            | iCloud                            | Local | Microsoft Outlook          |
-| ------------------------------- | ------------------------------------------------- | --------------------------------- | ----- | -------------------------- |
-| **Sign-in**                     | OAuth in your browser                             | Apple ID + app-specific password  | none  | OAuth in your browser      |
-| **Protocol**                    | Google Calendar API                               | CalDAV                            | —     | Microsoft Graph            |
-| **Updates**                     | incremental (sync tokens), plus a daily full pass | only calendars whose CTag changed | —     | a date window around today |
-| **Meeting links**               | Google Meet                                       | —                                 | —     | Microsoft Teams            |
-| **Contacts in the guest field** | yes                                               | —                                 | —     | yes                        |
+|                                 | Google                                            | iCloud                            | Local |
+| ------------------------------- | ------------------------------------------------- | --------------------------------- | ----- |
+| **Sign-in**                     | OAuth in your browser                             | Apple ID + app-specific password  | none  |
+| **Protocol**                    | Google Calendar API                               | CalDAV                            | —     |
+| **Updates**                     | incremental (sync tokens), plus a daily full pass | only calendars whose CTag changed | —     |
+| **Meeting links**               | Google Meet                                       | —                                 | —     |
+| **Contacts in the guest field** | yes                                               | —                                 | —     |
 
 - **One store for everything.** Every account syncs into one SQLite database
   that holds _occurrences_, with recurring series already expanded. The interface
@@ -192,25 +192,16 @@ version and how to get it.
 - **Accounts stay separate.** Each has its own credentials and can be paused or
   removed without touching the others.
 
-### Microsoft Outlook
+### Microsoft Outlook (coming soon)
 
-Outlook needs a Microsoft (Azure) app registration ID, which is public and has no
-secret. The release builds don't include one yet. To use Outlook, build Solstice
-with your own:
-
-```bash
-SOLSTICE_MS_CLIENT_ID=<your-app-id> pnpm tauri build
-```
-
-The app registration must be a public client with the redirect URI
-`http://localhost` and these delegated permissions: `Calendars.ReadWrite`,
-`User.Read`, `People.Read` and `offline_access`.
+Microsoft 365 and Outlook.com accounts are not supported yet. They are coming
+in a future release; until then, _Add calendar_ shows them as _Coming soon_.
 
 ## Privacy
 
 Solstice has no account of its own, no analytics and no telemetry. It talks to:
 
-- **your calendar providers** (Google, Apple, Microsoft), for the accounts you add;
+- **your calendar providers** (Google, Apple), for the accounts you add;
 - **[Open-Meteo](https://open-meteo.com)**, for the forecast and to look up the
   place you type, with no API key;
 - **an IP location service** (ipwho.is, with geojs.io and ipapi.co as
@@ -250,7 +241,7 @@ Everything else stays on your computer:
 | App shell, tray, windows | **Tauri v2** (Rust), WebKitGTK                                                                                                       |
 | Interface                | **React 19**, Tailwind CSS v4, Radix / shadcn components                                                                             |
 | Front ↔ back             | **taurpc**: typed RPC, TypeScript bindings generated from the Rust types                                                             |
-| Sync engine              | Rust: Google Calendar API, CalDAV, Microsoft Graph, into **SQLite**                                                                  |
+| Sync engine              | Rust: Google Calendar API and CalDAV, into **SQLite**                                                                                |
 | Event times              | an `EventTime` type that keeps zoned, UTC, floating and all-day times apart ([docs/event-time-system.md](docs/event-time-system.md)) |
 | Reminders                | `solstice-notifierd`, a systemd user service that reads the store and calls `notify-send`                                            |
 | Settings                 | `solstice-config`, shared by the app and the service                                                                                 |
@@ -262,7 +253,7 @@ src/                    React interface
   themes/               the Solstice, Slate and Pine palettes, Day and Night
   demo/                 the made-up backend for the README screenshots
 src-tauri/
-  src/engine/           sync engine: store, google/, caldav/, ms/, recurring-event writes
+  src/engine/           sync engine: store, google/, caldav/, recurring-event writes
   src/routes/           RPC procedures (engine, config, platform)
   src/tray.rs           the tray icon, drawn in four styles
   reminder-core/        reminder logic shared by the app and the service
