@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button"
+import { Kbd, KbdGroup } from "@/components/ui/kbd"
 import { ShortcutTooltip } from "@/components/ui/shortcut-tooltip"
 
 import { useCreateEventGate } from "@/contexts/CreateEventGateContext"
@@ -36,7 +37,7 @@ export function NewEventButton({
         className={cn(
           "gap-1.5 shrink-0 font-semibold",
           elevated &&
-            "h-12 gap-2.5 self-start rounded-2xl bg-background pl-4 pr-6 text-sm text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.08),0_4px_14px_rgb(0_0_0/0.07)] ring-1 ring-divider transition-[box-shadow,translate] hover:bg-background hover:-translate-y-px hover:shadow-[0_2px_4px_rgb(0_0_0/0.08),0_8px_22px_rgb(0_0_0/0.1)] active:translate-y-0",
+            "h-12 gap-2 self-start rounded-2xl bg-background pl-3.5 pr-3 text-sm text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.08),0_4px_14px_rgb(0_0_0/0.07)] ring-1 ring-divider transition-[box-shadow,translate] hover:bg-background hover:-translate-y-px hover:shadow-[0_2px_4px_rgb(0_0_0/0.08),0_8px_22px_rgb(0_0_0/0.1)] active:translate-y-0",
           className,
         )}
         onClick={() => {
@@ -49,6 +50,13 @@ export function NewEventButton({
       >
         <PlusIcon className={elevated ? "size-5" : "size-4"} />
         <span className={labelClassName}>{label}</span>
+        {/* The sidebar's Create shows its keys, as the search field does. */}
+        {elevated && (
+          <KbdGroup className="gap-0.5">
+            <Kbd>Ctrl</Kbd>
+            <Kbd>N</Kbd>
+          </KbdGroup>
+        )}
       </Button>
     </ShortcutTooltip>
   )

@@ -12,6 +12,8 @@ import { useSettings } from "@/contexts/SettingsContext"
 
 import { eventKey, type CalendarEvent } from "@/lib/cal-events"
 import { getCalendarEventsForRange } from "@/lib/cal-events-range"
+import type { Calendar } from "@/lib/cal-source"
+import { byCalendarPriority } from "@/lib/calendar-order"
 import { getCalendarColor, solsticeCalendarColor } from "@/lib/calendar-styles"
 import { formatTime, instantForOrdering, isAllDay } from "@/lib/event-time"
 import { getUserResponseStatus } from "@/lib/event-utils"
@@ -25,6 +27,39 @@ import { VideoIcon } from "@/icons/video"
 
 /** How many of today's remaining events the block lists. */
 const MAX_ITEMS = 4
+
+/** One row of the list: an event, and every calendar it appears on. */
+type Entry = { event: CalendarEvent; calendars: Calendar[] }
+
+/**
+ * Merge copies of the same event on several calendars into one entry, as the
+ * week grid merges them into one striped tile: "same" is the same title, start
+ * and end. The kept copy (what a click opens) is a writable one if any, else
+ * the first in calendar order; the calendars are listed in that order.
+ */
+function mergeDuplicates(events: CalendarEvent[], calendars: Calendar[]): Entry[] {
+  const rank = new Map(byCalendarPriority(calendars).map((c, i) => [c.slug, i]))
+  const rankOf = (e: CalendarEvent) => rank.get(e.calendar_slug) ?? Number.MAX_SAFE_INTEGER
+  const bySlug = new Map(calendars.map((c) => [c.slug, c]))
+  const groups = new Map<string, CalendarEvent[]>()
+  for (const e of events) {
+    const key = `${e.summary}|${e.dateInfo.startMs}|${instantForOrdering(e.end).epochMilliseconds}`
+    const g = groups.get(key)
+    if (g) g.push(e)
+    else groups.set(key, [e])
+  }
+  // Map keeps insertion order, so entries stay in start-time order.
+  return [...groups.values()].map((g) => {
+    const ordered = [...g].sort((a, b) => rankOf(a) - rankOf(b))
+    const writable = ordered.find((e) => !bySlug.get(e.calendar_slug)?.read_only)
+    const cals: Calendar[] = []
+    for (const e of ordered) {
+      const c = bySlug.get(e.calendar_slug)
+      if (c && !cals.includes(c)) cals.push(c)
+    }
+    return { event: writable ?? ordered[0], calendars: cals }
+  })
+}
 
 /**
  * "What's next?" — the sidebar's first answer. Today's remaining timed events
@@ -84,9 +119,10 @@ export function UpNext() {
     .filter((e) => !isAllDay(e.start))
     .filter((e) => getUserResponseStatus(e, calendars) !== "declined")
     .sort((a, b) => a.dateInfo.startMs - b.dateInfo.startMs)
-  const upcoming = timed
-    .filter((e) => e.dateInfo.startMs < tomorrowMs && endMs(e) > now)
-    .slice(0, MAX_ITEMS)
+  const upcoming = mergeDuplicates(
+    timed.filter((e) => e.dateInfo.startMs < tomorrowMs && endMs(e) > now),
+    calendars,
+  ).slice(0, MAX_ITEMS)
   const tomorrowFirst = timed.find((e) => e.dateInfo.startMs >= tomorrowMs)
   const evening = new Date(now).getHours() >= 18
 
@@ -95,11 +131,25 @@ export function UpNext() {
     setActiveEventKey(eventKey(e))
   }
 
-  const [first, ...rest] = upcoming
+  const [firstEntry, ...rest] = upcoming
+  const first = firstEntry?.event
   const firstLive = !!first && first.dateInfo.startMs <= now
   const meeting = first ? findMeetingLink(first) : null
-  const color = (e: CalendarEvent) =>
-    solsticeCalendarColor(getCalendarColor(calendars.find((c) => c.slug === e.calendar_slug)))
+  // The dot: one calendar's color, or split between each calendar's color for
+  // an event on several (Up next's version of the grid's striped tile).
+  const dotStyle = (cals: Calendar[]) => {
+    const colors = [...new Set(cals.map((c) => solsticeCalendarColor(getCalendarColor(c))))]
+    if (colors.length < 2) return { backgroundColor: colors[0] ?? "var(--primary)" }
+    const step = 100 / colors.length
+    const stops = colors.map((c, i) => `${c} ${i * step}% ${(i + 1) * step}%`).join(", ")
+    return { background: `conic-gradient(${stops})` }
+  }
+  // Where it comes from: "Work", "Work + Team", "Work + 2 more".
+  const calendarNames = (cals: Calendar[]) => {
+    const names = cals.map((c) => c.name).filter((n): n is string => !!n)
+    if (names.length <= 2) return names.join(" + ") || null
+    return `${names[0]} + ${names.length - 1} more`
+  }
 
   return (
     <section aria-labelledby="up-next-heading" className="flex flex-col gap-2 px-5">
@@ -147,7 +197,7 @@ export function UpNext() {
               >
                 <span
                   className="size-2 shrink-0 rounded-full"
-                  style={{ backgroundColor: color(tomorrowFirst) }}
+                  style={dotStyle(calendars.filter((c) => c.slug === tomorrowFirst.calendar_slug))}
                 />
                 <span className="shrink-0 text-muted-foreground numerical">
                   Tomorrow {formatTime(tomorrowFirst.start, timeFormat)}
@@ -170,7 +220,7 @@ export function UpNext() {
           >
             <span
               className="mt-1.5 size-2 shrink-0 rounded-full"
-              style={{ backgroundColor: color(first) }}
+              style={dotStyle(firstEntry.calendars)}
             />
             <span className="flex min-w-0 flex-col">
               <span className="truncate text-sm font-semibold">
@@ -187,6 +237,11 @@ export function UpNext() {
                   ? `Now · until ${formatTime(first.end, timeFormat)}`
                   : `${formatTime(first.start, timeFormat)} – ${formatTime(first.end, timeFormat)}`}
               </span>
+              {calendarNames(firstEntry.calendars) && (
+                <span className="truncate text-xs text-muted-foreground">
+                  {calendarNames(firstEntry.calendars)}
+                </span>
+              )}
             </span>
           </button>
         )}
@@ -206,18 +261,30 @@ export function UpNext() {
         {rest.length > 0 && (
           <>
             <div className="h-px bg-divider" />
-            <ul className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13px]">
-              {rest.map((e) => (
-                <li key={eventKey(e)} className="contents">
-                  <span className="text-muted-foreground numerical">
-                    {formatTime(e.start, timeFormat)}
-                  </span>
+            <ul className="flex flex-col gap-2 text-[13px]">
+              {rest.map(({ event: e, calendars: cals }) => (
+                <li key={eventKey(e)}>
+                  {/* Time, the calendar's color dot, then the title over the
+                      calendar's name, like the event above. */}
                   <button
                     type="button"
-                    className="truncate text-left cursor-pointer hover:underline"
+                    className="group grid w-full cursor-pointer grid-cols-[auto_auto_minmax(0,1fr)] items-start gap-x-2.5 text-left"
                     onClick={() => open(e)}
                   >
-                    {e.summary || "(untitled)"}
+                    <span className="text-muted-foreground numerical">
+                      {formatTime(e.start, timeFormat)}
+                    </span>
+                    <span className="mt-1.5 size-2 rounded-full" style={dotStyle(cals)} />
+                    <span className="flex min-w-0 flex-col">
+                      <span className="truncate group-hover:underline">
+                        {e.summary || "(untitled)"}
+                      </span>
+                      {calendarNames(cals) && (
+                        <span className="truncate text-xs text-muted-foreground">
+                          {calendarNames(cals)}
+                        </span>
+                      )}
+                    </span>
                   </button>
                 </li>
               ))}

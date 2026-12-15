@@ -13,7 +13,7 @@ import { WindowCloseButton } from "@/components/chrome/WindowCloseButton"
 import { InvitesBadge } from "@/components/toolbar/InvitesBadge"
 import { SettingsButton } from "@/components/toolbar/SettingsButton"
 import { SyncStatus } from "@/components/toolbar/SyncStatus"
-import { SearchBar } from "@/components/toolbar/search/SearchBar"
+import { SearchTrigger } from "@/components/toolbar/search/SearchTrigger"
 import { Button } from "@/components/ui/button"
 import { DragRegion } from "@/components/ui/drag-region"
 import { ShortcutTooltip } from "@/components/ui/shortcut-tooltip"
@@ -160,12 +160,7 @@ export function AppToolbar({
 
       <DragRegion className="grow shrink! h-full min-w-2" />
 
-      <SearchBar
-        className="h-9 rounded-[10px] @max-[1000px]:not-focus:not-data-filled:placeholder:text-transparent"
-        widthClassName="w-[220px] @min-[1200px]:w-[260px] @max-[1000px]:w-9 @max-[1000px]:focus:w-[240px] @max-[1000px]:data-filled:w-[240px]"
-        shortcutClassName="@max-[1000px]:hidden"
-        eventPopoverSide="left"
-      />
+      <SearchTrigger />
       <ViewSwitcher value={calendarView} onChange={onChangeCalendarView} />
       {/* In the sidebar (top row and footer); here only while it is hidden. */}
       {onShowSidebar && <InvitesBadge persistent />}

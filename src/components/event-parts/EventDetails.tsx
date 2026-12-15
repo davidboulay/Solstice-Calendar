@@ -196,14 +196,17 @@ export function EventDetails({
         )}
 
         {meeting && (
-          <Row icon={<VideoIcon className="size-4 text-muted-foreground" />} className="mt-4">
+          // The camera sits in the button, as in Up next's Join button, so
+          // the rail stays empty rather than showing it twice.
+          <Row icon={null} className="mt-4">
             <div className="flex items-center gap-1.5">
               <Button
-                className="grow uppercase tracking-[0.06em] text-xs font-semibold"
+                className="grow gap-1.5 text-xs font-semibold"
                 onClick={() =>
                   void import("@tauri-apps/plugin-opener").then((m) => m.openUrl(meeting.url))
                 }
               >
+                <VideoIcon className="size-4" />
                 {joinLabel(meeting)}
               </Button>
               <ActionButton

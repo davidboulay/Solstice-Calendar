@@ -1,6 +1,14 @@
 import { openUrl } from "@tauri-apps/plugin-opener"
 import { format, startOfDay, startOfWeek } from "date-fns"
-import { RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
+import {
+  type ReactNode,
+  RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react"
 
 import { WeekAllDayBar } from "@/components/events-blocks/week-view/AllDayEventBlock"
 import { WeekTimedEvent } from "@/components/events-blocks/week-view/TimedEventBlock"
@@ -1149,25 +1157,23 @@ function NowLine({
         className="absolute inset-x-0 z-[46] flex items-center pointer-events-none"
         style={{ top: lineTop, height: 1 }}
       >
+        {/* The time as a solid pill on the line, white on the now-line red,
+            4px in from the grid (the design's week view). */}
         <span
-          className="sticky left-0 shrink-0 pr-1 text-right text-[10px] font-semibold numerical leading-none bg-surface-grid -translate-y-1/2"
-          style={{ width: leftGutterWidth, color: NOW_LINE_COLOR }}
+          className="sticky left-0 flex shrink-0 justify-end pr-1 -translate-y-1/2"
+          style={{ width: leftGutterWidth }}
         >
-          {fmt(leftZone)}
+          <NowPill color={NOW_LINE_COLOR}>{fmt(leftZone)}</NowPill>
         </span>
         <div className="grow" />
         {rightZones.length > 0 && (
           <div
-            className="sticky right-0 flex shrink-0 bg-surface-grid -translate-y-1/2"
+            className="sticky right-0 flex shrink-0 -translate-y-1/2"
             style={{ width: rightGutterWidth }}
           >
             {rightZones.map((tz) => (
-              <span
-                key={tz}
-                className="pl-1.5 text-left text-[10px] font-semibold numerical leading-none"
-                style={{ width: GUTTER_WIDTH, color: NOW_LINE_COLOR }}
-              >
-                {fmt(tz)}
+              <span key={tz} className="flex pl-1" style={{ width: GUTTER_WIDTH }}>
+                <NowPill color={NOW_LINE_COLOR}>{fmt(tz)}</NowPill>
               </span>
             ))}
           </div>
@@ -1386,4 +1392,16 @@ const DayHeaders = ({
       </div>
     )
   })
+}
+
+/** The current time in a gutter: white bold figures on a small solid pill. */
+function NowPill({ color, children }: { color: string; children: ReactNode }) {
+  return (
+    <span
+      className="rounded-[5px] px-[5px] py-px text-[11px] font-semibold leading-[15px] text-white numerical whitespace-nowrap"
+      style={{ backgroundColor: color }}
+    >
+      {children}
+    </span>
+  )
 }

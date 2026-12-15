@@ -32,6 +32,11 @@ interface SyncContextType {
    * UI says it is importing instead of showing empty calendars. */
   isImporting: boolean
   syncError: string | null
+  /** When the last refresh finished (ms since epoch), or null before the first. */
+  lastSyncedAt: number | null
+  /** When the next automatic refresh is due (ms since epoch); null while
+   * auto-sync is off or before the first refresh. */
+  nextSyncAt: number | null
   /** Server-side deletions held back by the mass-delete guard, awaiting the
    * user's confirmation. */
   pendingMassDelete: EngineSyncBlocked[] | null
@@ -56,6 +61,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const knownSlugsRef = useRef<Set<string> | null>(null)
   const [syncError, setSyncError] = useState<string | null>(null)
   const [pendingMassDelete, setPendingMassDelete] = useState<EngineSyncBlocked[] | null>(null)
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null)
   // Timestamp of the last sweep, to throttle focus-triggered syncs.
   const lastFullSyncRef = useRef(0)
   const autoSyncEnabledRef = useRef(autoSyncEnabled)
@@ -91,6 +97,8 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         setSyncError(e instanceof Error ? e.message : String(e))
       } finally {
         setIsSyncing(false)
+        // Also on failure: the next automatic try is timed from this attempt.
+        setLastSyncedAt(Date.now())
       }
     }),
   )
@@ -153,15 +161,22 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   // Gentle periodic refresh so calendars stay current even if the window is
   // never refocused and nothing is edited. Cadence is user-configurable
   // (Settings → sync interval); there's no server push, so this bounds how
-  // stale incoming changes can get.
+  // stale incoming changes can get. Timed from the last refresh (manual ones
+  // included), so the countdown shown beside the sync button is exact.
+  const nextSyncAt =
+    settingsLoaded && autoSyncEnabled && lastSyncedAt !== null
+      ? lastSyncedAt + syncIntervalMinutes * 60_000
+      : null
   useEffect(() => {
-    if (!settingsLoaded) return
-    const periodMs = syncIntervalMinutes * 60_000
-    const id = setInterval(() => {
-      if (autoSyncEnabledRef.current) void runSync()
-    }, periodMs)
-    return () => clearInterval(id)
-  }, [runSync, settingsLoaded, syncIntervalMinutes])
+    if (nextSyncAt === null) return
+    const id = setTimeout(
+      () => {
+        if (autoSyncEnabledRef.current) void runSync()
+      },
+      Math.max(0, nextSyncAt - Date.now()),
+    )
+    return () => clearTimeout(id)
+  }, [runSync, nextSyncAt])
 
   const value = useMemo<SyncContextType>(
     () => ({
@@ -171,6 +186,8 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       isSyncing,
       isImporting,
       syncError,
+      lastSyncedAt,
+      nextSyncAt,
       pendingMassDelete,
       confirmMassDelete,
       cancelMassDelete,
@@ -182,6 +199,8 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       isSyncing,
       isImporting,
       syncError,
+      lastSyncedAt,
+      nextSyncAt,
       pendingMassDelete,
       confirmMassDelete,
       cancelMassDelete,

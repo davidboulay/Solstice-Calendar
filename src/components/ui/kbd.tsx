@@ -17,7 +17,9 @@ function Kbd({ className, ...props }: React.ComponentProps<"kbd">) {
     <kbd
       data-slot="kbd"
       className={cn(
-        "bg-hover text-muted-foreground pointer-events-none inline-flex h-5 w-fit min-w-5 items-center justify-center gap-1 rounded-sm px-1 text-xs font-medium select-none [&_svg:not([class*='size-'])]:size-3",
+        // A small key cap: page-colored, a hairline border and a heavier
+        // bottom edge so it reads as a key, not a tag.
+        "bg-background text-muted-foreground pointer-events-none inline-flex h-[18px] w-fit min-w-[18px] items-center justify-center gap-1 rounded-[5px] border border-divider border-b-2 px-1 font-sans text-[10px] font-semibold leading-none select-none [&_svg:not([class*='size-'])]:size-3",
         className,
       )}
       {...props}

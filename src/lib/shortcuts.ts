@@ -99,7 +99,10 @@ export const SHORTCUTS = [
     id: "new-event",
     group: "General",
     label: "Compose event",
-    bindings: [{ keys: "c", type: "char" }],
+    bindings: [
+      { keys: "c", type: "char" },
+      { keys: "mod+n", type: "hotkey" },
+    ],
   },
   {
     id: "settings",

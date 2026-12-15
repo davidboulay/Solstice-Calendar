@@ -14,6 +14,7 @@ import { GlobalShortcuts } from "@/components/shortcuts/GlobalShortcuts"
 import { Sidebar } from "@/components/sidebar/Sidebar"
 import { MassDeleteConfirmDialog } from "@/components/sync/MassDeleteConfirmDialog"
 import { openSettingsWindow } from "@/components/toolbar/SettingsButton"
+import { CommandPalette } from "@/components/toolbar/search/CommandPalette"
 
 import { AgendaFocusProvider } from "@/contexts/AgendaFocusContext"
 import { CalEventsProvider } from "@/contexts/CalEventsContext"
@@ -96,6 +97,7 @@ function App() {
       </div>
       {!dockInspector && <SheetEvent />}
       <NewEventDialog />
+      <CommandPalette />
     </main>
   )
 }

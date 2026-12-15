@@ -10,7 +10,7 @@ import {
   isInteractiveElementFocused,
 } from "@/components/sidebar/agenda/useAgendaKeyboardNav"
 import { openSettingsWindow } from "@/components/toolbar/SettingsButton"
-import { SEARCH_INPUT_EL_ID } from "@/components/toolbar/search/SearchInput"
+import { openCommandPalette } from "@/components/toolbar/search/CommandPalette"
 
 import { useAgendaSelection } from "@/contexts/AgendaFocusContext"
 import { useCalEvents } from "@/contexts/CalEventsContext"
@@ -102,10 +102,7 @@ function useShortcutHandlers({
   const handleSearch = (e: KeyboardEvent) => {
     e.preventDefault()
 
-    const input = document.getElementById(SEARCH_INPUT_EL_ID) as HTMLInputElement | null
-
-    input?.focus()
-    input?.select()
+    openCommandPalette()
   }
 
   const handleNewEvent = (e: KeyboardEvent) => {

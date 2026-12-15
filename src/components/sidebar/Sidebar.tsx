@@ -1,3 +1,5 @@
+import { useState } from "react"
+
 import { NewEventButton } from "@/components/chrome/NewEventButton"
 import { SolsticeMark } from "@/components/chrome/SolsticeMark"
 import { CalendarList } from "@/components/sidebar/calendars/CalendarList"
@@ -10,6 +12,8 @@ import { SyncStatus } from "@/components/toolbar/SyncStatus"
 import { Button } from "@/components/ui/button"
 import { DragRegion } from "@/components/ui/drag-region"
 
+import { cn } from "@/lib/utils"
+
 import { SidebarIcon } from "@/icons/sidebar"
 
 /**
@@ -19,6 +23,9 @@ import { SidebarIcon } from "@/icons/sidebar"
  * "whose time?" (people and calendars).
  */
 export function Sidebar({ onCollapse }: { onCollapse: () => void }) {
+  // True once the list has scrolled under the Create row: the row then shows
+  // a divider and a soft shadow, so it reads as a layer above the list.
+  const [scrolled, setScrolled] = useState(false)
   return (
     <aside
       aria-label="Sidebar"
@@ -30,9 +37,16 @@ export function Sidebar({ onCollapse }: { onCollapse: () => void }) {
       {/* Create gets its own section at the top, at full size and on the same
           20px margin as the sections below. The space around it drags the
           window (the button sits above the drag layer). */}
-      <div className="relative shrink-0 px-5 pt-5 pb-1">
+      <div
+        className={cn(
+          "relative z-10 shrink-0 px-5 pt-5 pb-4 border-b bg-surface-sidebar transition-[border-color,box-shadow] duration-150",
+          scrolled
+            ? "border-divider shadow-[0_8px_16px_-10px_rgb(0_0_0/0.18)]"
+            : "border-transparent",
+        )}
+      >
         <DragRegion className="absolute inset-0 h-full" />
-        <div className="relative flex items-center justify-between gap-2">
+        <div className="relative flex items-center justify-between gap-1.5">
           <NewEventButton label="Create" elevated />
           {/* Pending invitations and the hide button, opposite Create. Exactly one badge is
               mounted at a time (it also drives the tray dot): here, or in the
@@ -54,7 +68,10 @@ export function Sidebar({ onCollapse }: { onCollapse: () => void }) {
 
       {/* Everything between the Create row and the footer scrolls as one,
           like Google Calendar's sidebar. */}
-      <div className="flex flex-col gap-4 pt-4 pb-2 min-h-0 grow overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
+      <div
+        onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
+        className="flex flex-col gap-4 pt-1 pb-2 min-h-0 grow overflow-y-auto overscroll-contain [scrollbar-gutter:stable]"
+      >
         <UpNext />
         <Minical />
         <SidebarClocks />
@@ -70,7 +87,7 @@ export function Sidebar({ onCollapse }: { onCollapse: () => void }) {
         <span className="grow" />
         {/* Sync state and "sync now". It lived in a status bar under the grid,
             which then held nothing else. */}
-        <SyncStatus />
+        <SyncStatus withLabel />
       </div>
     </aside>
   )
