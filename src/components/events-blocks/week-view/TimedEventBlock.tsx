@@ -258,7 +258,7 @@ function WeekTimedEventImpl({
   const Z = 6
   const mergedZebra: CSSProperties = zebraColor
     ? {
-        backgroundImage: `repeating-linear-gradient(45deg, color-mix(in srgb, ${zebraColor} 45%, var(--background)) 0, color-mix(in srgb, ${zebraColor} 45%, var(--background)) ${Z}px, transparent ${Z}px, transparent ${2 * Z}px)`,
+        backgroundImage: `repeating-linear-gradient(45deg, color-mix(in srgb, ${zebraColor} 45%, var(--event-surface)) 0, color-mix(in srgb, ${zebraColor} 45%, var(--event-surface)) ${Z}px, transparent ${Z}px, transparent ${2 * Z}px)`,
       }
     : {}
 

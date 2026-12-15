@@ -30,6 +30,9 @@ follows the OS dark-mode setting live. The theme id is `<palette>-<day|night>`.
 
 ## Changing the palette
 
+Event tiles mix into `--event-surface` / `--event-ink`, which every palette sets
+to the Solstice values, so tiles look the same in every theme.
+
 Edit a palette's Day and Night files together: they share one hue family and
 an accent (`--today`, used by the now line, today markers and the logo mark).
 If you change a `--background`, update the matching hex in `manifest.ts`

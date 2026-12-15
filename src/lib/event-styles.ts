@@ -29,8 +29,9 @@ export function getEventBlockColors({
   isDraft?: boolean
 }): EventBlockColors {
   // One hue per calendar (the Solstice palette); the fill and text pairs are
-  // generated from it — hue mixed ~18% into --background for the fill, ~40%
-  // into --foreground for the text — so light and dark both derive correctly.
+  // generated from it, mixed into --event-surface for the fill and --event-ink
+  // for the text. Those two are the same in every theme (Solstice's values),
+  // so the theme never tints a tile; only light and dark differ.
   const bar = solsticeCalendarColor(eventColor ?? calendarColor ?? "var(--primary)")
   // Fills/text mix from a chroma-boosted copy of the bar hue — more saturation
   // at the same lightness (the bar/chip itself stays the exact palette value).
@@ -40,15 +41,15 @@ export function getEventBlockColors({
   if (isDraft) {
     return {
       borderColor,
-      textColor: `color-mix(in oklab, ${hue} 60%, var(--foreground))`,
-      backgroundColor: `color-mix(in oklab, ${hue} 19%, var(--surface-grid))`,
+      textColor: `color-mix(in oklab, ${hue} 60%, var(--event-ink))`,
+      backgroundColor: `color-mix(in oklab, ${hue} 19%, var(--event-surface))`,
     }
   }
 
   if (isDashed) {
     return {
       borderColor,
-      textColor: `color-mix(in oklab, ${hue} 50%, var(--foreground))`,
+      textColor: `color-mix(in oklab, ${hue} 50%, var(--event-ink))`,
       backgroundColor: "transparent",
     }
   }
@@ -65,8 +66,8 @@ export function getEventBlockColors({
 
   return {
     borderColor,
-    textColor: `color-mix(in oklab, ${hue} 52%, var(--foreground))`,
-    backgroundColor: `color-mix(in oklab, ${hue} 22%, var(--surface-grid))`,
+    textColor: `color-mix(in oklab, ${hue} 52%, var(--event-ink))`,
+    backgroundColor: `color-mix(in oklab, ${hue} 22%, var(--event-surface))`,
   }
 }
 
@@ -149,7 +150,7 @@ export function getEventBlockStyle({
     // Tiles have no side bar any more, so the calendar shows as a dashed
     // outline in its colour instead.
     return {
-      backgroundColor: "color-mix(in srgb, var(--foreground) 6%, var(--background))",
+      backgroundColor: "color-mix(in srgb, var(--event-ink) 6%, var(--event-surface))",
       color: "var(--muted-foreground)",
       border: `1px dashed ${borderColor}`,
     }

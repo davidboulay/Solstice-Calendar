@@ -1071,9 +1071,9 @@ function DragCreatePreview({
       style={{
         top: `${top}%`,
         height: `${height}%`,
-        backgroundColor: `color-mix(in srgb, ${color} 22%, var(--background))`,
+        backgroundColor: `color-mix(in srgb, ${color} 22%, var(--event-surface))`,
         boxShadow: `inset 0 0 0 1.5px ${color}, 0 6px 18px rgb(0 0 0 / 0.12)`,
-        color: `color-mix(in srgb, ${color} 55%, var(--foreground))`,
+        color: `color-mix(in srgb, ${color} 55%, var(--event-ink))`,
       }}
     >
       {px >= 34 && <span className="text-xs font-semibold leading-4 truncate">New event</span>}

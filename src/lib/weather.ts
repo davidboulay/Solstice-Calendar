@@ -118,6 +118,8 @@ async function fetchForecast(lat: number, lon: number, unit: WeatherUnit): Promi
   const url =
     `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
     `&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=16` +
+    // The last 7 days too, so the days just behind you keep their weather.
+    `&past_days=7` +
     (unit === "fahrenheit" ? "&temperature_unit=fahrenheit" : "")
   const r = await fetch(url)
   const j = await r.json()

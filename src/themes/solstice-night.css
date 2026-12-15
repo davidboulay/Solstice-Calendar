@@ -40,4 +40,9 @@
   --overlay-3: #35d0e0;
   --surface-track: #1a1815;
   --text-faint: #615a51;
+
+  /* Event tiles mix their calendar color into these, not the theme's own
+   * surfaces, so a calendar looks the same in every theme (Solstice values). */
+  --event-surface: #27231f;
+  --event-ink: #eeeae5;
 }
