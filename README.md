@@ -7,7 +7,7 @@
 **A calm, fast calendar for the Linux desktop.** Google, iCloud and local calendars<br>
 on a native sync engine that keeps working offline, in a warm design with three palettes.
 
-[![Release](https://img.shields.io/github/v/release/davidboulay/Solstice-Calendar?style=flat-square&color=B0392A&labelColor=1c1c1e)](https://github.com/davidboulay/Solstice-Calendar/releases/latest)
+[![Release](https://img.shields.io/github/v/release/davidboulay/Solstice-Calendar?style=flat-square&color=B0392A&labelColor=1c1c1e&label=release&cacheSeconds=3600)](https://github.com/davidboulay/Solstice-Calendar/releases/latest)
 [![Build](https://img.shields.io/github/actions/workflow/status/davidboulay/Solstice-Calendar/release.yml?branch=main&style=flat-square&label=build&labelColor=1c1c1e)](https://github.com/davidboulay/Solstice-Calendar/actions/workflows/release.yml)
 [![Platforms](https://img.shields.io/badge/deb%20%C2%B7%20rpm%20%C2%B7%20Arch%20%C2%B7%20AppImage-4C8055?style=flat-square&labelColor=1c1c1e&label=Linux)](#get-solstice)
 [![License](https://img.shields.io/badge/license-MIT-6b7280?style=flat-square&labelColor=1c1c1e)](LICENSE)
