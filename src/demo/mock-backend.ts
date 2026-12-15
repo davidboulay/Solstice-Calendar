@@ -24,6 +24,13 @@ const accounts: EngineAccount[] = [
     display_name: "Personal",
     enabled: true,
   },
+  {
+    id: "studio",
+    provider: "outlook",
+    email: "you@outlook.example",
+    display_name: "Studio",
+    enabled: true,
+  },
   { id: "local", provider: "local", email: "", display_name: "On this computer", enabled: true },
 ]
 
@@ -50,7 +57,7 @@ const cal = (
   ...extra,
 })
 
-const [work, home, local] = accounts
+const [work, home, studio, local] = accounts
 const calendars: EngineCalendar[] = [
   cal("work", work, "Work", "#039be5", { is_primary: true }),
   cal("team", work, "Team", "#33b679", { is_owner: false }),
@@ -60,6 +67,7 @@ const calendars: EngineCalendar[] = [
   cal("personal", home, "Personal", "#7986cb", { is_primary: true }),
   cal("family", home, "Family", "#e67c73"),
   cal("fitness", home, "Fitness", "#f6bf26"),
+  cal("studio", studio, "Calendar", "#3f51b5", { is_primary: true, teams_allowed: true }),
   cal("birthdays", local, "Birthdays", "#d50000"),
 ]
 
@@ -102,6 +110,7 @@ function add(
   to: number,
   opts: {
     meet?: boolean
+    teams?: boolean
     location?: string
     description?: string
     guests?: [Person, EventAttendee["response_status"]][]
@@ -129,7 +138,11 @@ function add(
     reminders: [10],
     organizer: opts.guests ? { ...people[opts.guests[0][0]], response_status: "accepted" } : null,
     attendees,
-    conference_url: opts.meet ? "https://meet.google.com/abc-defg-hij" : null,
+    conference_url: opts.meet
+      ? "https://meet.google.com/abc-defg-hij"
+      : opts.teams
+        ? "https://teams.microsoft.com/l/meetup-join/19%3ameeting_demo%40thread.v2/0"
+        : null,
     guests_can_modify: false,
     guests_can_invite_others: true,
     moved_occurrence: false,
@@ -176,7 +189,7 @@ add("work", "Design sync", 1, 11, 12, { meet: true, guests: [["priya", "accepted
 add("projects", "Budget review", 1, 14, 15, { location: "Room 2 · Lumen" })
 add("work", "Focus block", 1, 15.25, 17)
 add("projects", "Supplier call", 2, 10, 11, { meet: true, guests: [["leo", "tentative"]] })
-add("work", "Client call", 2, 10.5, 11.5, { meet: true, guests: [["ana", "accepted"]] })
+add("studio", "Client call", 2, 10.5, 11.5, { teams: true, guests: [["ana", "accepted"]] })
 add("product", "Roadmap check-in", 2, 16, 17)
 add("projects", "Quarterly planning", 3, 10, 12, {
   meet: true,
@@ -211,6 +224,7 @@ for (const w of [-7, 7]) {
   add("personal", "Dinner with friends", w + 4, 19, 21.5)
 }
 add("projects", "Vendor demo", 9, 15, 16, { meet: true })
+add("studio", "Studio check-in", 8, 16, 16.5, { teams: true, guests: [["mia", "accepted"]] })
 add("family", "Dentist", 10, 17.5, 18.25)
 allDay("projects", "Q3 planning week", 0, 5)
 allDay("birthdays", "Mia’s birthday", 6, 7)

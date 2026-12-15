@@ -4,7 +4,7 @@
 
 <h1>Solstice Calendar</h1>
 
-**A calm, fast calendar for the Linux desktop.** Google, iCloud and local calendars<br>
+**A calm, fast calendar for the Linux desktop.** Google, Microsoft, iCloud and local calendars<br>
 on a native sync engine that keeps working offline, in a warm design with three palettes.
 
 [![Release](https://img.shields.io/github/v/release/davidboulay/Solstice-Calendar?style=flat-square&color=B0392A&labelColor=1c1c1e&label=release&cacheSeconds=3600)](https://github.com/davidboulay/Solstice-Calendar/releases/latest)
@@ -70,8 +70,9 @@ creates it, with chips that show what Solstice understood before you press
   series, or _this and following events_, on every provider.
 - **Invitations**: a badge counts the ones waiting; answer _Yes_, _No_ or
   _Maybe_ from the list or the event panel, on the account that was invited.
-- **Meeting links**: add a real Google Meet link when you
-  create an event, then join it or copy it from the panel.
+- **Meeting links**: add a real Google Meet or Microsoft Teams link when you
+  create an event, then join it or copy it from the panel. Every _Join_ button
+  carries the provider's logo.
 - **A guard against mass deletions**: if a sync would remove ten or more events,
   and more than half of a calendar, Solstice holds the deletions back and asks first.
 - **Last refreshed and next refresh**, with a countdown, beside the sync button.
@@ -175,7 +176,7 @@ version and how to get it.
 
 ## How sync works
 
-<a href="docs/media/settings.jpg?raw=true"><img src="docs/media/settings.jpg" width="600" alt="The Settings window, Calendars page: a sidebar with General, Date and Time, Accounts, Calendars, Reminders, Weather, Appearance and About, and on the right the calendars grouped under Google, iCloud and Local, with Work marked as the default"></a>
+<a href="docs/media/settings.jpg?raw=true"><img src="docs/media/settings.jpg" width="600" alt="The Settings window, Calendars page: a sidebar with General, Date and Time, Accounts, Calendars, Reminders, Weather, Appearance and About, and on the right the calendars grouped under Google, iCloud, Outlook and Local, with Work marked as the default"></a>
 
 <sub>**Settings → Calendars**: one window, a page per topic.</sub>
 
@@ -198,8 +199,8 @@ version and how to get it.
 ### Microsoft accounts
 
 - **Outlook.com and Hotmail** accounts sign in straight away. Microsoft's
-  consent page marks Solstice as _unverified_: that is expected while the
-  publisher verification is pending, and it doesn't limit anything.
+  consent page shows Solstice as _unverified_ (Microsoft only verifies apps
+  published by a registered business); it doesn't limit anything.
 - **Work and school (Microsoft 365)** accounts may need your IT admin to approve
   Solstice first: many organizations don't let people approve an unverified app
   themselves. Microsoft says so on the sign-in page.
