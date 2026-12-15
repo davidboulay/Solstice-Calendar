@@ -94,7 +94,18 @@ const scenes = {
     await p.waitForTimeout(800)
     return p
   },
-  "slate-night": (b) => open(b, { appearance: "dark", palette: "slate" }),
+  // The night row under the hero: the same open event in each palette.
+  "slate-night": async (b) => {
+    const p = await open(b, { appearance: "dark", palette: "slate" })
+    await selectEvent(p, "Quarterly planning")
+    return p
+  },
+  "pine-night": async (b) => {
+    const p = await open(b, { appearance: "dark", palette: "pine" })
+    await selectEvent(p, "Quarterly planning")
+    return p
+  },
+  "slate-day": (b) => open(b, { palette: "slate" }),
   "pine-day": (b) => open(b, { palette: "pine" }),
 }
 

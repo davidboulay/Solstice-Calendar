@@ -29,9 +29,11 @@ changes arrive incrementally into a local SQLite store, and the app opens
 instantly and keeps working when you're offline. Reminders come from a small
 background service, so they fire even when the window is closed.
 
-<a href="docs/media/week-day.jpg?raw=true"><img src="docs/media/week-day.jpg" width="49%" alt="Solstice Day: the week view with a sidebar showing Up next, a mini calendar and the calendar list, a red pill marking 10:40 in the time column, and the Quarterly planning event open in the panel on the right with its guests, notes and a Join with Google Meet button"></a> <a href="docs/media/week-night.jpg?raw=true"><img src="docs/media/week-night.jpg" width="49%" alt="The same week in Solstice Night: dark brown surfaces, muted event tiles and the same open event panel"></a>
+<a href="docs/media/week-day.jpg?raw=true"><img src="docs/media/week-day.jpg" width="100%" alt="Solstice Day: the week view with a sidebar showing Up next, a mini calendar and the calendar list, a red pill marking 10:40 in the time column, and the Quarterly planning event open in the panel on the right with its guests, notes and a Join with Google Meet button"></a>
 
-<sub>**Solstice Day and Night**: the same week in both appearances. Every name, event and address in these pictures is made up ([how](#screenshots)).</sub>
+<a href="docs/media/week-night.jpg?raw=true"><img src="docs/media/week-night.jpg" width="32%" alt="The same week in Solstice Night: dark brown surfaces, muted event tiles and the same open event panel"></a> <a href="docs/media/slate-night.jpg?raw=true"><img src="docs/media/slate-night.jpg" width="32%" alt="The same week in Slate Night: blue-grey surfaces with a blue accent for today and the current time"></a> <a href="docs/media/pine-night.jpg?raw=true"><img src="docs/media/pine-night.jpg" width="32%" alt="The same week in Pine Night: deep green-black surfaces with a green accent"></a>
+
+<sub>**Solstice Day**, then the same week at night in **Solstice**, **Slate** and **Pine**. Click a picture to see it full size. Every name, event and address in these pictures is made up ([how](#screenshots)).</sub>
 
 ## Features
 
@@ -91,9 +93,9 @@ creates it, with chips that show what Solstice understood before you press
 
 ### Three palettes, light and dark
 
-<a href="docs/media/slate-night.jpg?raw=true"><img src="docs/media/slate-night.jpg" width="49%" alt="The week view in the Slate palette, dark: blue-grey surfaces with a blue accent for today and the current time"></a> <a href="docs/media/pine-day.jpg?raw=true"><img src="docs/media/pine-day.jpg" width="49%" alt="The week view in the Pine palette, light: pale green-grey surfaces with a deep green accent"></a>
+<a href="docs/media/slate-day.jpg?raw=true"><img src="docs/media/slate-day.jpg" width="49%" alt="The week view in the Slate palette, light: pale blue-grey surfaces with a steel-blue accent"></a> <a href="docs/media/pine-day.jpg?raw=true"><img src="docs/media/pine-day.jpg" width="49%" alt="The week view in the Pine palette, light: pale green-grey surfaces with a deep green accent"></a>
 
-<sub>**Slate** (night) and **Pine** (day), next to the original **Solstice**. Each has a Day and a Night version, or follows the system's dark mode.</sub>
+<sub>**Slate** and **Pine** by day, next to the original **Solstice**. Each has a Day and a Night version, or follows the system's dark mode.</sub>
 
 Calendar colors are translated into the app's own palette (Google's _Tomato_
 becomes _Clay_, _Peacock_ becomes _Lagoon_), so every calendar keeps its
