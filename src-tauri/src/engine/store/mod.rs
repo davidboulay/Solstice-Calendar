@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS calendars (
     -- Whether this is the user's own calendar rather than one shared with them.
     -- Defaults to 1 so a pre-existing row keeps behaving as it did.
     is_owner          INTEGER NOT NULL DEFAULT 1,
-    is_primary        INTEGER NOT NULL DEFAULT 1
+    is_primary        INTEGER NOT NULL DEFAULT 1,
+    teams_provider    TEXT
 );
 
 CREATE TABLE IF NOT EXISTS events (
@@ -106,6 +107,9 @@ fn migrate(conn: &Connection) {
         "ALTER TABLE calendars ADD COLUMN is_primary INTEGER NOT NULL DEFAULT 1",
         [],
     );
+    // NULL until the next calendar refresh reads Graph's answer; only Outlook
+    // calendars ever set it.
+    let _ = conn.execute("ALTER TABLE calendars ADD COLUMN teams_provider TEXT", []);
     let _ = conn.execute("ALTER TABLE sync_state ADD COLUMN last_full_sync_ms INTEGER", []);
     let _ = conn.execute(
         "ALTER TABLE accounts ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1",
@@ -226,15 +230,16 @@ impl Store {
         self.lock().execute(
             "INSERT INTO calendars
                (id, account_id, remote_id, name, color, read_only, selected,
-                default_reminders, is_owner, is_primary)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                default_reminders, is_owner, is_primary, teams_provider)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
              ON CONFLICT(id) DO UPDATE SET
                name = excluded.name,
                color = excluded.color,
                read_only = excluded.read_only,
                default_reminders = excluded.default_reminders,
                is_owner = excluded.is_owner,
-               is_primary = excluded.is_primary",
+               is_primary = excluded.is_primary,
+               teams_provider = excluded.teams_provider",
             params![
                 cal.id.0,
                 cal.account_id.0,
@@ -246,6 +251,7 @@ impl Store {
                 default_reminders,
                 cal.is_owner as i64,
                 cal.is_primary as i64,
+                cal.teams_provider,
             ],
         )?;
         Ok(())
@@ -255,7 +261,7 @@ impl Store {
         let conn = self.lock();
         let mut stmt = conn.prepare(
             "SELECT id, account_id, remote_id, name, color, read_only, selected,
-                    default_reminders, is_owner, is_primary
+                    default_reminders, is_owner, is_primary, teams_provider
              FROM calendars",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -271,6 +277,7 @@ impl Store {
                 default_reminders: serde_json::from_str(&default_reminders).unwrap_or_default(),
                 is_owner: r.get::<_, i64>(8)? != 0,
                 is_primary: r.get::<_, i64>(9)? != 0,
+                teams_provider: r.get(10)?,
             })
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
@@ -657,6 +664,7 @@ mod tests {
             read_only: false,
             is_owner: true,
             is_primary: true,
+            teams_provider: None,
             selected: true,
             default_reminders: vec![],
         }

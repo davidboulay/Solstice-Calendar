@@ -106,7 +106,12 @@ is_owner: boolean;
 /**
  * The account's main calendar, as opposed to a secondary or shared one.
  */
-is_primary: boolean; selected: boolean }
+is_primary: boolean; 
+/**
+ * Outlook: a Teams link can be added here (work, school and personal
+ * mailboxes; not read-only or birthday calendars).
+ */
+teams_allowed: boolean; selected: boolean }
 
 /**
  * A sync deletion blocked by the mass-delete guard, pending user confirmation.
@@ -304,7 +309,7 @@ error: string | null;
  */
 install_hint: string | null }
 
-const ARGS_MAP = { 'config':'{"get_appearance":[],"get_auto_sync_enabled":[],"get_default_calendar":[],"get_default_reminders":[],"get_notifications_enabled":[],"get_palette":[],"get_start_at_login":[],"get_start_minimized":[],"get_time_format":[],"get_tray_style":[],"set_appearance":["appearance"],"set_auto_sync_enabled":["enabled"],"set_default_calendar":["calendar_slug"],"set_default_reminders":["minutes"],"set_notifications_enabled":["enabled"],"set_palette":["palette"],"set_start_at_login":["enabled"],"set_start_minimized":["enabled"],"set_time_format":["format"],"set_tray_style":["style"],"tray_preview":["style","dark_panel"]}', 'engine':'{"availability":["calendar_slug","emails","from_ms","to_ms"],"connect_google":["display_name"],"connect_icloud":["apple_id","app_password","display_name"],"connect_outlook":["display_name"],"create_event":["input"],"create_local_calendar":["name","color"],"delete_event":["calendar_slug","event_id"],"delete_local_calendar":["calendar_slug"],"get_event":["calendar_slug","event_id"],"list_accounts":[],"list_calendars":[],"list_events":["calendar_slugs","start_ms","end_ms"],"list_invites":["calendar_slugs"],"meet_artifacts":["calendar_slug","conference_url"],"reconnect_account":["account_id"],"remove_account":["account_id"],"rename_account":["account_id","display_name"],"rsvp":["calendar_slug","event_id","response"],"search_events":["calendar_slugs","query"],"search_google_contacts":["query"],"search_places":["query"],"set_account_enabled":["account_id","enabled"],"set_calendar_selected":["calendar_slug","selected"],"split_recurring_series_at":["input"],"sync":["allow_mass_delete"],"update_event":["input"]}', 'google':'{"connect":[],"disconnect":[],"meet_status":[],"outlook_features":[],"set_features":["meet_enabled","contacts_enabled"],"set_outlook_features":["teams_enabled","contacts_enabled"]}', 'platform':'{"arm_meet_overlay_watchdog":["seconds"],"check_for_update":[],"close_meet_overlay":["reason"],"focus_meet_overlay":[],"install_update":["install_url"],"needs_native_decorations":[],"restart_app":[],"set_tray_pending":["pending"]}' }
+const ARGS_MAP = { 'config':'{"get_appearance":[],"get_auto_sync_enabled":[],"get_default_calendar":[],"get_default_reminders":[],"get_notifications_enabled":[],"get_palette":[],"get_start_at_login":[],"get_start_minimized":[],"get_time_format":[],"get_tray_style":[],"set_appearance":["appearance"],"set_auto_sync_enabled":["enabled"],"set_default_calendar":["calendar_slug"],"set_default_reminders":["minutes"],"set_notifications_enabled":["enabled"],"set_palette":["palette"],"set_start_at_login":["enabled"],"set_start_minimized":["enabled"],"set_time_format":["format"],"set_tray_style":["style"],"tray_preview":["style","dark_panel"]}', 'engine':'{"availability":["calendar_slug","emails","from_ms","to_ms"],"connect_google":["display_name"],"connect_icloud":["apple_id","app_password","display_name"],"connect_outlook":["display_name"],"create_event":["input"],"create_local_calendar":["name","color"],"delete_event":["calendar_slug","event_id"],"delete_local_calendar":["calendar_slug"],"get_event":["calendar_slug","event_id"],"list_accounts":[],"list_calendars":[],"list_events":["calendar_slugs","start_ms","end_ms"],"list_invites":["calendar_slugs"],"meet_artifacts":["calendar_slug","conference_url"],"outlook_available":[],"reconnect_account":["account_id"],"remove_account":["account_id"],"rename_account":["account_id","display_name"],"rsvp":["calendar_slug","event_id","response"],"search_events":["calendar_slugs","query"],"search_google_contacts":["query"],"search_places":["query"],"set_account_enabled":["account_id","enabled"],"set_calendar_selected":["calendar_slug","selected"],"split_recurring_series_at":["input"],"sync":["allow_mass_delete"],"update_event":["input"]}', 'google':'{"connect":[],"disconnect":[],"meet_status":[],"outlook_features":[],"set_features":["meet_enabled","contacts_enabled"],"set_outlook_features":["teams_enabled","contacts_enabled"]}', 'platform':'{"arm_meet_overlay_watchdog":["seconds"],"check_for_update":[],"close_meet_overlay":["reason"],"focus_meet_overlay":[],"install_update":["install_url"],"needs_native_decorations":[],"restart_app":[],"set_tray_pending":["pending"]}' }
 export type Router = { "config": {get_appearance: () => Promise<string>, 
 get_auto_sync_enabled: () => Promise<boolean>, 
 get_default_calendar: () => Promise<string | null>, 
@@ -340,6 +345,7 @@ list_calendars: () => Promise<EngineCalendar[]>,
 list_events: (calendarSlugs: string[], startMs: number, endMs: number) => Promise<CalendarEvent[]>, 
 list_invites: (calendarSlugs: string[]) => Promise<CalendarEvent[]>, 
 meet_artifacts: (calendarSlug: string, conferenceUrl: string) => Promise<MeetArtifacts | null>, 
+outlook_available: () => Promise<boolean>, 
 reconnect_account: (accountId: string) => Promise<EngineAccount>, 
 remove_account: (accountId: string) => Promise<null>, 
 rename_account: (accountId: string, displayName: string) => Promise<null>, 

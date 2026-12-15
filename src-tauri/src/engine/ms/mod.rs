@@ -9,11 +9,15 @@
 pub mod api;
 pub mod oauth;
 
-/// Azure app registration (public client) — set at build time. Empty means
-/// Microsoft sign-in is unconfigured and `connect` returns a clear error.
+/// The "Solstice Calendar" app registration (public client, no secret), in
+/// David's own Entra directory: any Entra tenant + personal Microsoft accounts,
+/// redirect `http://localhost`, delegated Calendars.ReadWrite, People.Read,
+/// User.Read and offline_access. Not a secret — it ships in every binary, like
+/// Google's client id. `SOLSTICE_MS_CLIENT_ID` overrides it at build time (for
+/// a fork with its own registration); build.rs ignores an empty value.
 pub const MS_CLIENT_ID: &str = match option_env!("SOLSTICE_MS_CLIENT_ID") {
     Some(v) => v,
-    None => "",
+    None => "9ad061f6-8922-4a0f-88c8-cc4602c12ecd",
 };
 
 /// offline_access gives us the refresh token; the rest covers calendar CRUD,

@@ -2,6 +2,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window"
 import { openUrl } from "@tauri-apps/plugin-opener"
 import { useEffect, useState } from "react"
 
+import { MeetingLogo } from "@/components/MeetingLogo"
 import { Button } from "@/components/ui/button"
 
 import { rpc } from "@/rpc"
@@ -11,7 +12,6 @@ import { findMeetingLink, joinLabel } from "@/lib/meeting-links"
 import { reportFrontendError } from "@/lib/report-error"
 
 import { CloseIcon } from "@/icons/close"
-import { VideoIcon } from "@/icons/video"
 
 /** Hard cap on how long the overlay may hold the screen. */
 const MAX_ON_SCREEN_MS = 10 * 60 * 1000
@@ -193,7 +193,7 @@ export function MeetOverlayWindow() {
             className="gap-2 px-6 text-sm font-semibold"
             onClick={() => void join()}
           >
-            <VideoIcon className="size-4" />
+            <MeetingLogo url={url} />
             {/* Same wording as every other Join button: "Join with Google Meet". */}
             {meeting ? joinLabel(meeting) : "Join meeting"}
           </Button>

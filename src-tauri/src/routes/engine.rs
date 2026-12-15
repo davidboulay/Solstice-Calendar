@@ -46,6 +46,9 @@ pub struct EngineCalendar {
     pub is_owner: bool,
     /// The account's main calendar, as opposed to a secondary or shared one.
     pub is_primary: bool,
+    /// Outlook: a Teams link can be added here (work, school and personal
+    /// mailboxes; not read-only or birthday calendars).
+    pub teams_allowed: bool,
     pub selected: bool,
 }
 
@@ -73,6 +76,9 @@ pub trait EngineApi {
         app_handle: AppHandle<R>,
         display_name: Option<String>,
     ) -> TauResult<EngineAccount>;
+    // Whether this build carries a Microsoft app registration ID. Without one
+    // the Add calendar dialog shows Microsoft as "Coming soon".
+    async fn outlook_available() -> bool;
     async fn list_accounts() -> TauResult<Vec<EngineAccount>>;
     async fn remove_account(account_id: String) -> TauResult<()>;
     // Gemini notes / recording / transcription for a meeting, read from the Meet
@@ -193,6 +199,10 @@ impl EngineApi for EngineApiImpl {
                 selected,
             )
             .map_err(|e| e.to_string())
+    }
+
+    async fn outlook_available(self) -> bool {
+        !crate::engine::ms::MS_CLIENT_ID.is_empty()
     }
 
     async fn connect_outlook<R: Runtime>(
@@ -375,6 +385,7 @@ impl EngineApi for EngineApiImpl {
                     read_only: c.read_only,
                     is_owner: c.is_owner,
                     is_primary: c.is_primary,
+                    teams_allowed: c.teams_provider.is_some(),
                     selected: c.selected,
                 }
             })
@@ -403,6 +414,7 @@ impl EngineApi for EngineApiImpl {
             read_only: false,
             is_owner: true,
             is_primary: true,
+            teams_allowed: false,
             selected: true,
         })
     }

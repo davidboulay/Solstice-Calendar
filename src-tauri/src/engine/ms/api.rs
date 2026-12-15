@@ -19,6 +19,8 @@ pub struct RemoteCalendar {
     pub read_only: bool,
     /// Graph's `isDefaultCalendar`: the one this mailbox's invitations land on.
     pub is_primary: bool,
+    /// What to ask for to add a Teams link here — see `teams_provider`.
+    pub teams_provider: Option<String>,
 }
 
 pub struct GraphClient {
@@ -38,6 +40,13 @@ impl GraphClient {
     pub async fn list_calendars(&self) -> Result<Vec<RemoteCalendar>> {
         let body = self.get_json(&format!("{GRAPH}/me/calendars?$top=100")).await?;
         let items = body["value"].as_array().cloned().unwrap_or_default();
+        for c in &items {
+            log::debug!(
+                "graph: calendar {:?} allows online meetings {}",
+                c["name"].as_str().unwrap_or_default(),
+                c["allowedOnlineMeetingProviders"]
+            );
+        }
         Ok(items
             .iter()
             .map(|c| RemoteCalendar {
@@ -46,6 +55,7 @@ impl GraphClient {
                 color: c["hexColor"].as_str().filter(|s| !s.is_empty()).map(String::from),
                 read_only: !c["canEdit"].as_bool().unwrap_or(true),
                 is_primary: c["isDefaultCalendar"].as_bool().unwrap_or(false),
+                teams_provider: teams_provider(c),
             })
             .collect())
     }
@@ -342,16 +352,45 @@ fn parse_graph_ms(s: &str) -> Option<i64> {
 
 use chrono::TimeZone;
 
+/// The `onlineMeetingProvider` to request for a Teams link on this calendar,
+/// read from its `allowedOnlineMeetingProviders`:
+/// - work and school mailboxes list `teamsForBusiness`, and get that;
+/// - personal Outlook.com mailboxes list `unknown` (or `teamsForConsumer`).
+///   Naming `teamsForBusiness` there makes Graph drop the meeting silently,
+///   but `isOnlineMeeting` with no provider gets a teams.live.com link, so
+///   these return `PERSONAL_TEAMS`, which `graph_event_body` sends that way;
+/// - read-only calendars, and ones listing nothing (birthdays), get None.
+pub fn teams_provider(calendar: &Value) -> Option<String> {
+    if calendar["canEdit"].as_bool() == Some(false) {
+        return None;
+    }
+    let listed: Vec<&str> = calendar["allowedOnlineMeetingProviders"]
+        .as_array()
+        .map(|p| p.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    if listed.contains(&"teamsForBusiness") {
+        Some("teamsForBusiness".into())
+    } else if listed.iter().any(|p| matches!(*p, "unknown" | "teamsForConsumer")) {
+        Some(PERSONAL_TEAMS.into())
+    } else {
+        None
+    }
+}
+
+/// `teams_provider`'s answer for personal mailboxes: ask for an online
+/// meeting without naming a provider.
+pub const PERSONAL_TEAMS: &str = "unknown";
+
 /// A Graph `events.patch` body: like `graph_event_body`, but every removable
 /// field is sent explicitly so clearing it actually clears it. Graph PATCH is
 /// partial-update, so an omitted key means "leave unchanged" — the same trap
 /// as Google's events.patch.
 pub fn graph_patch_body(
     input: &crate::routes::types::CreateEventInput,
-    want_teams: bool,
+    teams: Option<&str>,
     clear_recurrence: bool,
 ) -> Option<Value> {
-    let mut body = graph_event_body(input, want_teams)?;
+    let mut body = graph_event_body(input, teams)?;
     // null on a seriesMaster turns it back into a single event. Only ever on an
     // explicit request — see google_patch_body for why absence isn't enough.
     if clear_recurrence {
@@ -369,20 +408,20 @@ pub fn graph_patch_body(
     if input.reminders.is_empty() {
         body["isReminderOn"] = json!(false);
     }
-    if !want_teams {
+    if teams.is_none() {
         body["isOnlineMeeting"] = json!(false);
     }
     Some(body)
 }
 
-/// Build the Graph event body from our provider-agnostic input. `want_teams`
-/// asks Graph to provision an online meeting (Teams for work/school accounts)
-/// whose join URL maps back into `conference_url`. Returns None when the
+/// Build the Graph event body from our provider-agnostic input. `teams`, the
+/// calendar's `teams_provider`, asks Graph to provision a Teams meeting whose
+/// join URL maps back into `conference_url`; None asks for none. Returns None when the
 /// input carries a recurrence rule Graph's structured recurrence can't
 /// express — better to refuse than to silently write a different schedule.
 pub fn graph_event_body(
     input: &crate::routes::types::CreateEventInput,
-    want_teams: bool,
+    teams: Option<&str>,
 ) -> Option<Value> {
     use crate::routes::types::{EventVisibility, RpcEventTime};
 
@@ -441,9 +480,11 @@ pub fn graph_event_body(
     if let Some(rec) = &input.recurrence {
         body["recurrence"] = rrule_to_graph_recurrence(&rec.rrule, &input.start)?;
     }
-    if want_teams {
+    if let Some(provider) = teams {
         body["isOnlineMeeting"] = json!(true);
-        body["onlineMeetingProvider"] = json!("teamsForBusiness");
+        if provider != PERSONAL_TEAMS {
+            body["onlineMeetingProvider"] = json!(provider);
+        }
     }
     Some(body)
 }
@@ -691,5 +732,45 @@ mod tests {
             &crate::routes::types::RpcEventTime::Date { date: "2026-07-13".into() },
         )
         .is_none());
+    }
+
+    #[test]
+    fn teams_provider_follows_the_mailbox() {
+        let p = |v: Value| teams_provider(&v);
+        // A work or school mailbox.
+        assert_eq!(
+            p(json!({ "canEdit": true, "allowedOnlineMeetingProviders": ["teamsForBusiness"] })),
+            Some("teamsForBusiness".into())
+        );
+        // A personal Outlook.com mailbox: no provider named.
+        assert_eq!(
+            p(json!({ "canEdit": true, "allowedOnlineMeetingProviders": ["unknown"] })),
+            Some(PERSONAL_TEAMS.into())
+        );
+        // Birthdays, read-only calendars, nothing listed.
+        assert_eq!(p(json!({ "canEdit": true, "allowedOnlineMeetingProviders": [] })), None);
+        assert_eq!(
+            p(json!({ "canEdit": false, "allowedOnlineMeetingProviders": ["teamsForBusiness"] })),
+            None
+        );
+        assert_eq!(p(json!({})), None);
+    }
+
+    #[test]
+    fn personal_teams_names_no_provider() {
+        let input: crate::routes::types::CreateEventInput = serde_json::from_value(json!({
+            "calendar_slug": "c", "summary": "s",
+            "start": { "kind": "date", "date": "2026-12-18" },
+            "end": { "kind": "date", "date": "2026-12-19" },
+            "recurrence": null, "reminders": [], "attendees": [],
+            "description": null, "location": null,
+        }))
+        .unwrap();
+        let personal = graph_event_body(&input, Some(PERSONAL_TEAMS)).unwrap();
+        assert_eq!(personal["isOnlineMeeting"], json!(true));
+        assert!(personal.get("onlineMeetingProvider").is_none());
+        let work = graph_event_body(&input, Some("teamsForBusiness")).unwrap();
+        assert_eq!(work["onlineMeetingProvider"], json!("teamsForBusiness"));
+        assert!(graph_event_body(&input, None).unwrap().get("isOnlineMeeting").is_none());
     }
 }

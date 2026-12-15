@@ -19,7 +19,7 @@ import { rpc } from "@/rpc"
 import { useCalendars } from "@/contexts/CalendarStateContext"
 import { useEventDraft } from "@/contexts/EventDraftContext"
 
-import { meetingProviderFor } from "@/lib/cal-source"
+import { canAddTeams, meetingProviderFor } from "@/lib/cal-source"
 import { byCalendarPriority } from "@/lib/calendar-order"
 import {
   addMinutes,
@@ -64,11 +64,13 @@ export const ComposeEventInner = ({
   const recurrenceRRule = recurrence ? rrulestr(recurrence.rrule) : null
 
   const calendar = calendars.find((cal) => cal.slug === calendarId)
-  // Meet needs the feature toggle + a Google account; Teams rides the Outlook
-  // account's own consent, nothing extra to check.
+  // Meet needs the feature toggle + a Google account; Teams needs the toggle
+  // and a calendar Microsoft can put a meeting on (not a birthday or
+  // read-only one).
   const meetingKind = meetingProviderFor(calendar?.provider)
   const canCreateMeet =
-    (meetingKind === "teams" && teamsEnabled) || (meetingKind === "meet" && meetAvailable)
+    (meetingKind === "teams" && teamsEnabled && canAddTeams(calendar)) ||
+    (meetingKind === "meet" && meetAvailable)
 
   // Default "add a meeting link" ON for a capable calendar — a new Google or
   // Outlook event gets a Meet/Teams link unless you toggle it off.

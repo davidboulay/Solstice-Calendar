@@ -139,6 +139,7 @@ mod tests {
             read_only: false,
             is_owner: true,
             is_primary: true,
+            teams_provider: None,
             selected: true,
             default_reminders: vec![],
         };

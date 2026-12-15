@@ -45,6 +45,7 @@ const cal = (
   read_only: false,
   is_owner: true,
   is_primary: false,
+  teams_allowed: false,
   selected: true,
   ...extra,
 })

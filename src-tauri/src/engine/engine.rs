@@ -172,6 +172,7 @@ impl Engine {
                 // as one. Better than picking one by name and being wrong about
                 // which alerts you get.
                 is_primary: true,
+                teams_provider: None,
                 selected: true,
                 default_reminders: vec![],
             })?;
@@ -245,6 +246,7 @@ impl Engine {
             read_only: false,
             is_owner: true, // created here, by definition
             is_primary: true,
+            teams_provider: None,
             selected: true,
             default_reminders: vec![],
         };
@@ -324,6 +326,7 @@ impl Engine {
                         read_only: rc.read_only,
                         is_owner: rc.is_owner,
                         is_primary: rc.is_primary,
+                        teams_provider: None,
                         selected: true,
                         default_reminders: rc.default_reminders,
                     })?;
@@ -346,6 +349,7 @@ impl Engine {
                         // behaviour rather than silently muting alerts.
                         is_owner: true,
                         is_primary: rc.is_primary,
+                        teams_provider: rc.teams_provider,
                         selected: true,
                         default_reminders: vec![],
                     })?;
@@ -561,6 +565,12 @@ impl Engine {
         allow_mass_delete: &[String],
     ) -> Result<Vec<BlockedDelete>> {
         use futures::stream::{self, StreamExt};
+
+        // Re-list calendars each sync, like Google: new or renamed calendars
+        // appear, and each one's Teams ability (teams_provider) stays current.
+        if let Err(e) = self.refresh_calendars(account).await {
+            log::warn!("engine: refresh_calendars failed for {}: {e}", account.email);
+        }
 
         let client = GraphClient::new(self.ms_access_token(&account.id).await?);
         let calendars: Vec<Calendar> = self
@@ -857,11 +867,16 @@ impl Engine {
             }
             Provider::Outlook => {
                 let client = GraphClient::new(self.ms_access_token(&account.id).await?);
-                let body = ms::api::graph_event_body(&input, input.create_teams_meeting)
-                    .ok_or_else(|| {
-                        anyhow!("this recurrence isn't supported on Outlook calendars yet")
-                    })?;
+                // Ask for Teams the way this calendar's mailbox allows (see
+                // Calendar::teams_provider), and not at all where it can't.
+                let teams = cal.teams_provider.as_deref().filter(|_| input.create_teams_meeting);
+                let body = ms::api::graph_event_body(&input, teams).ok_or_else(|| {
+                    anyhow!("this recurrence isn't supported on Outlook calendars yet")
+                })?;
                 let created = client.insert_event(&cal.remote_id, &body).await?;
+                if teams.is_some() && !created["onlineMeeting"]["joinUrl"].is_string() {
+                    log::warn!("engine: Graph created the event without the Teams link asked for");
+                }
                 let mapped = ms::api::map_event(&created, &cal.id)
                     .ok_or_else(|| anyhow!("could not map created event"))?;
                 // A recurring create returns the series master; sync expands it
@@ -999,7 +1014,7 @@ impl Engine {
                 // removals (guests, Teams link, description) take effect.
                 let body = ms::api::graph_patch_body(
                     &create_like,
-                    create_like.create_teams_meeting,
+                    cal.teams_provider.as_deref().filter(|_| create_like.create_teams_meeting),
                     input.clear_recurrence,
                 )
                 .ok_or_else(|| {
@@ -1452,7 +1467,8 @@ impl Engine {
             create_google_meet: false,
             create_teams_meeting: master["isOnlineMeeting"].as_bool().unwrap_or(false),
         };
-        let body = ms::api::graph_event_body(&new_input, new_input.create_teams_meeting)
+        let teams = cal.teams_provider.as_deref().filter(|_| new_input.create_teams_meeting);
+        let body = ms::api::graph_event_body(&new_input, teams)
             .ok_or_else(|| anyhow!("this recurrence isn't supported on Outlook calendars yet"))?;
         let created = client.insert_event(&cal.remote_id, &body).await?;
 

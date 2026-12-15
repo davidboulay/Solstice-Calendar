@@ -1,5 +1,5 @@
 import { emit } from "@tauri-apps/api/event"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -39,6 +39,15 @@ export function AddAccountModal({
 }) {
   const { reloadCalendars } = useCalendars()
   const [step, setStep] = useState<Step>("pick")
+  // Microsoft sign-in needs an app registration ID compiled into the build;
+  // without one the option shows as "Coming soon". Assume none until asked.
+  const [outlookAvailable, setOutlookAvailable] = useState(false)
+  useEffect(() => {
+    void rpc.engine
+      .outlook_available()
+      .then(setOutlookAvailable)
+      .catch(() => setOutlookAvailable(false))
+  }, [])
   const [busy, setBusy] = useState(false)
 
   // Shared "name this account" field, reused per provider form.
@@ -136,8 +145,13 @@ export function AddAccountModal({
               <ProviderRow
                 icon={<MicrosoftIcon className="size-5" />}
                 label="Microsoft Outlook"
-                description="Microsoft 365 and Outlook.com"
-                comingSoon
+                description={
+                  outlookAvailable
+                    ? "Microsoft 365 or Outlook.com — sign in with your browser"
+                    : "Microsoft 365 and Outlook.com"
+                }
+                onClick={() => pick("outlook")}
+                comingSoon={!outlookAvailable}
               />
               <ProviderRow
                 icon={<AppleIcon className="size-5" />}

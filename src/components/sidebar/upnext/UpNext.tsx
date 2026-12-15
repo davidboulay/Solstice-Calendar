@@ -2,6 +2,7 @@ import { listen } from "@tauri-apps/api/event"
 import { addDays, startOfDay } from "date-fns"
 import { useEffect, useState } from "react"
 
+import { MeetingLogo } from "@/components/MeetingLogo"
 import { Button } from "@/components/ui/button"
 
 import { CALENDAR_DATA_CHANGED } from "@/rpc/events"
@@ -23,7 +24,6 @@ import { cn } from "@/lib/utils"
 
 import { MoonIcon } from "@/icons/moon"
 import { SunIcon } from "@/icons/sun"
-import { VideoIcon } from "@/icons/video"
 
 /** How many of today's remaining events the block lists. */
 const MAX_ITEMS = 4
@@ -253,7 +253,7 @@ export function UpNext() {
               void import("@tauri-apps/plugin-opener").then((m) => m.openUrl(meeting.url))
             }
           >
-            <VideoIcon className="size-4" />
+            <MeetingLogo url={meeting.url} />
             {joinLabel(meeting)}
           </Button>
         )}

@@ -68,6 +68,10 @@ pub struct Calendar {
     /// invitations land on. CalDAV has no such flag, so iCloud calendars all read
     /// as primary rather than guessing.
     pub is_primary: bool,
+    /// Outlook only: the `onlineMeetingProvider` to ask Graph for when the user
+    /// wants a Teams link here, or None when this calendar can't have one.
+    /// See `ms::api::teams_provider`. Always None for other providers.
+    pub teams_provider: Option<String>,
     /// Whether the user has this calendar shown/enabled.
     pub selected: bool,
     /// Minutes-before-start the provider applies when an event uses its default

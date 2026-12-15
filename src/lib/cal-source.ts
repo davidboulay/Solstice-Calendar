@@ -25,6 +25,9 @@ export interface Calendar {
   is_owner: boolean | null
   /** The account's main calendar, as opposed to a secondary or shared one. */
   is_primary: boolean | null
+  /** Outlook: a Teams link can be added here. True for work, school and
+   * personal mailboxes; false for read-only and birthday calendars. */
+  teams_allowed: boolean | null
 }
 
 /** Providers by calendar slug, refreshed on every loadCalendars — lets the
@@ -33,6 +36,14 @@ export interface Calendar {
 const providerBySlug = new Map<string, string | null>()
 
 /** Which auto-provisioned meeting a calendar can mint, if any. */
+/** Whether a new Teams meeting can be offered on this calendar: an Outlook
+ * calendar Microsoft lists an online-meeting provider for. */
+export function canAddTeams(
+  calendar: { provider: string | null; teams_allowed: boolean | null } | undefined,
+): boolean {
+  return calendar?.provider === "outlook" && calendar.teams_allowed === true
+}
+
 export function meetingProviderFor(provider: string | null | undefined): "meet" | "teams" | null {
   if (provider === "google") return "meet"
   if (provider === "outlook") return "teams"
@@ -70,6 +81,7 @@ export async function loadCalendars(): Promise<Calendar[]> {
     read_only: c.read_only,
     is_owner: c.is_owner,
     is_primary: c.is_primary,
+    teams_allowed: c.teams_allowed,
   }))
 }
 

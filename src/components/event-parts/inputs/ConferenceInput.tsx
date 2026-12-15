@@ -4,22 +4,20 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { Label } from "@/components/ui/label"
 
+import { meetingProviderLabel } from "@/lib/meeting-links"
 import { cn } from "@/lib/utils"
 
 import { GoogleMeetIcon } from "@/icons/google-meet"
-import { MicrosoftIcon } from "@/icons/microsoft"
+import { TeamsIcon } from "@/icons/teams"
 import { VideoIcon } from "@/icons/video"
 
 import { ConferenceLink } from "./ConferenceLink"
 
-/** A provider-minted meeting link (Google Meet or Microsoft Teams). */
+/** A provider-minted meeting link: Google Meet, or Microsoft Teams (work
+ * links on teams.microsoft.com, personal ones on teams.live.com). */
 function isMintedMeetingUrl(url: string): boolean {
-  try {
-    const host = new URL(url).hostname
-    return host.includes("meet.google.com") || host.includes("teams.microsoft.com")
-  } catch {
-    return false
-  }
+  const provider = meetingProviderLabel(url)
+  return provider === "Google Meet" || provider === "Microsoft Teams"
 }
 
 /**
@@ -88,28 +86,22 @@ export const ConferenceInput = ({
   const [touched, setTouched] = useState(false)
 
   const meetingName = meetingKind === "teams" ? "Microsoft Teams" : "Google Meet"
-  const MeetingIcon = meetingKind === "teams" ? MicrosoftIcon : GoogleMeetIcon
+  const MeetingIcon = meetingKind === "teams" ? TeamsIcon : GoogleMeetIcon
 
   if (readOnly) return null
 
   // An existing minted link (auto-created or pasted Meet/Teams URL) is shown
-  // as the same Join button as the read view, with a Remove action. The
-  // matcher only accepts complete URLs, so this never triggers while typing.
+  // as the same Join button as the read view, with a Remove button beside it.
+  // The matcher only accepts complete URLs, so this never triggers while typing.
   if (value && isMintedMeetingUrl(value)) {
     return (
-      <div className="flex flex-col gap-1">
-        <ConferenceLink url={value} />
-        <button
-          type="button"
-          onClick={() => {
-            onChange("")
-            onCreateGoogleMeetChange?.(false)
-          }}
-          className="self-start px-3 text-left text-xs text-muted-foreground hover:text-foreground"
-        >
-          Remove meeting link
-        </button>
-      </div>
+      <ConferenceLink
+        url={value}
+        onRemove={() => {
+          onChange("")
+          onCreateGoogleMeetChange?.(false)
+        }}
+      />
     )
   }
 
@@ -118,17 +110,10 @@ export const ConferenceInput = ({
   if (value && !allowCustomUrl) {
     return (
       <div className="flex flex-col gap-1">
-        <ConferenceLink url={value} />
+        <ConferenceLink url={value} onRemove={() => onChange("")} />
         <span className="px-3 text-xs text-muted-foreground">
           Visible in Solstice only — this calendar can't share a link of its own.
         </span>
-        <button
-          type="button"
-          onClick={() => onChange("")}
-          className="self-start px-3 text-left text-xs text-muted-foreground hover:text-foreground"
-        >
-          Remove meeting link
-        </button>
       </div>
     )
   }

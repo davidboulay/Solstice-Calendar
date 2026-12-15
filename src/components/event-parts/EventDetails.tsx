@@ -2,6 +2,7 @@ import { format } from "date-fns"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
 
+import { MeetingLogo } from "@/components/MeetingLogo"
 import { RsvpFooter } from "@/components/event-parts/inputs/RsvpFooter"
 import { Button } from "@/components/ui/button"
 
@@ -37,7 +38,6 @@ import { PencilIcon } from "@/icons/pencil"
 import { RoomIcon } from "@/icons/room"
 import { TrashIcon } from "@/icons/trash"
 import { UserIcon } from "@/icons/user"
-import { VideoIcon } from "@/icons/video"
 
 import { EventDescription } from "./EventDescription"
 
@@ -206,7 +206,7 @@ export function EventDetails({
                   void import("@tauri-apps/plugin-opener").then((m) => m.openUrl(meeting.url))
                 }
               >
-                <VideoIcon className="size-4" />
+                <MeetingLogo url={meeting.url} />
                 {joinLabel(meeting)}
               </Button>
               <ActionButton

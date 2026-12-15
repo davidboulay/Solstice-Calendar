@@ -63,9 +63,9 @@ creates it, with chips that show what Solstice understood before you press
 
 ### Sync, done properly
 
-- **Google, iCloud and local calendars**, each account signed in on its own and
-  named the way you want (_Work_, _Personal_). Microsoft 365 and Outlook.com
-  are [coming soon](#microsoft-outlook-coming-soon).
+- **Google, Microsoft (Outlook.com and Microsoft 365), iCloud and local
+  calendars**, each account signed in on its own and named the way you want
+  (_Work_, _Personal_).
 - **Recurring events in full**: change or delete one occurrence, the whole
   series, or _this and following events_, on every provider.
 - **Invitations**: a badge counts the ones waiting; answer _Yes_, _No_ or
@@ -179,13 +179,13 @@ version and how to get it.
 
 <sub>**Settings → Calendars**: one window, a page per topic.</sub>
 
-|                                 | Google                                            | iCloud                            | Local |
-| ------------------------------- | ------------------------------------------------- | --------------------------------- | ----- |
-| **Sign-in**                     | OAuth in your browser                             | Apple ID + app-specific password  | none  |
-| **Protocol**                    | Google Calendar API                               | CalDAV                            | —     |
-| **Updates**                     | incremental (sync tokens), plus a daily full pass | only calendars whose CTag changed | —     |
-| **Meeting links**               | Google Meet                                       | —                                 | —     |
-| **Contacts in the guest field** | yes                                               | —                                 | —     |
+|                                 | Google                                            | Microsoft                           | iCloud                            | Local |
+| ------------------------------- | ------------------------------------------------- | ----------------------------------- | --------------------------------- | ----- |
+| **Sign-in**                     | OAuth in your browser                             | OAuth in your browser               | Apple ID + app-specific password  | none  |
+| **Protocol**                    | Google Calendar API                               | Microsoft Graph                     | CalDAV                            | —     |
+| **Updates**                     | incremental (sync tokens), plus a daily full pass | the calendar view, on every refresh | only calendars whose CTag changed | —     |
+| **Meeting links**               | Google Meet                                       | Microsoft Teams                     | —                                 | —     |
+| **Contacts in the guest field** | yes                                               | yes (people you work with)          | —                                 | —     |
 
 - **One store for everything.** Every account syncs into one SQLite database
   that holds _occurrences_, with recurring series already expanded. The interface
@@ -195,16 +195,24 @@ version and how to get it.
 - **Accounts stay separate.** Each has its own credentials and can be paused or
   removed without touching the others.
 
-### Microsoft Outlook (coming soon)
+### Microsoft accounts
 
-Microsoft 365 and Outlook.com accounts are not supported yet. They are coming
-in a future release; until then, _Add calendar_ shows them as _Coming soon_.
+- **Outlook.com and Hotmail** accounts sign in straight away. Microsoft's
+  consent page marks Solstice as _unverified_: that is expected while the
+  publisher verification is pending, and it doesn't limit anything.
+- **Work and school (Microsoft 365)** accounts may need your IT admin to approve
+  Solstice first: many organizations don't let people approve an unverified app
+  themselves. Microsoft says so on the sign-in page.
+- **Teams links** work on both. Work and school calendars get a Teams for work
+  meeting; personal ones a Teams (free) meeting at `teams.live.com`. Calendars
+  that can't host one, like _Birthdays_, don't offer the switch.
 
 ## Privacy
 
 Solstice has no account of its own, no analytics and no telemetry. It talks to:
 
-- **your calendar providers** (Google, Apple), for the accounts you add;
+- **your calendar providers** (Google, Microsoft, Apple), for the accounts you
+  add;
 - **[Open-Meteo](https://open-meteo.com)**, for the forecast and to look up the
   place you type, with no API key;
 - **an IP location service** (ipwho.is, with geojs.io and ipapi.co as
