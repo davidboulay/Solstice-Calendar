@@ -165,6 +165,8 @@ export function CommandPalette() {
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search events, or describe a new one…"
                 aria-label="Search or describe an event"
+                spellCheck={false}
+                autoComplete="off"
                 className="grow bg-transparent text-[17px] outline-none placeholder:text-muted-foreground"
                 onKeyDown={(e) => {
                   if (!hasPhrase) return

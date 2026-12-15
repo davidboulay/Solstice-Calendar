@@ -18,6 +18,10 @@ format-rust:
 dev:
   pnpm tauri dev
 
+# Retake the README screenshots (made-up data; needs Chrome and ImageMagick)
+screenshots *scene:
+  node scripts/screenshots.mjs {{scene}}
+
 # Generate TypeScript bindings from Rust types
 [working-directory: 'src-tauri']
 gen-types:

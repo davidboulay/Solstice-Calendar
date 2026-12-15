@@ -106,4 +106,13 @@ async function bootstrap() {
   )
 }
 
-void bootstrap()
+// README screenshots: answer every RPC from a made-up week (src/demo). The
+// flag is fixed at build time, so a real build drops this branch entirely.
+if (import.meta.env.VITE_MOCK_BACKEND === "1") {
+  void import("@/demo/mock-backend").then((m) => {
+    m.installMockBackend()
+    void bootstrap()
+  })
+} else {
+  void bootstrap()
+}

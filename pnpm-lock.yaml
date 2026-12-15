@@ -128,6 +128,9 @@ importers:
       lint-staged:
         specifier: ^16.4.0
         version: 16.4.0
+      playwright-core:
+        specifier: ^1.66.0
+        version: 1.66.0
       prettier:
         specifier: ^3.10.3
         version: 3.10.3
@@ -2808,6 +2811,14 @@ packages:
       }
     engines: { node: ">=12" }
 
+  playwright-core@1.66.0:
+    resolution:
+      {
+        integrity: sha512-VjAtmvoI0E5oNYeas7l4sVNybr2Q0fW67YLQGdXQgYvG4YV2DivtSDRaKnVuJuRYhqE6lBs/Mbq7B0FELupSjA==,
+      }
+    engines: { node: ">=20" }
+    hasBin: true
+
   postcss@8.5.35:
     resolution:
       {
@@ -5008,6 +5019,8 @@ snapshots:
   picocolors@1.1.1: {}
 
   picomatch@4.0.7: {}
+
+  playwright-core@1.66.0: {}
 
   postcss@8.5.35:
     dependencies:

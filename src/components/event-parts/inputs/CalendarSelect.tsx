@@ -7,7 +7,7 @@ import { useCalendars } from "@/contexts/CalendarStateContext"
 
 import type { Calendar } from "@/lib/cal-source"
 import { byCalendarPriority } from "@/lib/calendar-order"
-import { getCalendarColor } from "@/lib/calendar-styles"
+import { getCalendarColor, solsticeCalendarColor } from "@/lib/calendar-styles"
 import { cn } from "@/lib/utils"
 
 export const CalendarSelect = ({
@@ -48,7 +48,7 @@ export function CalendarItem({ calendar, children }: { calendar: Calendar; child
         <InputGroupAddon>
           <div
             className="size-3 rounded-xs shrink-0"
-            style={{ backgroundColor: getCalendarColor(calendar) }}
+            style={{ backgroundColor: solsticeCalendarColor(getCalendarColor(calendar)) }}
           />
         </InputGroupAddon>
         <span className="text-sm text-foreground truncate">{name || slug}</span>
