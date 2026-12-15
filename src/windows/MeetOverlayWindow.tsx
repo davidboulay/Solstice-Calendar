@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button"
 
 import { rpc } from "@/rpc"
 
+import { useTheme } from "@/hooks/useTheme"
+import { findMeetingLink, joinLabel } from "@/lib/meeting-links"
 import { reportFrontendError } from "@/lib/report-error"
 
 import { CloseIcon } from "@/icons/close"
@@ -81,11 +83,16 @@ async function logInfo(line: string) {
  * it needs arrives in the URL.
  */
 export function MeetOverlayWindow() {
+  // The same theme as the main window: read from config.toml, Auto resolved
+  // the way the desktop reports it, and live changes followed. Without this
+  // the window only had index.html's quick-start guess from localStorage.
+  useTheme()
   const params = new URLSearchParams(window.location.search)
   const title = params.get("title") || "Meeting"
   const startMs = Number(params.get("start"))
   const endMs = Number(params.get("end"))
   const url = params.get("url") || ""
+  const meeting = findMeetingLink({ conference_url: url })
   const twelveHour = params.get("tf") === "12h"
 
   // Whether a close is in flight, and whether it's taking suspiciously long.
@@ -183,11 +190,12 @@ export function MeetOverlayWindow() {
           <Button
             autoFocus
             size="lg"
-            className="gap-2 px-6 text-xs font-semibold tracking-[0.06em] uppercase"
+            className="gap-2 px-6 text-sm font-semibold"
             onClick={() => void join()}
           >
             <VideoIcon className="size-4" />
-            Join
+            {/* Same wording as every other Join button: "Join with Google Meet". */}
+            {meeting ? joinLabel(meeting) : "Join meeting"}
           </Button>
         )}
         <Button
