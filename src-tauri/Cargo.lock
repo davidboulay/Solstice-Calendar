@@ -4099,7 +4099,7 @@ dependencies = [
 
 [[package]]
 name = "solstice"
-version = "1.7.4"
+version = "1.7.5"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

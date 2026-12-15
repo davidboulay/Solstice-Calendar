@@ -46,7 +46,7 @@ pub trait PlatformApi {
     async fn needs_native_decorations() -> bool;
     async fn set_tray_pending(pending: bool);
     async fn check_for_update() -> crate::updater::UpdateInfo;
-    async fn install_update(deb_url: String) -> Result<(), String>;
+    async fn install_update(install_url: String) -> Result<(), String>;
     // Relaunch the app (used after an update installs the new binary).
     async fn restart_app<R: tauri::Runtime>(app_handle: tauri::AppHandle<R>);
     // Close the "meeting starting" overlay, and raise it — both from the
@@ -75,8 +75,8 @@ impl PlatformApi for PlatformApiImpl {
     async fn check_for_update(self) -> crate::updater::UpdateInfo {
         crate::updater::check().await
     }
-    async fn install_update(self, deb_url: String) -> Result<(), String> {
-        crate::updater::download_and_install(deb_url).await
+    async fn install_update(self, install_url: String) -> Result<(), String> {
+        crate::updater::download_and_install(install_url).await
     }
     /// Destroy the overlay window, whatever state its webview is in.
     ///

@@ -88,8 +88,8 @@ creates it, with chips that show what Solstice understood before you press
   arrange something around their day.
 - **Tray icon** with today's date, in four styles; closing the window keeps
   Solstice in the tray. Optional start at login.
-- **Updates itself** on Debian-based systems; on Arch it tells you a new version
-  is out and leaves the install to `pacman`.
+- **Updates itself** from GitHub Releases, with the `.deb` or the Arch package:
+  one click and your password, and Solstice restarts in the new version.
 
 ### Three palettes, light and dark
 
@@ -145,10 +145,11 @@ Or build the package yourself from a checkout:
 All three install the same files as the `.deb`: the same binary path, the same
 reminder service and user unit, which Solstice enables on first launch.
 
-**Updating**: Solstice sees that `pacman` owns its binary, so it tells you when
-a new release is out and leaves the install to you rather than fighting
-`pacman`. `just publish-arch` keeps a local pacman repository, so your own builds
-arrive with `sudo pacman -Syu`.
+**Updating**: with the release package (`solstice-calendar-bin`), Solstice
+installs new releases itself, like on Debian: it downloads the next package and
+runs `pacman -U` behind the system password dialog. A package you built from
+source updates the way you built it; `just publish-arch` keeps a local pacman
+repository, so your own builds arrive with `sudo pacman -Syu`.
 
 ### Fedora, openSUSE and others
 

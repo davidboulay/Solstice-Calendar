@@ -297,7 +297,7 @@ function handle(cmd: string, args: Args): unknown {
         latest: "1.7.2",
         update_available: false,
         url: "",
-        deb_url: null,
+        install_url: null,
         error: null,
         install_hint: null,
       }

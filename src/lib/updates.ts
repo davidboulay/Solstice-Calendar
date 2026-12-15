@@ -1,10 +1,12 @@
 // Update checking is delegated to the backend (src-tauri/src/updater.rs): it
 // resolves the latest GitHub release via the web redirect (no API rate limit)
-// and knows the canonical repo. On a .deb install the backend can also apply
-// the update via PolicyKit (`pkexec apt-get install`). On the Arch package or
-// the AppImage it can't, and says so: `debUrl` comes back null and
-// `installHint` carries the manual route. Callers must treat a null `debUrl`
-// as "detect only" and show `installHint` instead of an Install button.
+// and knows the canonical repo. On a .deb install, and on the release's Arch
+// package, the backend can also apply the update via PolicyKit (`pkexec
+// apt-get install` / `pkexec pacman -U`). Elsewhere (an Arch package built from
+// source, the AppImage) it can't, and says so: `installUrl` comes back null and
+// `installHint` carries the manual route. Callers must treat a null
+// `installUrl` as "detect only" and show `installHint` instead of an Install
+// button.
 import { rpc } from "@/rpc"
 
 export type UpdateInfo = {
@@ -14,9 +16,9 @@ export type UpdateInfo = {
   latestVersion: string
   /** True when latestVersion is strictly newer than currentVersion. */
   hasUpdate: boolean
-  /** Direct download URL for the .deb asset, when this install can use it. */
-  debUrl: string | null
-  /** How to update by hand, when we can't do it in-app. Null iff debUrl is set. */
+  /** The release file this install can apply in-app (.deb or Arch package). */
+  installUrl: string | null
+  /** How to update by hand, when we can't do it in-app. Null iff installUrl is set. */
   installHint: string | null
   /** Human-facing release page, used as a fallback / "view release" link. */
   releaseUrl: string
@@ -32,16 +34,16 @@ export async function checkForUpdate(): Promise<UpdateInfo> {
     currentVersion: info.current,
     latestVersion: info.latest ?? info.current,
     hasUpdate: info.update_available,
-    debUrl: info.deb_url,
+    installUrl: info.install_url,
     installHint: info.install_hint,
     releaseUrl: info.url,
   }
 }
 
-/** Download the release .deb and install it via PolicyKit (a password dialog
+/** Download the release file and install it via PolicyKit (a password dialog
  * appears). Resolves once installed; rejects with a human-readable message. */
-export async function installUpdate(debUrl: string): Promise<void> {
-  await rpc.platform.install_update(debUrl)
+export async function installUpdate(installUrl: string): Promise<void> {
+  await rpc.platform.install_update(installUrl)
 }
 
 /** Relaunch the app into the freshly-installed version. Does not resolve (the

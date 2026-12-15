@@ -1,13 +1,15 @@
-//! Self-update by checking GitHub Releases for a newer `.deb` and installing it
-//! via PolicyKit (`pkexec apt-get install`). Mirrors the Clippy updater — the
-//! Tauri updater can't replace an apt-installed `.deb`, so we do it ourselves.
+//! Self-update by checking GitHub Releases for a newer version and installing
+//! the release file through PolicyKit. Mirrors the Clippy updater — the Tauri
+//! updater can't replace a package-managed binary, so we do it ourselves:
 //!
-//! Applying an update in-app only works on dpkg systems. Solstice also ships as
-//! an Arch package (see `aur/PKGBUILD`) and an AppImage, where `apt-get` either
-//! isn't installed or would fight the real package manager for ownership of
-//! `/usr/bin/solstice`. So `check` still reports what the latest release is
-//! everywhere, but only offers `deb_url` when this copy came from a `.deb`;
-//! otherwise it fills in `install_hint` with the right way to update instead.
+//! - a `.deb` install gets the release `.deb`, through `pkexec apt-get install`;
+//! - the release's Arch package (`solstice-calendar-bin`) gets the release
+//!   `.pkg.tar.zst`, through `pkexec pacman -U`. Same package name, so pacman
+//!   upgrades it in place.
+//!
+//! Everything else (an Arch package built from source, the AppImage, unknown
+//! systems) can't be updated from here: `check` still reports the latest
+//! release, but `install_url` stays None and `install_hint` says what to do.
 
 use serde::Serialize;
 
@@ -23,12 +25,14 @@ pub struct UpdateInfo {
     pub update_available: bool,
     /// Release page to open in a browser.
     pub url: String,
-    /// Direct `.deb` download URL, if the latest release ships one.
-    pub deb_url: Option<String>,
+    /// The release file this install can apply in-app: the `.deb` on dpkg
+    /// systems, the `.pkg.tar.zst` for the release's Arch package. None when
+    /// this install can't be updated from the app.
+    pub install_url: Option<String>,
     /// Human-readable reason the check failed, if any.
     pub error: Option<String>,
     /// How to update by hand, when this install format can't be updated in-app.
-    /// None exactly when `deb_url` is offered.
+    /// None exactly when `install_url` is offered.
     pub install_hint: Option<String>,
 }
 
@@ -58,7 +62,12 @@ fn is_newer(latest: &str, current: &str) -> bool {
 pub enum InstallKind {
     /// dpkg-managed — `pkexec apt-get install` works.
     Deb,
-    /// pacman-managed (Arch, Omarchy) — the package manager owns the binary.
+    /// The release's Arch package, `solstice-calendar-bin` — `pkexec pacman -U`
+    /// of the next release's package upgrades it in place.
+    PacmanBin,
+    /// Any other pacman install, e.g. `solstice-calendar` built from source:
+    /// installing the `-bin` package over it would hit pacman's conflict
+    /// prompt, so it updates the way it was installed.
     Pacman,
     /// Self-contained AppImage — nothing to install over.
     AppImage,
@@ -77,7 +86,10 @@ pub fn detect_install_kind() -> InstallKind {
         return InstallKind::AppImage;
     }
     if std::path::Path::new("/var/lib/pacman/local").is_dir() {
-        return InstallKind::Pacman;
+        return match pacman_owner().as_deref() {
+            Some(BIN_PKG) => InstallKind::PacmanBin,
+            _ => InstallKind::Pacman,
+        };
     }
     if std::path::Path::new("/var/lib/dpkg/status").is_file() {
         return InstallKind::Deb;
@@ -85,14 +97,59 @@ pub fn detect_install_kind() -> InstallKind {
     InstallKind::Unknown
 }
 
+/// The Arch package the release ships (see `aur/PKGBUILD-bin`).
+const BIN_PKG: &str = "solstice-calendar-bin";
+
+/// The running binary's path. After an upgrade replaced the file,
+/// `/proc/self/exe` reads back with a literal " (deleted)" suffix; the new
+/// binary lives at the same path, so strip it.
+fn exe_path() -> Option<String> {
+    let exe = std::env::current_exe().ok()?;
+    let exe = exe.to_string_lossy();
+    Some(exe.strip_suffix(" (deleted)").unwrap_or(&exe).to_string())
+}
+
+/// The pacman package that owns the running binary, if any (`pacman -Qqo`).
+fn pacman_owner() -> Option<String> {
+    let out = std::process::Command::new("pacman")
+        .arg("-Qqo")
+        .arg(exe_path()?)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (!name.is_empty()).then_some(name)
+}
+
+/// The release file name this install applies, or None if it can't.
+fn asset_name(kind: InstallKind, version: &str) -> Option<String> {
+    match kind {
+        InstallKind::Deb => Some(format!("Solstice_{version}_amd64.deb")),
+        InstallKind::PacmanBin => Some(format!("{BIN_PKG}-{version}-1-x86_64.pkg.tar.zst")),
+        _ => None,
+    }
+}
+
+/// The file extension this install applies, or None if it can't.
+fn asset_suffix(kind: InstallKind) -> Option<&'static str> {
+    match kind {
+        InstallKind::Deb => Some(".deb"),
+        InstallKind::PacmanBin => Some(".pkg.tar.zst"),
+        _ => None,
+    }
+}
+
 /// The manual-update instruction for formats we can't install over.
 /// None for `.deb`, which the in-app installer handles.
 fn install_hint(kind: InstallKind) -> Option<String> {
     match kind {
-        InstallKind::Deb => None,
+        InstallKind::Deb | InstallKind::PacmanBin => None,
         InstallKind::Pacman => Some(
-            "Solstice was installed with pacman. Update it through your package manager \
-             (sudo pacman -Syu) rather than from here."
+            "This copy of Solstice was built from source with makepkg. Pull the new \
+             version and build it again (just package-arch), or switch to the release's \
+             Arch package, which updates from here."
                 .to_string(),
         ),
         InstallKind::AppImage => Some(
@@ -114,7 +171,7 @@ fn err_result(error: impl Into<String>) -> UpdateInfo {
         latest: None,
         update_available: false,
         url: releases_page(),
-        deb_url: None,
+        install_url: None,
         error: Some(error.into()),
         install_hint: None,
     }
@@ -171,22 +228,21 @@ async fn latest_tag_via_web() -> Result<String, String> {
     Ok(tag)
 }
 
-/// Build an `UpdateInfo` from a release tag, constructing the `.deb` URL from
-/// our deterministic asset naming (`Solstice_<version>_amd64.deb`).
+/// Build an `UpdateInfo` from a release tag, constructing the file URL from our
+/// deterministic asset naming (`Solstice_<version>_amd64.deb`,
+/// `solstice-calendar-bin-<version>-1-x86_64.pkg.tar.zst`).
 fn build_info(tag: &str) -> UpdateInfo {
     let latest = tag.trim_start_matches(['v', 'V']).to_string();
     let kind = detect_install_kind();
-    // Only a dpkg install can be updated in place; elsewhere withholding the
-    // URL is what hides the Install button in the UI.
-    let deb_url = (kind == InstallKind::Deb).then(|| {
-        format!("https://github.com/{REPO}/releases/download/{tag}/Solstice_{latest}_amd64.deb")
-    });
+    // Withholding the URL is what hides the Install button in the UI.
+    let install_url = asset_name(kind, &latest)
+        .map(|name| format!("https://github.com/{REPO}/releases/download/{tag}/{name}"));
     UpdateInfo {
         current: CURRENT.to_string(),
         update_available: is_newer(&latest, CURRENT),
         latest: Some(latest),
         url: format!("https://github.com/{REPO}/releases/tag/{tag}"),
-        deb_url,
+        install_url,
         error: None,
         install_hint: install_hint(kind),
     }
@@ -240,28 +296,29 @@ async fn check_via_api() -> UpdateInfo {
         .map(String::from)
         .unwrap_or_else(releases_page);
     let kind = detect_install_kind();
-    let deb_url = json
-        .get("assets")
-        .and_then(|a| a.as_array())
-        .and_then(|assets| {
-            assets.iter().find_map(|a| {
-                let name = a.get("name").and_then(|n| n.as_str())?;
-                if name.ends_with(".deb") {
-                    a.get("browser_download_url")
-                        .and_then(|u| u.as_str())
-                        .map(String::from)
-                } else {
-                    None
-                }
+    let install_url = asset_suffix(kind).and_then(|suffix| {
+        json.get("assets")
+            .and_then(|a| a.as_array())
+            .and_then(|assets| {
+                assets.iter().find_map(|a| {
+                    let name = a.get("name").and_then(|n| n.as_str())?;
+                    if name.ends_with(suffix) {
+                        a.get("browser_download_url")
+                            .and_then(|u| u.as_str())
+                            .map(String::from)
+                    } else {
+                        None
+                    }
+                })
             })
-        });
+    });
 
     UpdateInfo {
         current: CURRENT.to_string(),
         update_available: is_newer(&latest, CURRENT),
         latest: Some(latest),
         url,
-        deb_url: deb_url.filter(|_| kind == InstallKind::Deb),
+        install_url,
         error: None,
         install_hint: install_hint(kind),
     }
@@ -281,16 +338,13 @@ async fn check_via_api() -> UpdateInfo {
 /// after. The helper runs in its own process group so the parent's exit can't
 /// take it down.
 pub fn relaunch_for_update() {
-    let Ok(exe) = std::env::current_exe() else {
+    // The package manager replaced the binary file, so /proc/self/exe now
+    // points at the old, unlinked inode; exe_path() strips the " (deleted)"
+    // suffix, since exec'ing that path fails.
+    let Some(exe_path) = exe_path() else {
         log::warn!("update: current_exe() failed; cannot relaunch");
         return;
     };
-    // apt replaced the binary file, so /proc/self/exe (what current_exe reads)
-    // now points at the old, unlinked inode and the path comes back with a
-    // literal " (deleted)" suffix. Exec'ing that fails. Strip it — the new
-    // binary lives at the same path (e.g. /usr/bin/solstice).
-    let exe_str = exe.to_string_lossy();
-    let exe_path = exe_str.strip_suffix(" (deleted)").unwrap_or(&exe_str).to_string();
     let mut cmd = std::process::Command::new("sh");
     // `$0` carries the exe path as a positional arg, so paths with spaces or
     // shell metacharacters pass through verbatim (no string interpolation).
@@ -306,11 +360,11 @@ pub fn relaunch_for_update() {
     }
 }
 
-/// Accept only an https `.deb` asset of our own GitHub release
-/// (`https://github.com/<REPO>/releases/download/<tag>/<name>.deb`). The URL
+/// Accept only an https asset of our own GitHub release with the given suffix
+/// (`https://github.com/<REPO>/releases/download/<tag>/<name><suffix>`). The URL
 /// arrives over RPC, so it is never trusted to point anywhere else before it
-/// is handed to `apt-get` as root.
-fn validate_deb_url(raw: &str) -> Result<url::Url, String> {
+/// is handed to `apt-get` or `pacman` as root.
+fn validate_asset_url(raw: &str, suffix: &str) -> Result<url::Url, String> {
     let bad = || "Refusing update: unexpected download URL".to_string();
     let url = url::Url::parse(raw).map_err(|_| bad())?;
     if url.scheme() != "https"
@@ -331,8 +385,8 @@ fn validate_deb_url(raw: &str) -> Result<url::Url, String> {
                 && r.eq_ignore_ascii_case(repo)
                 && !tag.is_empty()
                 && *tag != ".."
-                && name.ends_with(".deb")
-                && name.len() > ".deb".len() =>
+                && name.ends_with(suffix)
+                && name.len() > suffix.len() =>
         {
             Ok(url)
         }
@@ -380,21 +434,22 @@ fn write_new_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     f.sync_all()
 }
 
-/// Download the release `.deb` and install it with apt via PolicyKit. `pkexec`
-/// shows the system password dialog. Returns Ok once apt exits 0.
-pub async fn download_and_install(deb_url: String) -> Result<(), String> {
-    // The UI hides the Install button off dpkg, but the procedure is reachable
-    // from RPC — refuse rather than run apt-get where pacman owns the binary.
+/// Download the release file and install it through PolicyKit: `apt-get
+/// install` for a `.deb`, `pacman -U` for the Arch package. `pkexec` shows the
+/// system password dialog. Returns Ok once the package manager exits 0.
+pub async fn download_and_install(install_url: String) -> Result<(), String> {
+    // The UI hides the Install button where we can't install, but the procedure
+    // is reachable from RPC — refuse rather than guess.
     let kind = detect_install_kind();
-    if kind != InstallKind::Deb {
+    let Some(suffix) = asset_suffix(kind) else {
         return Err(install_hint(kind)
             .unwrap_or_else(|| "This install can't be updated in-app".to_string()));
-    }
+    };
 
-    let deb_url = validate_deb_url(&deb_url)?;
+    let install_url = validate_asset_url(&install_url, suffix)?;
     let bytes = crate::http::download_client()
         .map_err(|e| e.to_string())?
-        .get(deb_url.as_str())
+        .get(install_url.as_str())
         .header("User-Agent", format!("Solstice/{CURRENT}"))
         .send()
         .await
@@ -407,20 +462,22 @@ pub async fn download_and_install(deb_url: String) -> Result<(), String> {
 
     // A fresh private directory (0700, created exclusively) rather than a
     // predictable /tmp path another local user could pre-create or swap
-    // between the download and apt reading it as root.
+    // between the download and the package manager reading it as root.
     let dir = create_private_dir().map_err(|e| format!("Could not save update: {e}"))?;
-    let path = dir.join("solstice-update.deb");
+    let path = dir.join(format!("solstice-update{suffix}"));
     if let Err(e) = write_new_file(&path, &bytes) {
         let _ = std::fs::remove_dir_all(&dir);
         return Err(format!("Could not save update: {e}"));
     }
     log::info!("update: downloaded {} bytes to {}", bytes.len(), path.display());
 
+    let (tool, args): (&str, &[&str]) = match kind {
+        InstallKind::Deb => ("apt-get", &["install", "-y", "--allow-downgrades"]),
+        _ => ("pacman", &["-U", "--noconfirm"]),
+    };
     let output = tokio::process::Command::new("pkexec")
-        .arg("apt-get")
-        .arg("install")
-        .arg("-y")
-        .arg("--allow-downgrades")
+        .arg(tool)
+        .args(args)
         .arg(&path)
         .output()
         .await;
@@ -434,7 +491,8 @@ pub async fn download_and_install(deb_url: String) -> Result<(), String> {
     })?;
 
     if output.status.success() {
-        log::info!("update: installed successfully");
+        log::info!("update: installed successfully with {tool}");
+        restart_notifierd();
         return Ok(());
     }
     // 126/127: PolicyKit auth dismissed/cancelled.
@@ -447,7 +505,21 @@ pub async fn download_and_install(deb_url: String) -> Result<(), String> {
         .lines()
         .last()
         .map(str::to_string)
-        .unwrap_or_else(|| format!("apt-get exited with {:?}", output.status.code())))
+        .unwrap_or_else(|| format!("{tool} exited with {:?}", output.status.code())))
+}
+
+/// The reminder service keeps running the old binary after an upgrade until
+/// something restarts it. `try-restart` only touches it when it's running, so
+/// a user who turned it off keeps it off.
+fn restart_notifierd() {
+    match std::process::Command::new("systemctl")
+        .args(["--user", "try-restart", "solstice-notifierd.service"])
+        .status()
+    {
+        Ok(s) if s.success() => log::info!("update: restarted solstice-notifierd"),
+        Ok(s) => log::warn!("update: solstice-notifierd restart exited with {s}"),
+        Err(e) => log::warn!("update: could not restart solstice-notifierd: {e}"),
+    }
 }
 
 #[cfg(test)]
@@ -455,19 +527,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn deb_url_accepts_our_release_assets() {
+    fn asset_url_accepts_our_release_assets() {
         let ok = format!("https://github.com/{REPO}/releases/download/v1.5.2/Solstice_1.5.2_amd64.deb");
-        assert!(validate_deb_url(&ok).is_ok());
+        assert!(validate_asset_url(&ok, ".deb").is_ok());
+        let pkg = format!(
+            "https://github.com/{REPO}/releases/download/v1.7.5/{}",
+            asset_name(InstallKind::PacmanBin, "1.7.5").unwrap()
+        );
+        assert!(validate_asset_url(&pkg, ".pkg.tar.zst").is_ok());
         // The API may return the repo in another case.
         let lower = format!(
             "https://github.com/{}/releases/download/v1.5.2/Solstice_1.5.2_amd64.deb",
             REPO.to_ascii_lowercase()
         );
-        assert!(validate_deb_url(&lower).is_ok());
+        assert!(validate_asset_url(&lower, ".deb").is_ok());
     }
 
     #[test]
-    fn deb_url_rejects_everything_else() {
+    fn asset_url_rejects_everything_else() {
         for bad in [
             format!("http://github.com/{REPO}/releases/download/v1/Solstice.deb"),
             format!("https://evil.example/{REPO}/releases/download/v1/Solstice.deb"),
@@ -480,8 +557,22 @@ mod tests {
             "file:///tmp/Solstice.deb".to_string(),
             "not a url".to_string(),
         ] {
-            assert!(validate_deb_url(&bad).is_err(), "accepted {bad}");
+            assert!(validate_asset_url(&bad, ".deb").is_err(), "accepted {bad}");
         }
+        // The suffix is the install kind's: a .deb URL is no Arch package.
+        let deb = format!("https://github.com/{REPO}/releases/download/v1/Solstice_1_amd64.deb");
+        assert!(validate_asset_url(&deb, ".pkg.tar.zst").is_err());
+    }
+
+    #[test]
+    fn asset_names_match_the_release_files() {
+        assert_eq!(asset_name(InstallKind::Deb, "1.7.4").unwrap(), "Solstice_1.7.4_amd64.deb");
+        assert_eq!(
+            asset_name(InstallKind::PacmanBin, "1.7.4").unwrap(),
+            "solstice-calendar-bin-1.7.4-1-x86_64.pkg.tar.zst"
+        );
+        assert!(asset_name(InstallKind::Pacman, "1.7.4").is_none());
+        assert!(asset_name(InstallKind::AppImage, "1.7.4").is_none());
     }
 
     #[test]

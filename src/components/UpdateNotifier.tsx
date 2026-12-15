@@ -23,14 +23,18 @@ export function UpdateNotifier() {
         if (!info.hasUpdate) return
 
         toast(`Solstice ${info.latestVersion} is available`, {
-          // installHint is set only when we can't install it ourselves (Arch
-          // package, AppImage) — surface it so "View" isn't a dead end.
+          // installHint is set only when we can't install it ourselves (a
+          // source-built Arch package, the AppImage) — surface it so "View"
+          // isn't a dead end.
           description: info.installHint
             ? `You have ${info.currentVersion}. ${info.installHint}`
             : `You have ${info.currentVersion}.`,
           duration: Infinity,
-          action: info.debUrl
-            ? { label: "Install", onClick: () => void runInstall(info.debUrl!, info.latestVersion) }
+          action: info.installUrl
+            ? {
+                label: "Install",
+                onClick: () => void runInstall(info.installUrl!, info.latestVersion),
+              }
             : { label: "View", onClick: () => void openUrl(info.releaseUrl) },
         })
       } catch {
@@ -42,10 +46,10 @@ export function UpdateNotifier() {
   return null
 }
 
-async function runInstall(debUrl: string, version: string) {
+async function runInstall(installUrl: string, version: string) {
   const id = toast.loading(`Downloading and installing ${version}…`)
   try {
-    await installUpdate(debUrl)
+    await installUpdate(installUrl)
     toast.success("Update installed — restarting…", { id, duration: 3000 })
     setTimeout(() => void restartApp(), 1500)
   } catch (e) {

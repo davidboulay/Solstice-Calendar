@@ -107,11 +107,11 @@ const UpdateAvailable = ({ info }: { info: UpdateInfo }) => {
   }
 
   const install = async () => {
-    if (!info.debUrl) return
+    if (!info.installUrl) return
     setInstalling(true)
     const id = toast.loading(`Downloading and installing ${info.latestVersion}…`)
     try {
-      await installUpdate(info.debUrl)
+      await installUpdate(info.installUrl)
       toast.success("Update installed — restarting…", { id, duration: 3000 })
       setTimeout(() => void restartApp(), 1500)
     } catch (e) {
@@ -130,7 +130,7 @@ const UpdateAvailable = ({ info }: { info: UpdateInfo }) => {
         Version {info.latestVersion} is available (you have {info.currentVersion}).
       </span>
       <div className="flex items-center gap-2">
-        {info.debUrl && (
+        {info.installUrl && (
           <Button disabled={installing} onClick={() => void install()}>
             {installing ? "Installing…" : "Install update"}
           </Button>
@@ -139,12 +139,13 @@ const UpdateAvailable = ({ info }: { info: UpdateInfo }) => {
           View release
         </Button>
       </div>
-      {/* On a .deb install we apply the update ourselves; on the Arch package or
-          the AppImage the backend withholds debUrl and explains the manual route
-          in installHint, so the copy has to follow which case we're in. */}
+      {/* On a .deb install and the release's Arch package we apply the update
+          ourselves; on a source-built Arch package or the AppImage the backend
+          withholds installUrl and explains the manual route in installHint, so
+          the copy has to follow which case we're in. */}
       <p className="text-xs text-muted-foreground">
-        {info.debUrl
-          ? "Installing needs administrator rights — a password prompt will appear. After it finishes, restart Solstice to run the new version."
+        {info.installUrl
+          ? "Installing needs your password. When it's done, Solstice restarts in the new version."
           : info.installHint}
       </p>
     </div>

@@ -106,11 +106,16 @@ the sed in either place, or the release asset and the local package will drift.
 That job runs in an Arch container, repacks the .deb the `build` job made, and
 attaches the .pkg.tar.zst to the release.
 
-The in-app updater only installs updates on dpkg systems. `updater::detect_install_kind`
-gates it: on pacman or AppImage installs `deb_url` comes back null and
+The in-app updater installs two formats, through `pkexec`: the release `.deb`
+(`apt-get install`) and the release Arch package `solstice-calendar-bin`
+(`pacman -U`, same package name, so it upgrades in place). After either it
+restarts `solstice-notifierd`. `updater::detect_install_kind` gates it: on an
+Arch package built from source (`solstice-calendar`, which conflicts with
+`-bin`), the AppImage or an unknown system, `install_url` comes back null and
 `install_hint` carries the manual route instead. Both update surfaces
 (`src/components/settings/about/AboutPage.tsx`, `src/components/UpdateNotifier.tsx`)
-must keep handling a null `deb_url`.
+must keep handling a null `install_url`. If the release asset names change
+(`scripts/make-arch-pkg.sh`, the deb bundler), change `updater::asset_name` too.
 
 ## Feature-specific notes
 
