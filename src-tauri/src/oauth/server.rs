@@ -10,30 +10,38 @@ pub struct OAuthCallbackParams {
     pub state: String,
 }
 
-/// The OAuth return page (design: OAUTH_PAGE.md / redesign §5a-5b). A flat
-/// Solstice-voiced card — square corners, no shadow, no celebration red (red
-/// appears only in the logo mark), no buttons and no auto-close: the tab is
-/// disposable. Follows the OS scheme via prefers-color-scheme with the app
-/// themes' primitives.
+/// The OAuth return page, in the app's look: the Apex mark and "Solstice"
+/// lockup from the sidebar, a soft 8px card on the Solstice Day or Night
+/// surfaces (the OS scheme picks one), the provider's logo in the footer.
+/// Copy is shared by Google and Microsoft; the provider shows only in the
+/// footer.
 ///
-/// The page renders at redirect time, before the token exchange resolves the
-/// account's address, so the footer identity is the provider display name
-/// rather than the email the spec shows.
+/// No auto-close: browsers only let a script close a tab that a script opened,
+/// and the system opened this one. The app brings its own window back to the
+/// front once the sign-in finishes (`refocus_app`), so the tab is left behind
+/// and the copy says it can go.
 fn landing_html(success: bool, provider: &str, error_detail: Option<&str>) -> String {
-    let (headline, dek, dot_color, footer) = if success {
+    let (headline, dek, status, status_color) = if success {
         (
-            "Your calendar is connected.",
-            "Close this tab and return to Solstice. Your events are already syncing.",
-            "#4C8055",
-            format!("{provider} · connected"),
+            "You\u{2019}re connected.",
+            "Solstice is syncing your calendars. You can close this tab.",
+            "Connected",
+            "#4c8055",
         )
     } else {
         (
-            "We couldn\u{2019}t connect that account.",
-            "The sign-in didn\u{2019}t finish. Return to Solstice and try again.",
-            "#B0392A",
-            format!("{provider} · not connected"),
+            "That sign-in didn\u{2019}t finish.",
+            "Nothing was connected. Go back to Solstice and try again.",
+            "Not connected",
+            "#b0392a",
         )
+    };
+    let provider_logo = if provider.contains("Microsoft") {
+        MICROSOFT_LOGO
+    } else if provider.contains("Google") {
+        GOOGLE_LOGO
+    } else {
+        ""
     };
     // Provider error strings stay out of the body; keep them for support.
     let support_comment = error_detail
@@ -46,65 +54,69 @@ fn landing_html(success: bool, provider: &str, error_detail: Option<&str>) -> St
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Solstice Calendar</title>
+<meta name="color-scheme" content="light dark">
+<title>Solstice · {status}</title>
 <style>
+  /* Solstice Day / Night (src/themes/solstice-*.css). */
   :root {{
-    --background: #F6F4F1;
-    --card: #FBFAF8;
-    --border: #DED7CE;
-    --rule: #E9E4DD;
-    --foreground: #2B2318;
-    --muted: #6E5F49;
+    --page: #f1ede8;
+    --card: #fbfaf8;
+    --border: #ded7ce;
+    --divider: #e9e4dd;
+    --foreground: #2b2318;
+    --muted: #6e6457;
   }}
   @media (prefers-color-scheme: dark) {{
     :root {{
-      --background: #201B14;
-      --card: #262019;
-      --border: #372F25;
-      --rule: #302921;
-      --foreground: #F2EEE8;
-      --muted: #968C7F;
+      --page: #201d19;
+      --card: #27231f;
+      --border: #3d3730;
+      --divider: #36312b;
+      --foreground: #eeeae5;
+      --muted: #a39b91;
     }}
   }}
   * {{ box-sizing: border-box; }}
   html, body {{ height: 100%; margin: 0; }}
   body {{
-    font-family: "Inter Tight", system-ui, -apple-system, "Segoe UI", sans-serif;
-    background: var(--background);
+    font-family: "Inter Tight", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--page);
     color: var(--foreground);
     display: flex; align-items: center; justify-content: center;
-    padding: 56px 24px;
+    padding: 48px 20px;
+    -webkit-font-smoothing: antialiased;
   }}
   .card {{
-    width: min(420px, 100%);
+    width: min(400px, 100%);
     background: var(--card);
     border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
   }}
-  .top {{ padding: 36px 40px 32px; }}
+  .top {{ padding: 28px 32px 30px; }}
   .lockup {{ display: flex; align-items: center; gap: 10px; }}
-  .lockup svg {{ width: 22px; height: 22px; display: block; }}
-  .wordmark {{
-    font-size: 12px; font-weight: 600; letter-spacing: 0.10em;
-    color: var(--foreground);
-  }}
+  .lockup svg {{ width: 24px; height: 24px; display: block; flex: none; }}
+  .wordmark {{ font-size: 15px; font-weight: 600; }}
   h1 {{
-    margin: 28px 0 0;
-    font-size: 28px; font-weight: 600;
-    letter-spacing: -0.02em; line-height: 1.15;
+    margin: 32px 0 0;
+    font-size: 24px; font-weight: 600;
+    letter-spacing: -0.015em; line-height: 1.2;
   }}
   .dek {{
-    margin: 12px 0 0;
-    font-size: 14px; font-weight: 400; line-height: 1.55;
+    margin: 8px 0 0;
+    font-size: 14px; line-height: 1.5;
     color: var(--muted);
-    max-width: 31ch;
   }}
   .footer {{
-    border-top: 1px solid var(--rule);
-    padding: 20px 40px;
-    display: flex; align-items: center; gap: 12px;
-    font-size: 12px; font-weight: 400; color: var(--muted);
+    border-top: 1px solid var(--divider);
+    padding: 14px 32px;
+    display: flex; align-items: center; gap: 10px;
+    font-size: 13px; color: var(--muted);
   }}
-  .dot {{ width: 7px; height: 7px; border-radius: 50%; background: {dot_color}; flex: none; }}
+  .footer svg {{ width: 16px; height: 16px; display: block; flex: none; }}
+  .grow {{ flex: 1; }}
+  .status {{ display: flex; align-items: center; gap: 6px; color: var(--foreground); }}
+  .dot {{ width: 7px; height: 7px; border-radius: 50%; background: {status_color}; }}
 </style>
 </head>
 <body>
@@ -113,21 +125,30 @@ fn landing_html(success: bool, provider: &str, error_detail: Option<&str>) -> St
   <div class="top">
     <div class="lockup">
       <svg viewBox="0 0 100 100" aria-hidden="true">
-        <circle cx="50" cy="42" r="15" fill="#B0392A"/>
-        <rect x="16" y="62" width="68" height="5" fill="var(--foreground)"/>
+        <rect width="100" height="100" rx="22" fill="#b0392a"/>
+        <path d="M20 74 Q50 6 80 74" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-opacity="0.55"/>
+        <circle cx="50" cy="40" r="11" fill="#fff"/>
       </svg>
-      <span class="wordmark">SOLSTICE CALENDAR</span>
+      <span class="wordmark">Solstice</span>
     </div>
     <h1>{headline}</h1>
     <p class="dek">{dek}</p>
   </div>
-  <div class="footer"><span class="dot"></span>{footer}</div>
+  <div class="footer">
+    {provider_logo}<span>{provider}</span>
+    <span class="grow"></span>
+    <span class="status"><span class="dot"></span>{status}</span>
+  </div>
 </main>
 </body>
 </html>
 "##
     )
 }
+
+/// Same drawings as `src/icons/google.tsx` and `src/icons/microsoft.tsx`.
+const GOOGLE_LOGO: &str = r##"<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23 12.245c0-.905-.075-1.565-.236-2.25h-10.54v4.083h6.186c-.124 1.014-.797 2.542-2.294 3.569l-.021.136 3.332 2.53.23.022C21.779 18.417 23 15.593 23 12.245z"/><path fill="#34A853" d="M12.225 23c3.03 0 5.574-.978 7.433-2.665l-3.542-2.688c-.948.648-2.22 1.1-3.891 1.1a6.745 6.745 0 01-6.386-4.572l-.132.011-3.465 2.628-.045.124C4.043 20.531 7.835 23 12.225 23z"/><path fill="#FBBC05" d="M5.84 14.175A6.650 6.650 0 015.463 12c0-.758.138-1.491.361-2.175l-.006-.147-3.508-2.670-.115.054A10.831 10.831 0 001 12c0 1.772.436 3.447 1.197 4.938l3.642-2.763z"/><path fill="#EB4335" d="M12.225 5.253c2.108 0 3.529.892 4.34 1.638l3.167-3.031C17.787 2.088 15.255 1 12.225 1 7.834 1 4.043 3.469 2.197 7.062l3.63 2.763a6.77 6.77 0 016.398-4.572z"/></svg>"##;
+const MICROSOFT_LOGO: &str = r##"<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#F25022" d="M11.49 2H2v9.492h9.492V2z"/><path fill="#7FBA00" d="M22 2h-9.492v9.492H22V2z"/><path fill="#00A4EF" d="M11.49 12.508H2V22h9.492v-9.492z"/><path fill="#FFB900" d="M22 12.508h-9.492V22H22v-9.492z"/></svg>"##;
 
 fn http_response(html: &str) -> String {
     format!(

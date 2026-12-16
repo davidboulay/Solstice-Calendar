@@ -26,9 +26,12 @@ import { useSettings } from "@/contexts/SettingsContext"
 import { useCalendarReorder } from "@/hooks/useCalendarReorder"
 import type { Calendar } from "@/lib/cal-source"
 import { byCalendarPriority } from "@/lib/calendar-order"
-import { getProviderDisplayName } from "@/lib/providers"
+import { getProviderDisplayName, getProviderIcon } from "@/lib/providers"
 import { cn } from "@/lib/utils"
 
+import { CalendarIcon } from "@/icons/calendar"
+import { ChevronDownIcon } from "@/icons/chevron-down"
+import { ChevronUpIcon } from "@/icons/chevron-up"
 import { MoreHorizIcon } from "@/icons/more-horiz"
 import { PlusIcon } from "@/icons/plus"
 import { RssIcon } from "@/icons/rss"
@@ -36,37 +39,52 @@ import { RssIcon } from "@/icons/rss"
 type Reorder = ReturnType<typeof useCalendarReorder>
 
 export function CalendarsPage() {
-  const { calendars, reorderCalendars } = useCalendars()
+  const { calendars, reorderCalendars, accountOrder, reorderAccounts } = useCalendars()
   const reorder = useCalendarReorder(calendars, reorderCalendars)
   const [showAdd, setShowAdd] = useState(false)
 
-  // The sidebar's order: own, shared, rooms, then subscriptions.
-  const remoteCalendars = byCalendarPriority(calendars.filter((c) => c.provider !== null))
-  const localCalendars = calendars.filter((c) => c.provider === null)
-  const calendarsByProvider = Object.groupBy(remoteCalendars, (c) => c.provider as string)
+  // One group per account, in the left panel's order: the accounts the user
+  // has ordered first, the rest after them as they come. Within a group, the
+  // sidebar's order: own, shared, rooms, then subscriptions.
+  const byAccount = new Map<string, Calendar[]>()
+  for (const c of byCalendarPriority(calendars)) {
+    const key = c.account ?? ""
+    byAccount.set(key, [...(byAccount.get(key) ?? []), c])
+  }
+  const rank = (account: string) => {
+    const i = accountOrder.indexOf(account)
+    return i === -1 ? Number.POSITIVE_INFINITY : i
+  }
+  const groups = [...byAccount.entries()]
+    .map(([account, cals], i) => ({ account, cals, i }))
+    .sort((a, b) => rank(a.account) - rank(b.account) || a.i - b.i)
+  const ordered = groups.map((g) => g.account)
+
+  // Swap with the neighbour and save the whole order, so the left panel and
+  // this page agree from then on.
+  const move = (account: string, by: -1 | 1) => {
+    const from = ordered.indexOf(account)
+    const to = from + by
+    if (from === -1 || to < 0 || to >= ordered.length) return
+    const next = [...ordered]
+    ;[next[from], next[to]] = [next[to], next[from]]
+    reorderAccounts(next)
+  }
 
   return (
     <div className="flex flex-col gap-6">
-      {!!calendars.length && (
+      {groups.length > 0 && (
         <div className="flex flex-col gap-4">
-          {Object.entries(calendarsByProvider).map(([provider, cals]) => (
+          {groups.map(({ account, cals }, i) => (
             <CalendarGroup
-              key={provider}
-              title={getProviderDisplayName(provider)}
-              group={provider}
-              calendars={cals ?? []}
+              key={account}
+              account={account}
+              calendars={cals}
               reorder={reorder}
+              onUp={i > 0 ? () => move(account, -1) : undefined}
+              onDown={i < groups.length - 1 ? () => move(account, 1) : undefined}
             />
           ))}
-
-          {localCalendars.length > 0 && (
-            <CalendarGroup
-              title="Local-only"
-              group=""
-              calendars={localCalendars}
-              reorder={reorder}
-            />
-          )}
         </div>
       )}
 
@@ -99,25 +117,50 @@ export function CalendarsPage() {
 }
 
 function CalendarGroup({
-  title,
-  group,
+  account,
   calendars,
   reorder,
+  onUp,
+  onDown,
 }: {
-  title: string
-  group: string
+  account: string
   calendars: Calendar[]
   reorder: Reorder
+  /** Move this account up or down; absent at the top or bottom. */
+  onUp?: () => void
+  onDown?: () => void
 }) {
+  const first = calendars[0]
+  const provider = first?.provider ?? null
+  const Icon = provider ? getProviderIcon(provider) : null
+  const name = provider
+    ? first?.account_name || first?.email || account
+    : first?.account_name || "On this device"
+  const kind = provider ? getProviderDisplayName(provider) : "Local calendars"
   return (
     <div className="flex flex-col gap-2">
-      <span className="text-sm text-muted-foreground">{title}</span>
+      <div className="flex items-center gap-2 text-sm">
+        {Icon ? (
+          <Icon className="size-4 shrink-0" />
+        ) : (
+          <CalendarIcon className="size-4 shrink-0 text-muted-foreground" />
+        )}
+        <span className="truncate font-medium">{name}</span>
+        {name !== kind && <span className="truncate text-muted-foreground">{kind}</span>}
+        <span className="grow" />
+        <MoveButton label={`Move ${name} up`} disabled={!onUp} onClick={onUp}>
+          <ChevronUpIcon className="size-4" />
+        </MoveButton>
+        <MoveButton label={`Move ${name} down`} disabled={!onDown} onClick={onDown}>
+          <ChevronDownIcon className="size-4" />
+        </MoveButton>
+      </div>
       <div className="flex flex-col gap-1">
         {calendars.map((calendar) => (
           <CalendarDropdownMenuWrapper
             key={calendar.slug}
             calendar={calendar}
-            group={group}
+            group={account}
             groupCals={calendars}
             reorder={reorder}
           >
@@ -126,6 +169,36 @@ function CalendarGroup({
         ))}
       </div>
     </div>
+  )
+}
+
+function MoveButton({
+  label,
+  disabled,
+  onClick,
+  children,
+}: {
+  label: string
+  disabled: boolean
+  onClick?: () => void
+  children: ReactNode
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-7 text-muted-foreground"
+          aria-label={label}
+          disabled={disabled}
+          onClick={onClick}
+        >
+          {children}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   )
 }
 

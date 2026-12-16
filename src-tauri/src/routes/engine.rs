@@ -494,11 +494,13 @@ impl EngineApi for EngineApiImpl {
     }
 
     async fn create_event(self, input: CreateEventInput) -> TauResult<CalendarEvent> {
-        crate::engine::engine()
+        let event = crate::engine::engine()
             .map_err(|e| e.to_string())?
             .create_event(input)
             .await
-            .map_err(|e| log_err("create_event", e))
+            .map_err(|e| log_err("create_event", e))?;
+        crate::telemetry::count(crate::telemetry::Counter::EventsCreated);
+        Ok(event)
     }
 
     async fn update_event(self, input: UpdateEventInput) -> TauResult<()> {

@@ -17,6 +17,7 @@ mod single_instance;
 /// Label of the "meeting starting" overlay window. Must match
 /// MEET_OVERLAY_LABEL in src/lib/meet-overlay.ts.
 pub const MEET_OVERLAY_LABEL: &str = "meet-overlay";
+mod telemetry;
 mod tray;
 mod updater;
 
@@ -210,6 +211,7 @@ pub async fn run() {
             }
 
             spawn_reminder_loop_if_needed(app);
+            telemetry::start();
 
             // System-tray icon showing today's date + a pending-notification dot.
             {

@@ -1158,19 +1158,18 @@ function NowLine({
         style={{ top: lineTop, height: 1 }}
       >
         {/* The time as a solid pill on the line, white on the now-line red,
-            4px in from the grid (the design's week view). */}
+            4px in from the grid (the design's week view). The 1px row's
+            items-center already centres it on the line: no translate, or it
+            rides half its height above. */}
         <span
-          className="sticky left-0 flex shrink-0 justify-end pr-1 -translate-y-1/2"
+          className="sticky left-0 flex shrink-0 justify-end pr-1"
           style={{ width: leftGutterWidth }}
         >
           <NowPill color={NOW_LINE_COLOR}>{fmt(leftZone)}</NowPill>
         </span>
         <div className="grow" />
         {rightZones.length > 0 && (
-          <div
-            className="sticky right-0 flex shrink-0 -translate-y-1/2"
-            style={{ width: rightGutterWidth }}
-          >
+          <div className="sticky right-0 flex shrink-0" style={{ width: rightGutterWidth }}>
             {rightZones.map((tz) => (
               <span key={tz} className="flex pl-1" style={{ width: GUTTER_WIDTH }}>
                 <NowPill color={NOW_LINE_COLOR}>{fmt(tz)}</NowPill>

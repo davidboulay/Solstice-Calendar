@@ -180,13 +180,13 @@ version and how to get it.
 
 <sub>**Settings → Calendars**: one window, a page per topic.</sub>
 
-|                                 | Google                                            | Microsoft                           | iCloud                            | Local |
-| ------------------------------- | ------------------------------------------------- | ----------------------------------- | --------------------------------- | ----- |
-| **Sign-in**                     | OAuth in your browser                             | OAuth in your browser               | Apple ID + app-specific password  | none  |
-| **Protocol**                    | Google Calendar API                               | Microsoft Graph                     | CalDAV                            | —     |
-| **Updates**                     | incremental (sync tokens), plus a daily full pass | the calendar view, on every refresh | only calendars whose CTag changed | —     |
-| **Meeting links**               | Google Meet                                       | Microsoft Teams                     | —                                 | —     |
-| **Contacts in the guest field** | yes                                               | yes (people you work with)          | —                                 | —     |
+|                                 | Google                                            | Microsoft                           | iCloud                                                    | Local |
+| ------------------------------- | ------------------------------------------------- | ----------------------------------- | --------------------------------------------------------- | ----- |
+| **Sign-in**                     | OAuth in your browser                             | OAuth in your browser               | [App-specific password](https://support.apple.com/102654) | none  |
+| **Protocol**                    | Google Calendar API                               | Microsoft Graph                     | CalDAV                                                    | —     |
+| **Updates**                     | incremental (sync tokens), plus a daily full pass | the calendar view, on every refresh | only calendars whose CTag changed                         | —     |
+| **Meeting links**               | Google Meet                                       | Microsoft Teams                     | —                                                         | —     |
+| **Contacts in the guest field** | yes                                               | yes (people you work with)          | —                                                         | —     |
 
 - **One store for everything.** Every account syncs into one SQLite database
   that holds _occurrences_, with recurring series already expanded. The interface
@@ -210,7 +210,7 @@ version and how to get it.
 
 ## Privacy
 
-Solstice has no account of its own, no analytics and no telemetry. It talks to:
+Solstice has no account of its own. It talks to:
 
 - **your calendar providers** (Google, Microsoft, Apple), for the accounts you
   add;
@@ -226,6 +226,8 @@ Solstice has no account of its own, no analytics and no telemetry. It talks to:
   secret, so the secret never ships in the app. Your sign-in tokens pass
   through it in memory only: it stores and logs nothing, and your events never
   pass through it.
+- **Google Analytics**, once a day, for anonymous usage stats (below). You can
+  turn them off.
 
 Everything else stays on your computer:
 
@@ -235,6 +237,28 @@ Everything else stays on your computer:
 | Sign-in tokens and app passwords | a `0600` file in the same folder, never logged      |
 | Settings                         | `~/.config/solstice/config.toml`                    |
 | Logs                             | `~/.local/share/org.ren.solstice/logs/Solstice.log` |
+
+### Anonymous usage stats
+
+Solstice sends a small anonymous report once a day to Google Analytics, so I can
+see which versions, desktops and features people use. It is **on by default**
+and you can turn it off at any time in **Settings → About → Privacy**, which also
+shows the exact report. Setting `SOLSTICE_NO_TELEMETRY=1` or `DO_NOT_TRACK=1`
+turns it off too. Development builds never send anything.
+
+What a report contains:
+
+- a random install id made only for these stats;
+- the app version, Linux distribution, desktop and how Solstice was installed;
+- the appearance, palette and time format, and which integrations are on
+  (Meet, Teams, contacts, reminders, auto-sync);
+- how many accounts of each kind and how many calendars you have;
+- how many times the app was started and an event created since the last
+  report.
+
+Never sent: your events, calendar or account names, email addresses, contacts
+or anything you type. Turning the stats off deletes the install id, so turning
+them back on later starts as a new install.
 
 ## Troubleshooting
 

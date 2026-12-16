@@ -89,6 +89,9 @@ pub struct SolsticeConfig {
     pub outlook_teams_enabled: bool,
     #[serde(default = "default_true")]
     pub outlook_contacts_enabled: bool,
+    /// Send the anonymous daily usage report (see src-tauri/src/telemetry.rs).
+    #[serde(default = "default_true")]
+    pub usage_stats: bool,
 }
 
 impl Default for SolsticeConfig {
@@ -108,6 +111,7 @@ impl Default for SolsticeConfig {
             google_contacts_enabled: true,
             outlook_teams_enabled: true,
             outlook_contacts_enabled: true,
+            usage_stats: true,
         }
     }
 }

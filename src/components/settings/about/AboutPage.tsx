@@ -5,7 +5,17 @@ import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
+
+import { rpc } from "@/rpc"
 
 import { useSettings } from "@/contexts/SettingsContext"
 
@@ -20,6 +30,7 @@ export function AboutPage() {
   return (
     <div className="flex flex-col gap-6">
       <UpdatesSection />
+      <PrivacySection />
       <ReportBugSection />
     </div>
   )
@@ -148,6 +159,103 @@ const UpdateAvailable = ({ info }: { info: UpdateInfo }) => {
           ? "Installing needs your password. When it's done, Solstice restarts in the new version."
           : info.installHint}
       </p>
+    </div>
+  )
+}
+
+// Anonymous daily usage report (src-tauri/src/telemetry.rs). On by default;
+// turning it off asks once, the way Clippy does, and forgets the install id.
+const PrivacySection = () => {
+  const [on, setOn] = useState<boolean | null>(null)
+  const [available, setAvailable] = useState(true)
+  const [confirmOff, setConfirmOff] = useState(false)
+  const [preview, setPreview] = useState<string | null>(null)
+  const id = useId()
+
+  useEffect(() => {
+    void rpc.config.get_usage_stats().then(setOn)
+    void rpc.config.usage_stats_available().then(setAvailable)
+  }, [])
+
+  const save = async (next: boolean) => {
+    try {
+      await rpc.config.set_usage_stats(next)
+      setOn(next)
+      if (preview !== null) setPreview(await rpc.config.usage_stats_preview())
+    } catch (e) {
+      toast.error("Couldn't save the setting", { description: String(e) })
+    }
+  }
+
+  const togglePreview = async () => {
+    setPreview(preview === null ? await rpc.config.usage_stats_preview() : null)
+  }
+
+  return (
+    <div className="flex flex-col gap-3 w-[420px]">
+      <label className="text-sm font-medium">Privacy</label>
+      <div className="flex items-center gap-3">
+        <Checkbox
+          id={id}
+          checked={available && on === true}
+          disabled={!available || on === null}
+          onCheckedChange={(checked) => (checked === true ? void save(true) : setConfirmOff(true))}
+          className="cursor-pointer"
+        />
+        <Label htmlFor={id} className="cursor-pointer text-sm">
+          Share anonymous usage stats
+        </Label>
+      </div>
+      <p className="text-xs text-muted-foreground pl-7">
+        {available
+          ? "Once a day: the app version, your Linux desktop, which features are on and how many accounts and calendars you have. Never your events, names or email addresses."
+          : "Off: this build has no stats set up, or DO_NOT_TRACK is set."}
+      </p>
+      <Button variant="ghost" className="w-fit -ml-3" onClick={() => void togglePreview()}>
+        {preview === null ? "See what's sent" : "Hide what's sent"}
+      </Button>
+      {preview !== null && (
+        <pre className="max-h-64 overflow-auto rounded-md border border-divider bg-surface-track p-3 text-[11px] leading-snug select-text">
+          {preview}
+        </pre>
+      )}
+
+      <Dialog open={confirmOff} onOpenChange={setConfirmOff}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Turn off usage stats?</DialogTitle>
+            <DialogDescription>
+              These stats are anonymous and only about usage: the app version, your desktop and
+              which features are on. Solstice never sends your events, calendar names or email
+              addresses. They help me, as the developer, see what people use and make Solstice
+              better. If you&rsquo;d still rather turn them off, that&rsquo;s fine. Feedback and
+              ideas on GitHub are always welcome.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setConfirmOff(false)}>
+              Keep sharing
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setConfirmOff(false)
+                void save(false).then(() => openUrl(ISSUES_URL))
+              }}
+            >
+              Turn off and give feedback
+            </Button>
+            <Button
+              onClick={() => {
+                setConfirmOff(false)
+                void save(false)
+              }}
+            >
+              Turn off
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

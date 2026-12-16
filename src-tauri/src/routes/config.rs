@@ -34,6 +34,14 @@ pub trait ConfigApi {
     ) -> TauResult<()>;
     async fn get_start_minimized() -> TauResult<bool>;
     async fn set_start_minimized(enabled: bool) -> TauResult<()>;
+    // The anonymous daily usage report: whether it is on.
+    async fn get_usage_stats() -> TauResult<bool>;
+    async fn set_usage_stats(enabled: bool) -> TauResult<()>;
+    // False when this build has no analytics property or the environment
+    // opts out (DO_NOT_TRACK): the switch then shows as off and locked.
+    async fn usage_stats_available() -> TauResult<bool>;
+    // The exact JSON the next report would send.
+    async fn usage_stats_preview() -> TauResult<String>;
 }
 
 #[derive(Clone)]
@@ -180,5 +188,21 @@ impl ConfigApi for ConfigApiImpl {
         let mut config = SolsticeConfig::load();
         config.start_minimized = enabled;
         config.save()
+    }
+
+    async fn get_usage_stats(self) -> TauResult<bool> {
+        Ok(SolsticeConfig::load().usage_stats)
+    }
+
+    async fn set_usage_stats(self, enabled: bool) -> TauResult<()> {
+        crate::telemetry::set_enabled(enabled)
+    }
+
+    async fn usage_stats_available(self) -> TauResult<bool> {
+        Ok(crate::telemetry::configured() && !crate::telemetry::env_opt_out())
+    }
+
+    async fn usage_stats_preview(self) -> TauResult<String> {
+        Ok(crate::telemetry::preview())
     }
 }

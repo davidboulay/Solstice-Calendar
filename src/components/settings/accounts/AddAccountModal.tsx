@@ -1,4 +1,5 @@
 import { emit } from "@tauri-apps/api/event"
+import { openUrl } from "@tauri-apps/plugin-opener"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
 
@@ -156,7 +157,7 @@ export function AddAccountModal({
               <ProviderRow
                 icon={<AppleIcon className="size-5" />}
                 label="iCloud"
-                description="Apple ID + app-specific password"
+                description="Apple Account + app-specific password"
                 onClick={() => pick("icloud")}
               />
               {showLocalOnlyOption && (
@@ -175,6 +176,7 @@ export function AddAccountModal({
           <>
             <StepHeader
               title={`Connect ${getProviderDisplayName("google")}`}
+              icon={GoogleIcon && <GoogleIcon className="size-5" />}
               onBack={() => setStep("pick")}
             />
             <DialogDescription>
@@ -198,6 +200,7 @@ export function AddAccountModal({
           <>
             <StepHeader
               title={`Connect ${getProviderDisplayName("outlook")}`}
+              icon={MicrosoftIcon && <MicrosoftIcon className="size-5" />}
               onBack={() => setStep("pick")}
             />
             <DialogDescription>
@@ -221,12 +224,35 @@ export function AddAccountModal({
           <>
             <StepHeader
               title={`Connect ${getProviderDisplayName("icloud")}`}
+              icon={AppleIcon && <AppleIcon className="size-5" />}
               onBack={() => setStep("pick")}
             />
             <DialogDescription>
-              Use an app-specific password from appleid.apple.com (Sign-In &amp; Security). The name
-              below is how this account appears in the sidebar.
+              iCloud needs an app-specific password, not your Apple Account password. Two-factor
+              authentication must be on.
             </DialogDescription>
+            <ol className="flex flex-col gap-1.5 rounded-md border border-divider bg-secondary/40 px-4 py-3 text-sm">
+              {ICLOUD_STEPS.map((text, i) => (
+                <li key={text} className="flex gap-2.5">
+                  <span className="w-3 shrink-0 text-right tabular-nums text-muted-foreground">
+                    {i + 1}
+                  </span>
+                  <span>{text}</span>
+                </li>
+              ))}
+            </ol>
+            <div className="flex items-center gap-3">
+              <Button variant="secondary" onClick={() => void openUrl(APPLE_ACCOUNT_URL)}>
+                Open Apple Account
+              </Button>
+              <button
+                type="button"
+                className="text-sm text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                onClick={() => void openUrl(APPLE_HELP_URL)}
+              >
+                Apple&rsquo;s help
+              </button>
+            </div>
             <Input
               ghost={false}
               autoFocus
@@ -236,7 +262,7 @@ export function AddAccountModal({
             />
             <Input
               ghost={false}
-              placeholder="Apple ID email"
+              placeholder="Apple Account email"
               value={appleId}
               onChange={(e) => setAppleId(e.target.value)}
             />
@@ -258,7 +284,11 @@ export function AddAccountModal({
 
         {step === "local" && (
           <>
-            <StepHeader title="New local calendar" onBack={() => setStep("pick")} />
+            <StepHeader
+              title="New local calendar"
+              icon={<CalendarIcon className="size-5" />}
+              onBack={() => setStep("pick")}
+            />
             <DialogDescription>
               Lives only on this device — nothing syncs anywhere.
             </DialogDescription>
@@ -291,13 +321,34 @@ export function AddAccountModal({
   )
 }
 
-function StepHeader({ title, onBack }: { title: string; onBack: () => void }) {
+/** Where an Apple Account makes app-specific passwords, and Apple's guide to it. */
+const APPLE_ACCOUNT_URL = "https://account.apple.com/account/manage"
+const APPLE_HELP_URL = "https://support.apple.com/102654"
+
+const ICLOUD_STEPS = [
+  "Click Open Apple Account and sign in.",
+  "In Sign-In and Security, choose App-Specific Passwords.",
+  "Create a password named “Solstice”, then copy it.",
+  "Paste it below with your Apple Account email.",
+]
+
+function StepHeader({
+  title,
+  icon,
+  onBack,
+}: {
+  title: string
+  /** The provider's logo, as on the row picked to get here. */
+  icon?: React.ReactNode
+  onBack: () => void
+}) {
   return (
     <DialogHeader>
       <div className="flex items-center gap-1">
         <Button variant="ghost" size="icon" className="size-7 -ml-1.5" onClick={onBack}>
           <ChevronLeftIcon className="size-4" />
         </Button>
+        {icon && <span className="flex shrink-0 pr-1.5">{icon}</span>}
         <DialogTitle>{title}</DialogTitle>
       </div>
     </DialogHeader>

@@ -270,6 +270,21 @@ const config: Record<string, unknown> = {
   get_start_minimized: false,
   get_time_format: "24h",
   get_tray_style: "date",
+  get_usage_stats: true,
+  usage_stats_available: true,
+  usage_stats_preview: JSON.stringify(
+    {
+      client_id: "(made on the first report)",
+      user_properties: {
+        app_version: { value: "1.7.6" },
+        desktop: { value: "cosmic" },
+        install_source: { value: "arch-bin" },
+      },
+      events: [{ name: "solstice_active", params: { accounts_google: 1, calendars: 12 } }],
+    },
+    null,
+    2,
+  ),
 }
 
 function handle(cmd: string, args: Args): unknown {
