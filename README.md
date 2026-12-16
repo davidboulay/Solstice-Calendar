@@ -221,8 +221,11 @@ Solstice has no account of its own, no analytics and no telemetry. It talks to:
   _Settings → Weather_ to stop it;
 - **GitHub**, to check for a new release;
 - **an OAuth proxy**, for Google accounts only, when you sign in and when the
-  sign-in is renewed (about once an hour): it adds Google's client secret, so
-  the secret never ships in the app. Your events never pass through it.
+  sign-in is renewed (about once an hour): a small Cloudflare Worker
+  ([`oauth-proxy/worker.js`](oauth-proxy/worker.js)) that adds Google's client
+  secret, so the secret never ships in the app. Your sign-in tokens pass
+  through it in memory only: it stores and logs nothing, and your events never
+  pass through it.
 
 Everything else stays on your computer:
 
