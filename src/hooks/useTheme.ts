@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import { z } from "zod"
 
 import { rpc } from "@/rpc"
-import { APPEARANCE_CHANGED, PALETTE_CHANGED } from "@/rpc/events"
+import { ACCENT_CHANGED, APPEARANCE_CHANGED, PALETTE_CHANGED } from "@/rpc/events"
 
 import { useLocalStorage } from "@/hooks/useLocalStorage"
 
@@ -13,11 +13,16 @@ import {
   PALETTES,
   type Palette,
   type ResolvedAppearance,
+  accentValue,
   themeId,
 } from "@/themes/manifest"
 
 const appearanceSchema = z.enum(["light", "dark", "system"])
 const paletteSchema = z.enum(PALETTES)
+const accentSchema = z
+  .string()
+  .regex(/^#[0-9a-f]{6}$/i)
+  .nullable()
 
 function systemPrefersDark(): boolean {
   return window.matchMedia("(prefers-color-scheme: dark)").matches
@@ -43,6 +48,10 @@ export function useTheme() {
   )
   const paletteRef = useRef(palette)
   paletteRef.current = palette
+  // A custom accent replacing the palette's own (null: the palette's).
+  const [accent, setAccentLocal] = useLocalStorage("accent", accentSchema, null)
+  const accentRef = useRef(accent)
+  accentRef.current = accent
 
   // Live OS dark-mode state, tracked both via the webview's media query and
   // Tauri's window theme events (whichever the platform actually delivers).
@@ -70,6 +79,13 @@ export function useTheme() {
     void getCurrentWindow().setTheme(null)
   }, [palette, resolved])
 
+  // An inline --today on <body> wins over the theme file's value; scoped
+  // previews (data-theme on their own box) keep the palette's unless given it.
+  useEffect(() => {
+    if (accent) document.body.style.setProperty("--today", accentValue(accent, resolved))
+    else document.body.style.removeProperty("--today")
+  }, [accent, resolved])
+
   // Reconcile with TOML on mount (TOML wins on conflict).
   useEffect(() => {
     let cancelled = false
@@ -85,6 +101,13 @@ export function useTheme() {
       const parsed = paletteSchema.safeParse(toml)
       if (parsed.success && parsed.data !== paletteRef.current) {
         setPaletteLocal(parsed.data)
+      }
+    })
+    void rpc.config.get_accent().then((toml) => {
+      if (cancelled) return
+      const parsed = accentSchema.safeParse(toml ?? null)
+      if (parsed.success && parsed.data !== accentRef.current) {
+        setAccentLocal(parsed.data)
       }
     })
     return () => {
@@ -106,9 +129,16 @@ export function useTheme() {
         setPaletteLocal(parsed.data)
       }
     })
+    const unlistenAccent = listen<string | null>(ACCENT_CHANGED, (event) => {
+      const parsed = accentSchema.safeParse(event.payload)
+      if (parsed.success && parsed.data !== accentRef.current) {
+        setAccentLocal(parsed.data)
+      }
+    })
     return () => {
       void unlistenPromise.then((fn) => fn())
       void unlistenPalette.then((fn) => fn())
+      void unlistenAccent.then((fn) => fn())
     }
   }, [])
 
@@ -136,11 +166,32 @@ export function useTheme() {
       })
   }
 
+  const setAccent = (hex: string | null) => {
+    setAccentLocal(hex)
+    void rpc.config
+      .set_accent(hex)
+      .then(() => {
+        void emit(ACCENT_CHANGED, hex)
+      })
+      .catch((err) => {
+        console.error("Failed to persist accent:", err)
+      })
+  }
+
   // The mod+shift+t shortcut: flip between light and dark (an explicit choice,
   // leaving "system" mode).
   const toggleTheme = () => {
     setAppearance(resolved === "dark" ? "light" : "dark")
   }
 
-  return { appearance, resolved, setAppearance, toggleTheme, palette, setPalette }
+  return {
+    appearance,
+    resolved,
+    setAppearance,
+    toggleTheme,
+    palette,
+    setPalette,
+    accent,
+    setAccent,
+  }
 }

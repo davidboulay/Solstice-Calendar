@@ -47,6 +47,9 @@ pub trait PlatformApi {
     async fn set_tray_pending(pending: bool);
     async fn check_for_update() -> crate::updater::UpdateInfo;
     async fn install_update(install_url: String) -> Result<(), String>;
+    // A desktop notification that a new version is out, for when the window
+    // is hidden in the tray and the in-app notice would go unseen.
+    async fn notify_update<R: tauri::Runtime>(app_handle: tauri::AppHandle<R>, version: String);
     // Relaunch the app (used after an update installs the new binary).
     async fn restart_app<R: tauri::Runtime>(app_handle: tauri::AppHandle<R>);
     // Close the "meeting starting" overlay, and raise it — both from the
@@ -77,6 +80,22 @@ impl PlatformApi for PlatformApiImpl {
     }
     async fn install_update(self, install_url: String) -> Result<(), String> {
         crate::updater::download_and_install(install_url).await
+    }
+    async fn notify_update<R: tauri::Runtime>(
+        self,
+        app_handle: tauri::AppHandle<R>,
+        version: String,
+    ) {
+        use tauri_plugin_notification::NotificationExt;
+        let shown = app_handle
+            .notification()
+            .builder()
+            .title(format!("Solstice {version} is available"))
+            .body("Open Solstice to install it.")
+            .show();
+        if let Err(e) = shown {
+            log::warn!("update notification: {e}");
+        }
     }
     /// Destroy the overlay window, whatever state its webview is in.
     ///

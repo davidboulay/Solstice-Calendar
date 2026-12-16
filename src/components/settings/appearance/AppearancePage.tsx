@@ -1,5 +1,7 @@
 import { type ReactNode, useEffect, useState } from "react"
 
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+
 import { rpc } from "@/rpc"
 import type { TrayIconStyle } from "@/rpc/bindings"
 
@@ -8,7 +10,9 @@ import { cn } from "@/lib/utils"
 
 import { CheckIcon } from "@/icons/check"
 import {
+  ACCENTS,
   type Appearance,
+  accentValue,
   PALETTE_LABEL,
   PALETTES,
   type Palette,
@@ -29,7 +33,9 @@ const PALETTE_DESCRIPTION: Record<Palette, string> = {
 }
 
 export function AppearancePage() {
-  const { appearance, resolved, setAppearance, palette, setPalette } = useTheme()
+  const { appearance, resolved, setAppearance, palette, setPalette, accent, setAccent } = useTheme()
+  // Previews carry the custom accent too, so they show what the app will.
+  const accentFor = (mode: "light" | "dark") => (accent ? accentValue(accent, mode) : undefined)
 
   return (
     <div className="flex flex-col gap-8">
@@ -44,7 +50,7 @@ export function AppearancePage() {
               label={PALETTE_LABEL[p]}
               description={PALETTE_DESCRIPTION[p]}
             >
-              <Preview themeId={themeId(p, resolved)} />
+              <Preview themeId={themeId(p, resolved)} accent={accentFor(resolved)} />
             </Choice>
           ))}
         </div>
@@ -62,9 +68,9 @@ export function AppearancePage() {
               description={mode.description}
             >
               {mode.value === "system" ? (
-                <SplitPreview palette={palette} />
+                <SplitPreview palette={palette} accentFor={accentFor} />
               ) : (
-                <Preview themeId={themeId(palette, mode.value)} />
+                <Preview themeId={themeId(palette, mode.value)} accent={accentFor(mode.value)} />
               )}
             </Choice>
           ))}
@@ -75,6 +81,42 @@ export function AppearancePage() {
             {resolved === "dark" ? "Night" : "Day"}.
           </p>
         )}
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <h2 className="text-sm font-medium">Accent color</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <Swatch
+            active={accent === null}
+            label={`${PALETTE_LABEL[palette]} default`}
+            onClick={() => setAccent(null)}
+          >
+            <span
+              data-theme={themeId(palette, resolved)}
+              className="size-full rounded-full bg-today"
+            />
+          </Swatch>
+          <span className="mx-1 h-6 w-px bg-divider" />
+          {ACCENTS.map((a) => (
+            <Swatch
+              key={a.hex}
+              active={accent === a.hex}
+              label={a.label}
+              onClick={() => setAccent(a.hex)}
+            >
+              <span
+                className="size-full rounded-full"
+                style={{ backgroundColor: accentValue(a.hex, resolved) }}
+              />
+            </Swatch>
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Used for today, the now line, selections and buttons, in every theme.{" "}
+          {accent
+            ? `${ACCENTS.find((a) => a.hex === accent)?.label ?? "Custom"}.`
+            : `The ${PALETTE_LABEL[palette]} palette's own.`}
+        </p>
       </section>
 
       <TraySection />
@@ -191,11 +233,55 @@ function Choice({
   )
 }
 
+function Swatch({
+  active,
+  label,
+  onClick,
+  children,
+}: {
+  active: boolean
+  label: string
+  onClick: () => void
+  children: ReactNode
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          onClick={onClick}
+          aria-pressed={active}
+          aria-label={label}
+          className={cn(
+            "relative grid size-8 cursor-pointer place-items-center rounded-full p-1 transition-shadow",
+            active ? "ring-2 ring-today" : "ring-1 ring-divider hover:ring-foreground/30",
+          )}
+        >
+          {children}
+          {active && (
+            <CheckIcon className="absolute w-3.5 text-white drop-shadow-[0_0_1px_rgba(0,0,0,0.5)]" />
+          )}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  )
+}
+
 // A miniature of the window (sidebar, grid with today's column, an event),
 // scoped to the given theme so the tile previews it whatever the live one is.
-const Preview = ({ themeId, className }: { themeId: ThemeId; className?: string }) => (
+const Preview = ({
+  themeId,
+  accent,
+  className,
+}: {
+  themeId: ThemeId
+  /** A custom accent to show instead of the palette's. */
+  accent?: string
+  className?: string
+}) => (
   <div
     data-theme={themeId}
+    style={accent ? ({ "--today": accent } as React.CSSProperties) : undefined}
     className={cn(
       "flex h-24 w-full overflow-hidden rounded-lg border border-divider bg-background",
       className,
@@ -225,12 +311,26 @@ const Preview = ({ themeId, className }: { themeId: ThemeId; className?: string 
 )
 
 // Auto = half Day, half Night of the chosen palette.
-const SplitPreview = ({ palette }: { palette: Palette }) => (
+const SplitPreview = ({
+  palette,
+  accentFor,
+}: {
+  palette: Palette
+  accentFor: (mode: "light" | "dark") => string | undefined
+}) => (
   <div className="relative h-24 w-full overflow-hidden rounded-lg">
-    <Preview themeId={themeId(palette, "light")} className="absolute inset-0" />
+    <Preview
+      themeId={themeId(palette, "light")}
+      accent={accentFor("light")}
+      className="absolute inset-0"
+    />
     <div className="absolute inset-y-0 right-0 w-1/2 overflow-hidden">
       <div className="absolute inset-y-0 right-0 w-[200%]">
-        <Preview themeId={themeId(palette, "dark")} className="absolute inset-0" />
+        <Preview
+          themeId={themeId(palette, "dark")}
+          accent={accentFor("dark")}
+          className="absolute inset-0"
+        />
       </div>
     </div>
   </div>

@@ -13,6 +13,9 @@ pub trait ConfigApi {
     // "solstice" | "slate" | "pine" — the color palette.
     async fn get_palette() -> TauResult<String>;
     async fn set_palette(palette: String) -> TauResult<()>;
+    // Custom accent color, "#rrggbb"; None follows the palette.
+    async fn get_accent() -> TauResult<Option<String>>;
+    async fn set_accent(accent: Option<String>) -> TauResult<()>;
     async fn get_tray_style() -> TauResult<TrayIconStyle>;
     async fn set_tray_style(style: TrayIconStyle) -> TauResult<()>;
     // PNG data URL of a tray style with today's date.
@@ -64,6 +67,22 @@ impl ConfigApi for ConfigApiImpl {
 
     async fn get_palette(self) -> TauResult<String> {
         Ok(SolsticeConfig::load().palette)
+    }
+
+    async fn get_accent(self) -> TauResult<Option<String>> {
+        Ok(SolsticeConfig::load().accent)
+    }
+
+    async fn set_accent(self, accent: Option<String>) -> TauResult<()> {
+        if let Some(a) = &accent {
+            let hex = a.strip_prefix('#').unwrap_or("");
+            if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+                return Err(format!("invalid accent color: {a}"));
+            }
+        }
+        let mut config = SolsticeConfig::load();
+        config.accent = accent.map(|a| a.to_lowercase());
+        config.save()
     }
 
     async fn set_palette(self, palette: String) -> TauResult<()> {

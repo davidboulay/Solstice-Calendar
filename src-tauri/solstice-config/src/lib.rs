@@ -89,6 +89,10 @@ pub struct SolsticeConfig {
     pub outlook_teams_enabled: bool,
     #[serde(default = "default_true")]
     pub outlook_contacts_enabled: bool,
+    /// Custom accent color (`#rrggbb`) replacing the palette's own; None keeps
+    /// the palette's.
+    #[serde(default)]
+    pub accent: Option<String>,
     /// Send the anonymous daily usage report (see src-tauri/src/telemetry.rs).
     #[serde(default = "default_true")]
     pub usage_stats: bool,
@@ -111,6 +115,7 @@ impl Default for SolsticeConfig {
             google_contacts_enabled: true,
             outlook_teams_enabled: true,
             outlook_contacts_enabled: true,
+            accent: None,
             usage_stats: true,
         }
     }

@@ -240,25 +240,13 @@ Everything else stays on your computer:
 
 ### Anonymous usage stats
 
-Solstice sends a small anonymous report once a day to Google Analytics, so I can
-see which versions, desktops and features people use. It is **on by default**
-and you can turn it off at any time in **Settings → About → Privacy**, which also
-shows the exact report. Setting `SOLSTICE_NO_TELEMETRY=1` or `DO_NOT_TRACK=1`
-turns it off too. Development builds never send anything.
-
-What a report contains:
-
-- a random install id made only for these stats;
-- the app version, Linux distribution, desktop and how Solstice was installed;
-- the appearance, palette and time format, and which integrations are on
-  (Meet, Teams, contacts, reminders, auto-sync);
-- how many accounts of each kind and how many calendars you have;
-- how many times the app was started and an event created since the last
-  report.
-
-Never sent: your events, calendar or account names, email addresses, contacts
-or anything you type. Turning the stats off deletes the install id, so turning
-them back on later starts as a new install.
+Once a day, Solstice sends anonymous stats about how it is used to Google
+Analytics, so I can see which versions and features people use. They contain
+no personal information: never your events, calendars, names or email
+addresses. They are **on by default** and you can turn them off in **Settings →
+About → Privacy**, which also shows the exact report. `DO_NOT_TRACK=1` or
+`SOLSTICE_NO_TELEMETRY=1` turns them off too, and development builds never send
+anything.
 
 ## Troubleshooting
 

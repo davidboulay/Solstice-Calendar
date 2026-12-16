@@ -33,6 +33,17 @@
         "pine-night": "#141c18",
       }[theme]
       document.body.style.backgroundColor = bg
+      // A custom accent (src/themes/manifest.ts accentValue), so the first
+      // paint doesn't show the palette's.
+      try {
+        const accent = JSON.parse(localStorage.getItem("accent"))
+        if (typeof accent === "string" && /^#[0-9a-f]{6}$/i.test(accent)) {
+          document.body.style.setProperty(
+            "--today",
+            dark ? "color-mix(in oklab, " + accent + " 78%, white)" : accent,
+          )
+        }
+      } catch {}
       document.documentElement.style.backgroundColor = bg
     </script>
     <div id="root"></div>

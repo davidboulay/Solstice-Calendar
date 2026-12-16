@@ -72,7 +72,8 @@ const UpdatesSection = () => {
         </Label>
       </div>
       <p className="text-xs text-muted-foreground pl-7">
-        When on, Solstice checks GitHub for a newer release on launch and once a day.
+        When on, Solstice checks GitHub for a newer release on launch and every few hours, and tells
+        you when one is out.
       </p>
 
       <div className="flex items-center gap-2">
@@ -208,7 +209,7 @@ const PrivacySection = () => {
       </div>
       <p className="text-xs text-muted-foreground pl-7">
         {available
-          ? "Once a day: the app version, your Linux desktop, which features are on and how many accounts and calendars you have. Never your events, names or email addresses."
+          ? "Anonymous stats about how Solstice is used, once a day. No personal information."
           : "Off: this build has no stats set up, or DO_NOT_TRACK is set."}
       </p>
       <Button variant="ghost" className="w-fit -ml-3" onClick={() => void togglePreview()}>
@@ -225,9 +226,8 @@ const PrivacySection = () => {
           <DialogHeader>
             <DialogTitle>Turn off usage stats?</DialogTitle>
             <DialogDescription>
-              These stats are anonymous and only about usage: the app version, your desktop and
-              which features are on. Solstice never sends your events, calendar names or email
-              addresses. They help me, as the developer, see what people use and make Solstice
+              These stats are anonymous and only about how Solstice is used, with no personal
+              information. They help me, as the developer, see what people use and make Solstice
               better. If you&rsquo;d still rather turn them off, that&rsquo;s fine. Feedback and
               ideas on GitHub are always welcome.
             </DialogDescription>

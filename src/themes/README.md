@@ -39,3 +39,12 @@ If you change a `--background`, update the matching hex in `manifest.ts`
 (`THEME_BACKGROUND`) and the inline script in `index.html`. A new palette also
 needs its files imported in `src/global.css`, an entry in `PALETTES`, and the
 `set_palette` check in `src-tauri/src/routes/config.rs`.
+
+## Custom accent
+
+Settings → Appearance → _Accent color_ can replace the palette's `--today`
+with one of the swatches in `ACCENTS` (`src/themes/manifest.ts`), stored as
+`accent` in config.toml (`null` = the palette's own). `useTheme` sets it as an
+inline `--today` on `<body>`, lifted toward white in Night by `accentValue`;
+the inline script in `index.html` applies it before first paint. Scoped
+previews (`data-theme` on their own box) only show it when passed `accent`.
