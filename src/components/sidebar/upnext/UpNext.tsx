@@ -135,10 +135,13 @@ export function UpNext() {
   const first = firstEntry?.event
   const firstLive = !!first && first.dateInfo.startMs <= now
   const meeting = first ? findMeetingLink(first) : null
-  // The dot: one calendar's color, or split between each calendar's color for
-  // an event on several (Up next's version of the grid's striped tile).
-  const dotStyle = (cals: Calendar[]) => {
-    const colors = [...new Set(cals.map((c) => solsticeCalendarColor(getCalendarColor(c))))]
+  // The dot: the color the grid gives the event's tile. That is the event's
+  // own color when it has one, else its calendar's, split between each
+  // calendar's color for an event on several (the grid's striped tile).
+  const dotStyle = (event: CalendarEvent, cals: Calendar[]) => {
+    const colors = event.color
+      ? [solsticeCalendarColor(event.color)]
+      : [...new Set(cals.map((c) => solsticeCalendarColor(getCalendarColor(c))))]
     if (colors.length < 2) return { backgroundColor: colors[0] ?? "var(--primary)" }
     const step = 100 / colors.length
     const stops = colors.map((c, i) => `${c} ${i * step}% ${(i + 1) * step}%`).join(", ")
@@ -197,7 +200,10 @@ export function UpNext() {
               >
                 <span
                   className="size-2 shrink-0 rounded-full"
-                  style={dotStyle(calendars.filter((c) => c.slug === tomorrowFirst.calendar_slug))}
+                  style={dotStyle(
+                    tomorrowFirst,
+                    calendars.filter((c) => c.slug === tomorrowFirst.calendar_slug),
+                  )}
                 />
                 <span className="shrink-0 text-muted-foreground numerical">
                   Tomorrow {formatTime(tomorrowFirst.start, timeFormat)}
@@ -220,7 +226,7 @@ export function UpNext() {
           >
             <span
               className="mt-1.5 size-2 shrink-0 rounded-full"
-              style={dotStyle(firstEntry.calendars)}
+              style={dotStyle(first, firstEntry.calendars)}
             />
             <span className="flex min-w-0 flex-col">
               <span className="truncate text-sm font-semibold">
@@ -261,29 +267,28 @@ export function UpNext() {
         {rest.length > 0 && (
           <>
             <div className="h-px bg-divider" />
-            <ul className="flex flex-col gap-2 text-[13px]">
+            {/* Each row is laid out like the event above: the dot, then the
+                title over its time range and calendar's name. */}
+            <ul className="flex flex-col gap-1.5">
               {rest.map(({ event: e, calendars: cals }) => (
                 <li key={eventKey(e)}>
-                  {/* Time, the calendar's color dot, then the title over the
-                      calendar's name, like the event above. */}
                   <button
                     type="button"
-                    className="group grid w-full cursor-pointer grid-cols-[auto_auto_minmax(0,1fr)] items-start gap-x-2.5 text-left"
+                    className="group flex w-full cursor-pointer items-start gap-2.5 text-left leading-tight"
                     onClick={() => open(e)}
                   >
-                    <span className="text-muted-foreground numerical">
-                      {formatTime(e.start, timeFormat)}
-                    </span>
-                    <span className="mt-1.5 size-2 rounded-full" style={dotStyle(cals)} />
+                    <span className="mt-1 size-2 shrink-0 rounded-full" style={dotStyle(e, cals)} />
                     <span className="flex min-w-0 flex-col">
-                      <span className="truncate group-hover:underline">
+                      <span className="truncate text-xs font-medium group-hover:underline">
                         {e.summary || "(untitled)"}
                       </span>
-                      {calendarNames(cals) && (
-                        <span className="truncate text-xs text-muted-foreground">
-                          {calendarNames(cals)}
+                      {/* Time and calendar share one line to keep the list short. */}
+                      <span className="truncate text-[11px] text-muted-foreground">
+                        <span className="numerical">
+                          {`${formatTime(e.start, timeFormat)} – ${formatTime(e.end, timeFormat)}`}
                         </span>
-                      )}
+                        {calendarNames(cals) && ` · ${calendarNames(cals)}`}
+                      </span>
                     </span>
                   </button>
                 </li>
