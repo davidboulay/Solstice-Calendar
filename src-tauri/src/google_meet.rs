@@ -32,11 +32,13 @@ pub const CLIENT_ID: &str = match option_env!("SOLSTICE_GOOGLE_CLIENT_ID") {
     None => "41905271227-hd5rsaj3g2mbkei4d8pssa09ccqgljal.apps.googleusercontent.com",
 };
 
-/// Solstice OAuth proxy webhook (n8n) holding the client secret server-side.
+/// Solstice OAuth proxy (Cloudflare Worker, `oauth-proxy/`) holding the client
+/// secret server-side. Builds up to v1.7.9 call the old n8n address, which a
+/// Worker route still answers.
 /// Overridable at build time via `SOLSTICE_OAUTH_PROXY_URL`.
 pub const PROXY_URL: &str = match option_env!("SOLSTICE_OAUTH_PROXY_URL") {
     Some(v) => v,
-    None => "https://n8n.davidboulay.com/webhook/cosmical/google/oauth/token",
+    None => "https://oauth.davidboulay.com/token",
 };
 
 /// A PKCE verifier/challenge pair (RFC 7636, S256).

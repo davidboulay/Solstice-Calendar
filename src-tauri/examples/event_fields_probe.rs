@@ -90,7 +90,7 @@ async fn main() -> Result<()> {
                     .get(&account.id)?
                     .ok_or_else(|| anyhow!("no credential"))?;
                 let token: serde_json::Value = reqwest::Client::new()
-                    .post("https://n8n.davidboulay.com/webhook/cosmical/google/oauth/token")
+                    .post("https://oauth.davidboulay.com/token")
                     .json(&json!({ "grant_type": "refresh_token", "refresh_token": refresh }))
                     .send()
                     .await?
