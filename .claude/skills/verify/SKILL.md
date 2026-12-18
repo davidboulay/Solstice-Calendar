@@ -15,6 +15,9 @@ The installed app is the Arch package `solstice-calendar-bin` (`pacman -Q solsti
 - **Runtime evidence for sync/OAuth:** `~/.local/share/org.solstice.calendar/logs/Solstice.log`. The engine
   syncs every 5 minutes and logs `engine: sync failed for <account>: ...` on failure. Compare lines before and
   after the restart, and wait one full 5-minute cycle.
+- **Per-calendar sync state:** `sqlite3 -readonly "file:$HOME/.local/share/Solstice/engine/engine.db?mode=ro"`,
+  table `sync_state` (`last_synced_ms`, `last_full_sync_ms`) joined to `calendars` on `calendar_id = id`.
+  Successful syncs don't log, so this is how you see which calendars a cycle touched.
 - **Compiled-in URLs:** `strings /usr/bin/solstice | grep davidboulay.com`.
 - **OAuth proxy (Cloudflare Worker):** see `oauth-proxy/README.md` for curl probes. On the home LAN,
   `n8n.davidboulay.com` resolves to the homelab (192.168.1.80), not Cloudflare: force Cloudflare's IP with
