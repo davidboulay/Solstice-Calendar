@@ -45,6 +45,18 @@ const MASS_DELETE_THRESHOLD: usize = 10;
 /// Google no longer returns.
 const FULL_RESYNC_INTERVAL_MS: i64 = 24 * 60 * 60 * 1000;
 
+/// A syncToken Google rejects (410) within this long of issuing it isn't an
+/// expiry: the calendar just doesn't honor its own tokens. Such calendars sync
+/// by the daily full walk only (see `Engine::tokens_unreliable`).
+const FRESH_TOKEN_MS: i64 = 60 * 60 * 1000;
+
+/// Google's public holiday calendars (`en.french#holiday@group.v.calendar.google.com`)
+/// issue a syncToken and then reject it as expired on its first use, so every
+/// incremental pass turned into a 410 plus a full re-download.
+fn is_google_holiday_calendar(remote_id: &str) -> bool {
+    remote_id.ends_with("#holiday@group.v.calendar.google.com")
+}
+
 /// The synthetic account local calendars hang off ("On this device").
 const LOCAL_ACCOUNT_ID: &str = "local";
 
@@ -76,6 +88,9 @@ pub struct Engine {
     /// issues them for an hour, so doing it per request made every small read —
     /// availability, a Meet space — wait on an avoidable round trip.
     tokens: std::sync::Mutex<std::collections::HashMap<AccountId, (String, i64)>>,
+    /// Google calendars seen rejecting a syncToken right after issuing it, this
+    /// session. They skip incremental passes and sync by the daily full walk.
+    tokenless_cals: std::sync::Mutex<std::collections::HashSet<CalendarId>>,
 }
 
 impl Engine {
@@ -87,6 +102,7 @@ impl Engine {
             store: Store::open(dir.join("engine.db"))?,
             creds: CredentialStore::open(dir.join("secrets"))?,
             tokens: Default::default(),
+            tokenless_cals: Default::default(),
         })
     }
 
@@ -706,18 +722,47 @@ impl Engine {
             .last_full_sync_ms
             .map(|t| now_ms - t >= FULL_RESYNC_INTERVAL_MS)
             .unwrap_or(true);
+        if !full_due && self.tokens_unreliable(cal) {
+            // Its tokens would only 410; the daily full walk keeps it current.
+            return Ok(None);
+        }
         let token = if full_due { None } else { state.sync_token };
         match self.sync_pass(client, cal, token.as_deref(), allow_mass_delete).await {
             Ok(b) => Ok(b),
             // A 410 means the stored syncToken expired — clear it and do one
             // full windowed pass to re-baseline.
             Err(e) if token.is_some() && super::http_status(&e) == Some(410) => {
-                log::info!("engine: syncToken expired for {}, full resync", cal.name);
+                let fresh = state
+                    .last_synced_ms
+                    .is_some_and(|t| now_ms - t < FRESH_TOKEN_MS);
+                if fresh {
+                    log::info!(
+                        "engine: {} rejected a fresh syncToken; full walk once a day from now on",
+                        cal.name
+                    );
+                    self.tokenless_cals
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .insert(cal.id.clone());
+                } else {
+                    log::info!("engine: syncToken expired for {}, full resync", cal.name);
+                }
                 clear_cursor_for_full_resync(&self.store, &cal.id)?;
                 self.sync_pass(client, cal, None, allow_mass_delete).await
             }
             Err(e) => Err(e),
         }
+    }
+
+    /// Whether `cal` can't be synced incrementally: a Google holiday calendar,
+    /// or one that rejected a fresh syncToken earlier this session.
+    fn tokens_unreliable(&self, cal: &Calendar) -> bool {
+        is_google_holiday_calendar(&cal.remote_id)
+            || self
+                .tokenless_cals
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .contains(&cal.id)
     }
 
     /// One walk of a calendar: pages through `events.list` (incremental when a
