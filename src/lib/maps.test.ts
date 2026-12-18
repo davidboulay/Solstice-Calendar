@@ -33,9 +33,9 @@ describe("locationIsMappable", () => {
   it("does not link a booked room", () => {
     // Google writes the resource's name into `location`, so the only way to
     // tell it from a typed place is that it matches a room attendee.
-    const rooms = ["LOJEL-26-Zen Zone (3)", null]
-    expect(locationIsMappable("LOJEL-26-Zen Zone (3)", rooms)).toBe(false)
-    expect(locationIsMappable("  LOJEL-26-Zen Zone (3) ", rooms)).toBe(false)
+    const rooms = ["ACME-26-Quiet Room (3)", null]
+    expect(locationIsMappable("ACME-26-Quiet Room (3)", rooms)).toBe(false)
+    expect(locationIsMappable("  ACME-26-Quiet Room (3) ", rooms)).toBe(false)
     // A different place on an event that also has a room is still a place.
     expect(locationIsMappable("Paris", rooms)).toBe(true)
   })

@@ -566,8 +566,8 @@ mod tests {
             recurrence: None,
             reminders: vec![],
             attendees: vec![EventAttendee {
-                name: Some("Sonal".into()),
-                email: "sonal@example.com".into(),
+                name: Some("Priya".into()),
+                email: "priya@example.com".into(),
                 response_status: None,
             }],
             conference_url: None,
@@ -584,19 +584,19 @@ mod tests {
         assert_eq!(b["summary"], "Sync, w/ team");
         assert_eq!(b["start"]["dateTime"], "2026-06-10T09:00:00");
         assert_eq!(b["start"]["timeZone"], "Asia/Hong_Kong");
-        assert_eq!(b["attendees"][0]["email"], "sonal@example.com");
+        assert_eq!(b["attendees"][0]["email"], "priya@example.com");
         assert_eq!(b["location"], "HQ");
     }
 
     #[test]
     fn ics_converts_zone_to_utc_and_escapes() {
-        let ics = build_ics("uid-1", &input(), "20260601T000000Z", Some("me@lojel.com"));
+        let ics = build_ics("uid-1", &input(), "20260601T000000Z", Some("me@acme.example"));
         assert!(ics.contains("UID:uid-1"));
         // 09:00 HKT -> 01:00 UTC
         assert!(ics.contains("DTSTART:20260610T010000Z"), "{ics}");
         assert!(ics.contains("DTEND:20260610T020000Z"));
         assert!(ics.contains("SUMMARY:Sync\\, w/ team"));
-        assert!(ics.contains("ATTENDEE;CN=Sonal;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:sonal@example.com"));
+        assert!(ics.contains("ATTENDEE;CN=Priya;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:priya@example.com"));
     }
 
     #[test]

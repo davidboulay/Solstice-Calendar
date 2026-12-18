@@ -21,7 +21,7 @@ describe("meetingProviderLabel", () => {
       ["https://teams.live.com/meet/9351234", "Microsoft Teams"],
       ["https://us06web.zoom.us/j/85512345678?pwd=abc", "Zoom"],
       ["https://zendesk.zoom.us/j/123", "Zoom"],
-      ["https://lojel.webex.com/meet/david", "Webex"],
+      ["https://acme.webex.com/meet/david", "Webex"],
       ["https://whereby.com/solstice", "Whereby"],
       ["https://meet.jit.si/SolsticeStandup", "Jitsi"],
       ["https://global.gotomeeting.com/join/123456789", "GoTo Meeting"],
@@ -48,7 +48,7 @@ describe("meetingProviderLabel", () => {
     for (const url of [
       "https://docs.google.com/document/d/abc/edit",
       "https://www.doctolib.fr/rendez-vous",
-      "https://lojel.slack.com/archives/C123",
+      "https://acme.slack.com/archives/C123",
       "https://linkedin.com/in/someone",
       "mailto:someone@example.com",
       "javascript:alert(1)",

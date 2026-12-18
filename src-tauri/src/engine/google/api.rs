@@ -746,7 +746,7 @@ mod freebusy_tests {
         // Both halves came back 200 from the live API; the difference is `errors`.
         let v = json!({
             "calendars": {
-                "me@lojel.com": { "busy": [
+                "me@acme.example": { "busy": [
                     { "start": "2026-08-14T06:00:00Z", "end": "2026-08-14T07:30:00Z" }
                 ]},
                 "outsider@gmail.com": {
@@ -755,7 +755,7 @@ mod freebusy_tests {
                 }
             }
         });
-        let emails = vec!["me@lojel.com".to_string(), "outsider@gmail.com".to_string()];
+        let emails = vec!["me@acme.example".to_string(), "outsider@gmail.com".to_string()];
         let got = parse_freebusy(&v, &emails);
 
         assert!(got[0].visible);

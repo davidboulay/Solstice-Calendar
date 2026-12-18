@@ -5,12 +5,12 @@ import type { Calendar } from "@/lib/cal-source"
 import type { CalendarEvent } from "./cal-events"
 import { eventPermissions } from "./event-utils"
 
-const ME = "david@lojel.com"
+const ME = "david@acme.example"
 
 const calendar = (over: Partial<Calendar> = {}): Calendar =>
   ({
     slug: "google:me::primary",
-    name: "LOJEL David",
+    name: "Acme David",
     color: null,
     provider: "google",
     account: "google:me",

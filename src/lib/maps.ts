@@ -7,7 +7,7 @@ import { extractUrls, normalizeConferenceUrl } from "./meeting-links"
  * quite different things, and two of them make a useless map search:
  *
  *  - A booked room. Google writes the resource's name into `location`, so
- *    "LOJEL-26-Zen Zone (3)" would be handed to Maps as a search term.
+ *    "ACME-26-Quiet Room (3)" would be handed to Maps as a search term.
  *  - A meeting URL. Google puts Zoom links there, which the panel already turns
  *    into a Join button.
  *  - A place: an address, a venue, a city. This one.

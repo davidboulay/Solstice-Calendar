@@ -442,7 +442,7 @@ pub fn rrule_of(ev: &VEvent) -> Option<&str> {
 mod tests {
     use super::*;
 
-    const SAMPLE: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTIMEZONE\r\nTZID:Asia/Hong_Kong\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT\r\nUID:abc-123\r\nSUMMARY:Lunch with Sonal\\, and team\r\nLOCATION:Central\r\nDTSTART;TZID=Asia/Hong_Kong:20260610T120000\r\nDTEND;TZID=Asia/Hong_Kong:20260610T130000\r\nSTATUS:CONFIRMED\r\nORGANIZER;CN=Sonal:mailto:sonal@example.com\r\nATTENDEE;CN=David;PARTSTAT=NEEDS-ACTION:mailto:david@lojel.com\r\nLAST-MODIFIED:20260601T090000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+    const SAMPLE: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTIMEZONE\r\nTZID:Asia/Hong_Kong\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT\r\nUID:abc-123\r\nSUMMARY:Lunch with Priya\\, and team\r\nLOCATION:Central\r\nDTSTART;TZID=Asia/Hong_Kong:20260610T120000\r\nDTEND;TZID=Asia/Hong_Kong:20260610T130000\r\nSTATUS:CONFIRMED\r\nORGANIZER;CN=Priya:mailto:priya@example.com\r\nATTENDEE;CN=David;PARTSTAT=NEEDS-ACTION:mailto:david@acme.example\r\nLAST-MODIFIED:20260601T090000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
 
     /// CONFERENCE (RFC 7986) is what a client turns into a Join button, and it
     /// is a URI value — taken verbatim, never TEXT-unescaped, or a query
@@ -538,10 +538,10 @@ mod tests {
         assert_eq!(evs.len(), 1);
         let e = &evs[0];
         assert_eq!(e.uid, "abc-123");
-        assert_eq!(e.summary.as_deref(), Some("Lunch with Sonal, and team"));
-        assert_eq!(e.organizer.as_deref(), Some("sonal@example.com"));
+        assert_eq!(e.summary.as_deref(), Some("Lunch with Priya, and team"));
+        assert_eq!(e.organizer.as_deref(), Some("priya@example.com"));
         assert_eq!(e.attendees.len(), 1);
-        assert_eq!(e.attendees[0].email, "david@lojel.com");
+        assert_eq!(e.attendees[0].email, "david@acme.example");
         assert_eq!(e.attendees[0].partstat.as_deref(), Some("NEEDS-ACTION"));
         // 12:00 HKT = 04:00 UTC
         let expected = chrono::Utc
