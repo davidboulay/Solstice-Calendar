@@ -123,6 +123,9 @@ gh release download --repo davidboulay/Solstice-Calendar --pattern '*.deb'
 sudo apt install ./Solstice_*_amd64.deb
 ```
 
+No `gh`? Download the `.deb` from the [latest release](https://github.com/davidboulay/Solstice-Calendar/releases/latest)
+page in your browser, then run the `apt install` line from the same folder.
+
 **Updating**: Solstice checks GitHub Releases itself. When a new version is out
 it offers to install it (the system asks for your password), then restarts.
 
@@ -135,6 +138,9 @@ Every release has a ready-built `solstice-calendar-bin-<version>-1-x86_64.pkg.ta
 gh release download --repo davidboulay/Solstice-Calendar --pattern '*.pkg.tar.zst'
 sudo pacman -U solstice-calendar-bin-*-x86_64.pkg.tar.zst
 ```
+
+No `gh`? Download the `.pkg.tar.zst` from the [latest release](https://github.com/davidboulay/Solstice-Calendar/releases/latest)
+page instead, then run the `pacman -U` line from the same folder.
 
 Or build the package yourself from a checkout:
 
@@ -210,7 +216,8 @@ version and how to get it.
 
 ## Privacy
 
-Solstice has no account of its own. It talks to:
+Solstice has no account of its own. The full [privacy policy](https://davidboulay.com/apps/solstice/privacy/)
+explains what it handles; in short, it talks to:
 
 - **your calendar providers** (Google, Microsoft, Apple), for the accounts you
   add;
@@ -231,12 +238,12 @@ Solstice has no account of its own. It talks to:
 
 Everything else stays on your computer:
 
-| What                             | Where                                               |
-| -------------------------------- | --------------------------------------------------- |
-| Events, calendars, accounts      | `~/.local/share/Solstice/engine/` (SQLite)          |
-| Sign-in tokens and app passwords | a `0600` file in the same folder, never logged      |
-| Settings                         | `~/.config/solstice/config.toml`                    |
-| Logs                             | `~/.local/share/org.ren.solstice/logs/Solstice.log` |
+| What                             | Where                                                    |
+| -------------------------------- | -------------------------------------------------------- |
+| Events, calendars, accounts      | `~/.local/share/Solstice/engine/` (SQLite)               |
+| Sign-in tokens and app passwords | a `0600` file in the same folder, never logged           |
+| Settings                         | `~/.config/solstice/config.toml`                         |
+| Logs                             | `~/.local/share/org.solstice.calendar/logs/Solstice.log` |
 
 ### Anonymous usage stats
 
@@ -255,7 +262,7 @@ anything.
   Solstice runs reminders itself while it's open. Details in
   [docs/notifications.md](docs/notifications.md).
 - **Something wrong after a sync?** The app log above records every sync, with
-  the reason for any failure. Attach its last lines to an issue.
+  the reason for any failure. Attach its last lines to a [bug report](https://github.com/davidboulay/Solstice-Calendar/issues/new/choose).
 - **A sync wants to delete many events?** That's the mass-deletion guard. Check
   the calendar on the provider's website, then confirm or cancel in Solstice.
 - **The weather is for the wrong place?** Type your city in _Settings → Weather_.
@@ -268,7 +275,7 @@ anything.
 | App shell, tray, windows | **Tauri v2** (Rust), WebKitGTK                                                                                                       |
 | Interface                | **React 19**, Tailwind CSS v4, Radix / shadcn components                                                                             |
 | Front ↔ back             | **taurpc**: typed RPC, TypeScript bindings generated from the Rust types                                                             |
-| Sync engine              | Rust: Google Calendar API and CalDAV, into **SQLite**                                                                                |
+| Sync engine              | Rust: Google Calendar API, Microsoft Graph and CalDAV, into **SQLite**                                                               |
 | Event times              | an `EventTime` type that keeps zoned, UTC, floating and all-day times apart ([docs/event-time-system.md](docs/event-time-system.md)) |
 | Reminders                | `solstice-notifierd`, a systemd user service that reads the store and calls `notify-send`                                            |
 | Settings                 | `solstice-config`, shared by the app and the service                                                                                 |
@@ -280,7 +287,7 @@ src/                    React interface
   themes/               the Solstice, Slate and Pine palettes, Day and Night
   demo/                 the made-up backend for the README screenshots
 src-tauri/
-  src/engine/           sync engine: store, google/, caldav/, recurring-event writes
+  src/engine/           sync engine: store, google/, ms/, caldav/, recurring-event writes
   src/routes/           RPC procedures (engine, config, platform)
   src/tray.rs           the tray icon, drawn in four styles
   reminder-core/        reminder logic shared by the app and the service

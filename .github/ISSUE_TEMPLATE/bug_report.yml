@@ -1,0 +1,70 @@
+name: Bug report
+description: Something in Solstice doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a problem. Please don't paste sign-in details, event contents or email addresses you don't want to make public.
+  - type: input
+    id: version
+    attributes:
+      label: Solstice version
+      description: Shown in Settings → About.
+      placeholder: "1.7.13"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you installed it
+      options:
+        - .deb (Debian, Ubuntu, Pop!_OS…)
+        - Arch package from the release (solstice-calendar-bin)
+        - Arch package built from source
+        - .rpm (Fedora, openSUSE…)
+        - AppImage
+        - Built from source
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Distribution and desktop
+      placeholder: "Ubuntu 26.04, GNOME"
+    validations:
+      required: true
+  - type: dropdown
+    id: accounts
+    attributes:
+      label: Accounts involved
+      multiple: true
+      options:
+        - Google
+        - Microsoft (Outlook.com / Hotmail)
+        - Microsoft 365 (work or school)
+        - iCloud
+        - Local calendar
+        - None / not related to an account
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you expected, and what happened instead. A screenshot helps.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open …
+        2. Click …
+        3. See …
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        The last lines of `~/.local/share/org.solstice.calendar/logs/Solstice.log`, for example from `tail -n 100`. For reminders, also `journalctl --user -u solstice-notifierd -n 50`.
+      render: text
