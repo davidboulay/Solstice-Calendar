@@ -34,7 +34,7 @@ function useNow(live: boolean): number {
 }
 
 /** `withLabel` is the sidebar footer: the countdown to the next automatic
- * refresh as text, then a real "Refresh" button. Without it, the toolbar's
+ * refresh as text, then a small refresh icon button. Without it, the toolbar's
  * icon button, with the countdown in its bubble. */
 export const SyncStatus = ({ withLabel = false }: { withLabel?: boolean } = {}) => {
   const { isSyncing, syncError, syncNow, nextSyncAt } = useSync()
@@ -101,13 +101,13 @@ export const SyncStatus = ({ withLabel = false }: { withLabel?: boolean } = {}) 
         </span>
         <Button
           variant="secondary"
-          size="sm"
-          className="h-7 text-xs"
+          size="icon-sm"
+          aria-label={syncError && !active ? "Retry" : "Refresh now"}
+          title={syncError && !active ? "Retry" : "Refresh now"}
           disabled={active || !isOnline}
           onClick={() => void handleSyncNow()}
         >
           <Icon className={cn("size-3.5", iconClass)} />
-          {syncError && !active ? "Retry" : "Refresh"}
         </Button>
       </div>
     )

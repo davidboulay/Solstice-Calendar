@@ -81,7 +81,7 @@ export function Sidebar({ onCollapse }: { onCollapse: () => void }) {
 
       {/* The brand and the sync state, pinned. The toolbar's tint and a soft
           upward shadow set it apart, so the list reads as scrolling under it. */}
-      <div className="relative z-10 h-12 shrink-0 flex items-center gap-2 pl-5 pr-2 border-t border-divider bg-surface-toolbar shadow-[0_-8px_16px_-10px_rgb(0_0_0/0.18)]">
+      <div className="relative z-10 h-12 shrink-0 flex items-center gap-2 pl-5 pr-4 border-t border-divider bg-surface-toolbar shadow-[0_-8px_16px_-10px_rgb(0_0_0/0.18)]">
         <SolsticeMark className="size-6" />
         <span className="text-[15px] font-semibold heading">Solstice</span>
         <span className="grow" />
