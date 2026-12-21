@@ -15,9 +15,12 @@ import { TopLeftDate } from "./TopLeftDate"
 const MAX_ALL_DAY_LANES = 3
 export const LANE_HEIGHT = 20
 export const LANE_GAP = 3
+// The day-number strip at the top of a row: p-1 around an h-6 badge.
+const DATE_STRIP_HEIGHT = 32
 
 export const MonthWeekRow = memo(function MonthWeekRow({
   weekDays,
+  rowHeight,
   layout,
   activeEventKey,
   selectedEventKey,
@@ -28,6 +31,7 @@ export const MonthWeekRow = memo(function MonthWeekRow({
   dimmed,
 }: {
   weekDays: MonthDay[]
+  rowHeight: number
   layout: WeekLayout
   activeEventKey: string | null
   selectedEventKey: string | null
@@ -98,6 +102,7 @@ export const MonthWeekRow = memo(function MonthWeekRow({
               day={day}
               timedEvents={layout.timedByCol[colIndex]}
               hiddenAllDayCount={hiddenAllDay}
+              cellHeight={rowHeight - DATE_STRIP_HEIGHT}
               reservedAllDayHeight={
                 reservedLanes[colIndex] > 0 ? reservedLanes[colIndex] * LANE_HEIGHT - LANE_GAP : 0
               }

@@ -174,9 +174,23 @@ impl Engine {
         };
         self.creds.put(&account.id, app_password)?;
         self.store.upsert_account(&account, Utc::now().timestamp_millis())?;
-        for c in discovered.calendars {
+        self.store_icloud_calendars(&account, discovered.calendars)?;
+        Ok(account)
+    }
+
+    /// Upsert the calendars CalDAV discovery found for an iCloud account and
+    /// return their ids. `selected` only applies to new rows: the upsert keeps
+    /// the user's existing choice.
+    fn store_icloud_calendars(
+        &self,
+        account: &Account,
+        calendars: Vec<super::caldav::discovery::DiscoveredCalendar>,
+    ) -> Result<Vec<CalendarId>> {
+        let mut ids = Vec::with_capacity(calendars.len());
+        for c in calendars {
+            let id = CalendarId(format!("{}::{}", account.id.0, c.href));
             self.store.upsert_calendar(&Calendar {
-                id: CalendarId(format!("{}::{}", account.id.0, c.href)),
+                id: id.clone(),
                 account_id: account.id.clone(),
                 remote_id: c.href,
                 name: c.display_name,
@@ -192,8 +206,9 @@ impl Engine {
                 selected: true,
                 default_reminders: vec![],
             })?;
+            ids.push(id);
         }
-        Ok(account)
+        Ok(ids)
     }
 
     pub fn remove_account(&self, id: &AccountId) -> Result<()> {
@@ -372,9 +387,19 @@ impl Engine {
                     kept.push(id);
                 }
             }
-            // iCloud calendars come from discovery at connect; local ones are
-            // user-managed.
-            Provider::ICloud | Provider::Local => return Ok(()),
+            Provider::ICloud => {
+                let password = self
+                    .creds
+                    .get(&account.id)?
+                    .ok_or_else(|| anyhow!("no stored password for {}", account.email))?;
+                let client = CalDavClient::icloud(icloud_login(account), &password);
+                // Discovery either returns the whole home set or fails, so a
+                // network error never reaches the removal below.
+                let discovered = client.discover().await?;
+                kept = self.store_icloud_calendars(account, discovered.calendars)?;
+            }
+            // Local calendars are user-managed.
+            Provider::Local => return Ok(()),
         }
         // Drop calendars the account no longer has (deleted/unsubscribed at
         // the provider); their events cascade away.
@@ -420,6 +445,12 @@ impl Engine {
         allow_mass_delete: &[String],
     ) -> Result<Vec<BlockedDelete>> {
         use futures::stream::{self, StreamExt};
+
+        // Re-discover calendars each sync, like Google and Outlook: calendars
+        // added or deleted in iCloud appear or go away without a reconnect.
+        if let Err(e) = self.refresh_calendars(account).await {
+            log::warn!("engine: refresh_calendars failed for {}: {e}", account.email);
+        }
 
         let password = self
             .creds

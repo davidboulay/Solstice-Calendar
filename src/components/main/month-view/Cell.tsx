@@ -23,12 +23,16 @@ import { fromDate, getLocalTzid, toViewerZonedDateTime } from "@/lib/event-time"
 import { isDeclinedEvent, isPendingEvent } from "@/lib/event-utils"
 import { cn } from "@/lib/utils"
 
-const MAX_TIMED_VISIBLE = 4
+// A timed event line (text-xs) plus the cell's gap-1 before it.
+const TIMED_LINE_HEIGHT = 20
+const CELL_GAP = 4
+const CELL_PADDING_BOTTOM = 4
 
 type MonthDayCellProps = {
   day: MonthDay
   timedEvents: TimedEventItem[]
   hiddenAllDayCount: number
+  cellHeight: number
   reservedAllDayHeight: number
   activeEventKey: string | null
   selectedEventKey: string | null
@@ -42,6 +46,7 @@ export function MonthDayCell({
   day,
   timedEvents,
   hiddenAllDayCount,
+  cellHeight,
   reservedAllDayHeight,
   activeEventKey,
   selectedEventKey,
@@ -58,7 +63,16 @@ export function MonthDayCell({
   // "Today" feedback: tilt this cell with a red tint (twice) when it's today.
   const nowPulse = useNowPulse(day.isToday)
 
-  const visibleTimed = timedEvents.slice(0, MAX_TIMED_VISIBLE)
+  // Show as many timed events as the cell has room for, keeping one line for
+  // "+N more" whenever something doesn't fit, so nothing is cut off mid-line.
+  const free =
+    cellHeight -
+    CELL_PADDING_BOTTOM -
+    (reservedAllDayHeight > 0 ? reservedAllDayHeight + CELL_GAP : 0) +
+    CELL_GAP
+  const lines = Math.max(0, Math.floor(free / TIMED_LINE_HEIGHT))
+  const allFit = hiddenAllDayCount === 0 && timedEvents.length <= lines
+  const visibleTimed = timedEvents.slice(0, allFit ? lines : Math.max(0, lines - 1))
   const hiddenTimedCount = timedEvents.length - visibleTimed.length
   const totalHidden = hiddenAllDayCount + hiddenTimedCount
 

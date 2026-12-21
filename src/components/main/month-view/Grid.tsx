@@ -9,6 +9,9 @@ import { formatDateKey } from "@/lib/event-time"
 import { MonthWeekRow } from "./Row"
 
 const DEFAULT_ROW_HEIGHT = 150
+// A narrow window would make square cells too short to read: a row is never
+// shorter than this share of the viewport height (about a month on screen).
+const MIN_WEEKS_PER_VIEWPORT = 5
 export const LANE_HEIGHT = 20
 export const LANE_GAP = 3
 
@@ -41,14 +44,18 @@ export function MonthGrid({
   draftEvent: CalendarEvent | null
   dimmed: boolean
 }) {
-  // Each day cell is a square: row height tracks the column width
+  // Each day cell is a square (row height tracks the column width), except in
+  // a narrow window, where rows grow so about five weeks fill the viewport.
   const [rowHeight, setRowHeight] = useState(DEFAULT_ROW_HEIGHT)
 
   useEffect(() => {
     const el = scrollRef.current
     if (!el) return
     const update = () => {
-      if (el.clientWidth > 0) setRowHeight(Math.round(el.clientWidth / 7))
+      if (el.clientWidth <= 0) return
+      const square = el.clientWidth / 7
+      const fill = el.clientHeight / MIN_WEEKS_PER_VIEWPORT
+      setRowHeight(Math.round(Math.max(square, fill)))
     }
     update()
     const observer = new ResizeObserver(update)
@@ -243,6 +250,7 @@ export function MonthGrid({
           >
             <MonthWeekRow
               weekDays={weeks[virtualRow.index]}
+              rowHeight={virtualRow.size}
               layout={weekLayouts[virtualRow.index]}
               activeEventKey={activeEventKey}
               selectedEventKey={selectedEventKey}
